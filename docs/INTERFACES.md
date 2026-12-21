@@ -107,9 +107,9 @@ DataService:SaveAll(releaseLocks: boolean?)                 -- autosave ใช�
 ```
 
 - Session lock: `UpdateAsync` + token + TTL 90 วิ · autosave ทุก 60 วิ · retry 3 ครั้ง · เก็บ backup 1 ชุดใน record เดียวกัน
-- `_flush` รอ write เดิมจบก่อน (`while session.writing do task.wait() end`) — ผู้เล่นออกระหว่าง autosave จะได้ปล่อย lock ทันที ไม่ค้าง 60 วิ
-- `LoadProfile` ที่เจอ session เดิมจะ reset `releasing = false` — rejoin หลังปล่อย lock ล้มเหลวต้องไม่ถูก autosave ลบ session ทิ้ง
-- เทสต์ save/lock race (store ปลอม): `src/tests/DataService.spec.luau`
+- `_flush` รอ write เดิมจบก่อน (`while session.writing do task.wait() end`) — ผู้เล่นออกระหว่าง autosave จะได้ปล่อย lock ทันที ไม่ค้าง 60 วิ · ถ้า session ถูกลบไปแล้วระหว่างรอ (release สำเร็จ) จะหยุดทันที ไม่เขียนซ้ำ/ไม่ log error ปลอม
+- `LoadProfile` ที่เจอ session เดิมจะรอ write ที่ค้างอยู่ให้จบก่อน แล้วอ่าน `sessions[userId]` ใหม่ — ถ้ายังอยู่จะ reset `releasing = false` (rejoin หลังปล่อย lock ล้มเหลว); ถ้าถูกลบไปแล้ว (rejoin ระหว่าง release write) จะโหลดใหม่พร้อมขอ lock ใหม่
+- เทสต์ save/lock race (store ปลอม): `src/tests/DataService.spec.luau` (4 กรณี: ออกระหว่าง autosave, rejoin หลัง release ล้มเหลว, rejoin ระหว่าง release write, autosave ที่รอ release ต้องไม่เขียนซ้ำ)
 - Studio (`RunService:IsStudio()`) ใช้ in-memory profile โดยค่าเริ่มต้น — ตั้ง `USE_DATASTORE_IN_STUDIO = true` ใน DataService เพื่อทดสอบ DataStore
 - ยังไม่เพิ่ม dependency ProfileStore/ProfileService (ต้องขออนุมัติก่อน) — DataService ห่อ DataStore เองไว้เผื่อเปลี่ยน adapter ภายหลัง
 - Migration: `MIGRATIONS[oldVersion]` ใน DataService + bump `PlayerData.SCHEMA_VERSION` · ตรรกะ migrate/sanitize อยู่ใน `src/shared/Util/ProfileMigrate.luau` (pure — มี spec ใน `src/tests/Migration.spec.luau`)

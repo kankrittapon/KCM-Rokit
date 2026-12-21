@@ -229,9 +229,17 @@ function DataService:LoadProfile(player: Player): PlayerData.PlayerData?
 	local userId = player.UserId
 	local existing = sessions[userId]
 	if existing ~= nil then
-		-- ผู้เล่น rejoin เซิร์ฟเวอร์เดิมหลังปล่อย lock ล้มเหลว: ต้องยกเลิกสถานะ releasing ไม่ให้ autosave ลบ session ทิ้ง
-		existing.releasing = false
-		return existing.data
+		-- รอ write ที่ค้างอยู่ (เช่น กำลังปล่อย lock) ให้จบก่อน ไม่งั้น write นั้นอาจลบ session ทิ้งหลังผู้เล่นกลับมาแล้ว
+		while existing.writing do
+			task.wait()
+		end
+		existing = sessions[userId]
+		if existing ~= nil then
+			-- ผู้เล่น rejoin เซิร์ฟเวอร์เดิมหลังปล่อย lock ล้มเหลว: ต้องยกเลิกสถานะ releasing ไม่ให้ autosave ลบ session ทิ้ง
+			existing.releasing = false
+			return existing.data
+		end
+		-- session ถูกลบไปแล้ว (ปล่อย lock สำเร็จระหว่างรอ) → โหลดใหม่ตามปกติพร้อมขอ lock ใหม่
 	end
 
 	local now = os.time()
@@ -301,6 +309,11 @@ function DataService:_flush(session: Session): boolean
 	-- รอ autosave/การเขียนเดิมจบก่อน ไม่คืน false ทันที ไม่งั้นผู้เล่นออกระหว่าง autosave จะไม่ได้ปล่อย lock
 	while session.writing do
 		task.wait()
+	end
+
+	-- session อาจถูกลบไปแล้วระหว่างรอ (เช่น release สำเร็จ) — ไม่ต้องเขียนซ้ำ
+	if sessions[session.userId] ~= session then
+		return true
 	end
 
 	session.writing = true

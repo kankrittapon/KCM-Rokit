@@ -264,6 +264,97 @@ function suite.run()
 		check(store.records[key].lock == nil, "lock must be released on later leave")
 		check(dataService:GetProfile(player) == nil, "session must be removed on later leave")
 	end
+
+	-- 3) rejoin ระหว่างที่ release write ยังเขียนค้างอยู่ → ต้องไม่หลุด session/lock
+	do
+		local store = makeStore()
+		local dataService = loadDataService(store)
+		local player = { UserId = 3003 }
+		local key = "Player_3003"
+		check(dataService:LoadProfile(player) ~= nil, "initial load should hold lock")
+		local oldToken = store.records[key].lock.token
+
+		store.holdWrites = true
+		store.writeEntered = false
+		local releaseDone = false
+		local releaseOk: boolean? = nil
+		taskLib.spawn(function()
+			releaseOk = dataService:ReleaseProfile(player)
+			releaseDone = true
+		end)
+		check(
+			waitUntil(function()
+				return store.writeEntered
+			end),
+			"release write should start"
+		)
+
+		taskLib.spawn(function()
+			taskLib.wait(0.03)
+			store.holdWrites = false
+		end)
+
+		local rejoined = dataService:LoadProfile(player)
+		check(
+			waitUntil(function()
+				return releaseDone
+			end, 1),
+			"release write should finish"
+		)
+		check(releaseOk == true, "release write should succeed")
+		check(rejoined ~= nil, "rejoin during release write must return a profile")
+		check(dataService:GetProfile(player) ~= nil, "rejoin must end with a live session")
+		check(store.records[key].lock ~= nil, "rejoin must re-acquire the lock")
+		check(store.records[key].lock.token ~= oldToken, "rejoin must use a new lock token")
+
+		-- session ใหม่ต้อง save/ปล่อย lock ได้ตามปกติ
+		check(dataService:ReleaseProfile(player) == true, "later release should save rejoined session")
+		check(store.records[key].lock == nil, "lock must be released on later leave")
+		check(dataService:GetProfile(player) == nil, "session must be removed on later leave")
+	end
+
+	-- 4) autosave ที่รอ release write อยู่ ต้องไม่เขียนซ้ำหลัง session ถูกลบไปแล้ว
+	do
+		local store = makeStore()
+		local dataService = loadDataService(store)
+		local player = { UserId = 4004 }
+		local key = "Player_4004"
+		check(dataService:LoadProfile(player) ~= nil, "initial load should hold lock")
+		check(store.writeCount == 1, "initial load should do one write")
+
+		store.holdWrites = true
+		store.writeEntered = false
+		local releaseDone = false
+		taskLib.spawn(function()
+			dataService:ReleaseProfile(player)
+			releaseDone = true
+		end)
+		check(
+			waitUntil(function()
+				return store.writeEntered
+			end),
+			"release write should start"
+		)
+
+		-- autosave เริ่มระหว่าง release ยังเขียนอยู่ (session ยังอยู่ใน sessions) → flush ต้องรอแล้วหยุด
+		taskLib.spawn(function()
+			taskLib.wait(0.03)
+			store.holdWrites = false
+		end)
+		dataService:SaveAll(false)
+		check(
+			waitUntil(function()
+				return releaseDone
+			end, 1),
+			"release write should finish"
+		)
+		check(
+			store.writeCount == 2,
+			"waiting autosave must not write again after release (writes=" .. tostring(store.writeCount) .. ")"
+		)
+		check(store.records[key].lock == nil, "lock must stay released")
+		check(dataService:GetProfile(player) == nil, "session must stay removed")
+	end
 end
 
 return suite
