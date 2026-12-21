@@ -25,6 +25,8 @@ local KEYBINDS = {
 
 -- แรงผลักแนวนอนของ LinearVelocity (มากพอให้แตะความเร็ว dodge ทันที แต่ยังชนกำแพงได้ตามฟิสิกส์)
 local DODGE_MAX_FORCE = 50000
+-- เวลารอคำอนุมัติจาก Server สูงสุดฝั่ง Client (ไม่ใช่ค่า balance) — กันกด Q ซ้ำก่อน approval มาถึง
+local DODGE_APPROVAL_TIMEOUT_SECONDS = 1
 
 local MovementController = {
 	Name = "MovementController",
@@ -33,7 +35,9 @@ local MovementController = {
 local started = false
 local sprintIntent = false
 local dodging = false
+local awaitingDodgeApproval = false
 local dodgeToken = 0
+local approvalToken = 0
 local sprintRemote: RemoteEvent? = nil
 local dodgeRemote: RemoteEvent? = nil
 local dodgeApprovedRemote: RemoteEvent? = nil
@@ -56,7 +60,13 @@ local function requireRemote(remote: RemoteEvent?, methodName: string): RemoteEv
 	return remote :: RemoteEvent
 end
 
+local function clearDodgeApproval()
+	approvalToken += 1
+	awaitingDodgeApproval = false
+end
+
 local function cancelDodge()
+	clearDodgeApproval()
 	dodgeToken += 1
 	dodging = false
 	if activeDodgeVelocity ~= nil then
@@ -192,7 +202,9 @@ function MovementController:Init()
 	started = false
 	sprintIntent = false
 	dodging = false
+	awaitingDodgeApproval = false
 	dodgeToken = 0
+	approvalToken = 0
 	sprintRemote = nil
 	dodgeRemote = nil
 	dodgeApprovedRemote = nil
@@ -210,6 +222,7 @@ function MovementController:Start()
 	started = true
 	sprintIntent = false
 	dodging = false
+	awaitingDodgeApproval = false
 	sprintRemote = Remotes.Get("SprintIntent")
 	dodgeRemote = Remotes.Get("DodgeIntent")
 	dodgeApprovedRemote = Remotes.Get("DodgeApproved")
@@ -219,6 +232,7 @@ function MovementController:Start()
 		(dodgeApprovedRemote :: RemoteEvent).OnClientEvent:Connect(function(payload: any)
 			local direction = RemoteProtocol.DecodeDodgeApproved(payload)
 			if direction ~= nil then
+				clearDodgeApproval()
 				executeDodge(direction)
 			end
 		end)
@@ -302,15 +316,24 @@ function MovementController:SetSprinting(sprinting: boolean)
 	remote:FireServer(RemoteProtocol.BuildSprintIntent(sprinting))
 end
 
--- แจ้ง intent หลบ/กลิ้งพร้อมทิศ enum (เฉพาะตอนอยู่บนพื้นและไม่ได้กำลังหลบ) — เคลื่อนที่จริงเมื่อ Server ส่ง DodgeApproved
+-- แจ้ง intent หลบ/กลิ้งพร้อมทิศ enum (เฉพาะตอนอยู่บนพื้น ไม่ได้รออนุมัติ และไม่ได้กำลังหลบ) — เคลื่อนที่จริงเมื่อ Server ส่ง DodgeApproved
 function MovementController:RequestDodge()
 	local remote = requireRemote(dodgeRemote, "MovementController.RequestDodge")
-	if dodging then
+	if dodging or awaitingDodgeApproval then
 		return
 	end
 	if activeHumanoid == nil or not isGrounded(activeHumanoid) then
 		return
 	end
+
+	awaitingDodgeApproval = true
+	approvalToken += 1
+	local token = approvalToken
+	task.delay(DODGE_APPROVAL_TIMEOUT_SECONDS, function()
+		if approvalToken == token then
+			awaitingDodgeApproval = false
+		end
+	end)
 
 	local direction = resolveDodgeDirection()
 	remote:FireServer(RemoteProtocol.BuildDodgeIntent(direction))

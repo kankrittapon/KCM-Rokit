@@ -8,11 +8,13 @@
 	- Server ส่ง DodgeApproved = { v, direction } และ StatsSnapshot = { v, ...SNAPSHOT_FIELDS }
 ]]
 
+local DodgeMath = require("../Util/DodgeMath")
+
 local RemoteProtocol = {}
 
 RemoteProtocol.PAYLOAD_VERSION = 2
 
-export type DodgeDirection = "Forward" | "Back" | "Left" | "Right"
+export type DodgeDirection = DodgeMath.DodgeDirection
 
 export type SprintIntentValidation = {
 	ok: boolean,
@@ -67,16 +69,6 @@ local SNAPSHOT_SCHEMA: { [string]: string } = {
 
 local SPRINT_KEYS = { v = true, sprinting = true }
 local DODGE_KEYS = { v = true, direction = true }
-local DODGE_DIRECTIONS: { [string]: boolean } = {
-	Forward = true,
-	Back = true,
-	Left = true,
-	Right = true,
-}
-
-local function isDodgeDirection(value: any): boolean
-	return type(value) == "string" and DODGE_DIRECTIONS[value] == true
-end
 
 local function fail(reason: string): SprintIntentValidation
 	return { ok = false, reason = reason }
@@ -128,7 +120,7 @@ function RemoteProtocol.ValidateDodgeIntent(payload: any): DodgeIntentValidation
 		return { ok = false, reason = "unsupported_version" }
 	end
 
-	if not isDodgeDirection(payload.direction) then
+	if not DodgeMath.IsDirection(payload.direction) then
 		return { ok = false, reason = "invalid_direction" }
 	end
 
@@ -142,13 +134,13 @@ function RemoteProtocol.BuildSprintIntent(sprinting: boolean): { v: number, spri
 end
 
 function RemoteProtocol.BuildDodgeIntent(direction: DodgeDirection): { v: number, direction: DodgeDirection }
-	assert(isDodgeDirection(direction), "RemoteProtocol.BuildDodgeIntent: invalid direction")
+	assert(DodgeMath.IsDirection(direction), "RemoteProtocol.BuildDodgeIntent: invalid direction")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, direction = direction }
 end
 
 -- Server: ส่งคำอนุมัติการหลบให้ Client เจ้าของ
 function RemoteProtocol.EncodeDodgeApproved(direction: DodgeDirection): { v: number, direction: DodgeDirection }
-	assert(isDodgeDirection(direction), "RemoteProtocol.EncodeDodgeApproved: invalid direction")
+	assert(DodgeMath.IsDirection(direction), "RemoteProtocol.EncodeDodgeApproved: invalid direction")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, direction = direction }
 end
 

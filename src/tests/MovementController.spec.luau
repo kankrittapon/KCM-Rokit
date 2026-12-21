@@ -300,38 +300,43 @@ function suite.run()
 	check(#harness.dodgePayloads == 0 and #harness.createdInstances == 0)
 
 	-- 7) Dodge ยืนนิ่งบนพื้น: ส่ง direction = "Back" และห้ามขยับจนกว่า Server จะส่ง DodgeApproved
+	-- กด Q 2 ครั้งติดกันก่อนได้ approval → FireServer ต้องถูกเรียกแค่ 1 ครั้ง
 	harness.hum1.FloorMaterial = EnumStub.Material.Plastic
 	harness.hum1.MoveDirection = { X = 0, Y = 0, Z = 0 }
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
-	check(#harness.dodgePayloads == 1)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
+	check(#harness.dodgePayloads == 1, "must block re-request while awaiting approval")
 	check(harness.dodgePayloads[1].v == RemoteProtocol.PAYLOAD_VERSION)
 	check(harness.dodgePayloads[1].direction == "Back")
 	check(#harness.createdInstances == 0, "must not apply physics before server approval")
+	check(#harness.delayedCallbacks == 1 and harness.delayedCallbacks[1].duration == 1)
 
-	-- เดินหน้าแล้วกด Q: ส่ง direction = "Forward"
+	-- หลังหมดเวลารออนุมัติ (1s) → กด Q ใหม่ได้
+	harness.delayedCallbacks[1].fn()
 	harness.hum1.MoveDirection = { X = 0, Y = 0, Z = -1 }
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
 	check(#harness.dodgePayloads == 2 and harness.dodgePayloads[2].direction == "Forward")
+	check(#harness.delayedCallbacks == 2 and harness.delayedCallbacks[2].duration == 1)
 
-	-- 8) Server อนุมัติ → สร้าง LinearVelocity ความเร็ว 20 studs/s และห้าม dodge ซ้อนระหว่างหลบ
+	-- 8) Server อนุมัติ → เคลียร์สถานะรออนุมัติ + สร้าง LinearVelocity ความเร็ว 20 studs/s และห้าม dodge ซ้อนระหว่างหลบ
 	harness.dodgeApprovedSignal:Fire(RemoteProtocol.EncodeDodgeApproved("Forward"))
 	check(#harness.createdInstances == 2) -- Attachment + LinearVelocity
 	local lv = harness.createdInstances[2]
 	check(lv.ClassName == "LinearVelocity")
 	check(lv.PlaneVelocity.X == 0 and lv.PlaneVelocity.Y == -20)
-	check(#harness.delayedCallbacks == 1 and harness.delayedCallbacks[1].duration == Balance.Movement.DODGE_DURATION)
+	check(#harness.delayedCallbacks == 3 and harness.delayedCallbacks[3].duration == Balance.Movement.DODGE_DURATION)
 
 	-- กด Q ซ้อนขณะกำลัง dodge → ต้องไม่ส่ง intent เพิ่ม
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
 	check(#harness.dodgePayloads == 2)
 
 	-- หมดเวลา DODGE_DURATION → เก็บ constraint ทิ้งและกด Q ใหม่ได้
-	harness.delayedCallbacks[1].fn()
+	harness.delayedCallbacks[3].fn()
 	check(harness.createdInstances[1].Destroyed and harness.createdInstances[2].Destroyed)
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
 	check(#harness.dodgePayloads == 3)
 
-	-- 9) ตัวละครตายระหว่าง dodge → หยุดและเก็บ constraint ทิ้งทันที
+	-- 9) ตัวละครตายระหว่าง dodge → หยุดและเก็บ constraint ทิ้งทันที และเคลียร์สถานะรอ/หลบ
 	harness.dodgeApprovedSignal:Fire(RemoteProtocol.EncodeDodgeApproved("Left"))
 	local att2 = harness.createdInstances[3]
 	local lv2 = harness.createdInstances[4]
