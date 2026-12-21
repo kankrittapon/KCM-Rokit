@@ -22,3 +22,7 @@ wally.lock
 .rokit/
 *.log
 .DS_Store
+
+# Agent instructions — local only, not in git
+AGENT.md
+AGENTS.md

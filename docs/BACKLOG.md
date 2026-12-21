@@ -9,6 +9,8 @@
 - ระบบสกิลผู้เล่น, `SkillMultiplier` ต่อสกิล และค่าใช้ Stamina ของสกิลเคลื่อนที่แบบเจาะจง ([BALANCE.md §2.1.4, §2.2.6](BALANCE.md))
 - กติกาการปัดเศษดาเมจเพื่อแสดงผล ([BALANCE.md §2.2.6](BALANCE.md))
 - i-frame / สถานะอมตะระหว่าง Dodge และ Roll (รอระบบ Combat เต็มรูปแบบ)
+- `Combat:HitResult` ตอนนี้ broadcast ให้ทุกคนใน server — เปลี่ยนเป็นส่งเฉพาะผู้เล่นในรัศมี เมื่อทดสอบหลายคน
+- ทดสอบ AI มอน 200 ตัว (วัด tick ms) — ตอนนี้วัดแค่ 8 ตัว (0.13 ms)
 - ระบบแบ่ง EXP แบบ Party / Contribution แทนการให้ผู้ตีครั้งสุดท้าย (killing blow)
 - ปรับจูนตัวเลข `PLACEHOLDER` ของมอนสเตอร์และ `Balance.Character` หลังมีอุปกรณ์และสกิลจริง ([BALANCE.md §2.1.6, §3](BALANCE.md))
 
