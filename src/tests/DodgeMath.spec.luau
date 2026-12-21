@@ -35,24 +35,6 @@ function suite.run()
 		DodgeMath.ComputeSpeed(5, 0)
 	end))
 
-	-- ตัวละครหันไปทาง -Z (Look = (0, -1), Right = (1, 0))
-	-- ยืนนิ่ง → "Back"
-	check(DodgeMath.ResolveDirection(0, 0, 0, -1, 1, 0) == "Back")
-	-- เดินหน้า (-Z) → "Forward"
-	check(DodgeMath.ResolveDirection(0, -1, 0, -1, 1, 0) == "Forward")
-	-- เดินถอยหลัง (+Z) → "Back"
-	check(DodgeMath.ResolveDirection(0, 1, 0, -1, 1, 0) == "Back")
-	-- เดินขวา (+X) → "Right"
-	check(DodgeMath.ResolveDirection(1, 0, 0, -1, 1, 0) == "Right")
-	-- เดินซ้าย (-X) → "Left"
-	check(DodgeMath.ResolveDirection(-1, 0, 0, -1, 1, 0) == "Left")
-
-	-- ตัวละครหันไปทาง +X (Look = (1, 0), Right = (0, 1))
-	check(DodgeMath.ResolveDirection(1, 0, 1, 0, 0, 1) == "Forward")
-	check(DodgeMath.ResolveDirection(-1, 0, 1, 0, 0, 1) == "Back")
-	check(DodgeMath.ResolveDirection(0, 1, 1, 0, 0, 1) == "Right")
-	check(DodgeMath.ResolveDirection(0, -1, 1, 0, 0, 1) == "Left")
-
 	-- ComputeVelocity ตาม 4 ทิศ (speed = 20)
 	local vx, vz = DodgeMath.ComputeVelocity("Forward", 0, -1, 1, 0, 5, 0.25)
 	check(approx(vx, 0) and approx(vz, -20))

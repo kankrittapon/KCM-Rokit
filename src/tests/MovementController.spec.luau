@@ -130,6 +130,7 @@ local function loadMovementController()
 	local crouchPayloads: { any } = {}
 	local dodgePayloads: { any } = {}
 	local dodgeApprovedSignal = makeSignal()
+	local statsSnapshotSignal = makeSignal()
 	local createdInstances: { any } = {}
 	local delayedCallbacks: { { duration: number, fn: () -> () } } = {}
 	local now = 100
@@ -138,6 +139,8 @@ local function loadMovementController()
 		Get = function(key: string)
 			if key == "DodgeApproved" then
 				return { OnClientEvent = dodgeApprovedSignal }
+			elseif key == "StatsSnapshot" then
+				return { OnClientEvent = statsSnapshotSignal }
 			end
 			local bucket = if key == "SprintIntent"
 				then sprintPayloads
@@ -261,6 +264,7 @@ local function loadMovementController()
 		crouchPayloads = crouchPayloads,
 		dodgePayloads = dodgePayloads,
 		dodgeApprovedSignal = dodgeApprovedSignal,
+		statsSnapshotSignal = statsSnapshotSignal,
 		createdInstances = createdInstances,
 		delayedCallbacks = delayedCallbacks,
 		inputBegan = inputBegan,
@@ -301,8 +305,38 @@ function suite.run()
 	check(#harness.crouchPayloads == 1 and harness.crouchPayloads[1].crouching == true)
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
 	check(#harness.sprintPayloads == 2, "cannot sprint while crouching")
+
+	-- 3b) ซิงก์ crouchIntent จาก StatsSnapshot ของ Server: ถ้า Server ส่ง crouching = false → กด Shift วิ่งได้ทันที
+	local standingSnapshot = RemoteProtocol.EncodeSnapshot({
+		level = 1,
+		exp = 0,
+		maxHp = 1035,
+		maxMp = 310,
+		maxStamina = 1020,
+		maxWeight = 515,
+		currentHp = 1035,
+		currentMp = 310,
+		currentStamina = 1020,
+		exhausted = false,
+		sprinting = false,
+		crouching = false,
+		attacking = false,
+		moveSpeed = 16,
+		healthLevel = 1,
+		breathLevel = 1,
+		strengthLevel = 1,
+	})
+	harness.statsSnapshotSignal:Fire(standingSnapshot)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
+	check(#harness.sprintPayloads == 3 and harness.sprintPayloads[3].sprinting == true)
+	harness.inputEnded:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
+	check(#harness.sprintPayloads == 4 and harness.sprintPayloads[4].sprinting == false)
+
+	-- กด Q หลังซิงก์กลับมาเป็นยืนแล้ว ต้องส่ง crouching = true แล้วกด Q อีกครั้งลุกได้
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
-	check(#harness.crouchPayloads == 2 and harness.crouchPayloads[2].crouching == false)
+	check(#harness.crouchPayloads == 2 and harness.crouchPayloads[2].crouching == true)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
+	check(#harness.crouchPayloads == 3 and harness.crouchPayloads[3].crouching == false)
 
 	-- 4) กด W ครั้งเดียวหรือเบิ้ลช้ากว่า 0.3s → ไม่ส่ง DodgeIntent
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.W }, false)
@@ -350,18 +384,19 @@ function suite.run()
 
 	-- ตายระหว่าง dodge → เก็บ constraint ทิ้ง + รีเซ็ตนั่งย่อ
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
-	check(#harness.crouchPayloads == 3 and harness.crouchPayloads[3].crouching == true)
+	check(#harness.crouchPayloads == 4 and harness.crouchPayloads[4].crouching == true)
 	harness.hum1.Died:Fire()
 	check(harness.createdInstances[1].Destroyed and harness.createdInstances[2].Destroyed)
 
 	-- หลังตาย กด Q อีกครั้งต้องส่ง crouching = true (เพราะรีเซ็ตเป็นยืนแล้ว)
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
-	check(#harness.crouchPayloads == 4 and harness.crouchPayloads[4].crouching == true)
+	check(#harness.crouchPayloads == 5 and harness.crouchPayloads[5].crouching == true)
 
 	harness.controller:Stop()
 	check(harness.inputBegan:ListenerCount() == 0)
 	check(harness.inputEnded:ListenerCount() == 0)
 	check(harness.windowFocusReleased:ListenerCount() == 0)
+	check(harness.statsSnapshotSignal:ListenerCount() == 0)
 	check(harness.hum1.Died:ListenerCount() == 0)
 end
 

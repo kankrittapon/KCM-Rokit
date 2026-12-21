@@ -203,7 +203,7 @@ type AttackResult = {
 | `StatsCalc.luau` | `StatsCalc.new(Balance)` | `Compute(level, { health, breath, strength })` → max HP/MP/Stamina/Weight + bonus |
 | `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
 | `StatModifiers.luau` | `StatModifiers.new(boundsByStat?)` | `Add`, `Remove`, `Get`, `PruneExpired`, `Evaluate`, `Clear` — สูตร `(base + sum(add)) * product(mul)` + clamp |
-| `DodgeMath.luau` | pure module | `IsDirection`, `ComputeSpeed`, `ResolveDirection`, `ComputeVelocity` — แปลงทิศและคำนวณความเร็ว dodge |
+| `DodgeMath.luau` | pure module | `IsDirection`, `ComputeSpeed`, `ComputeVelocity` — ตรวจทิศและคำนวณความเร็ว dodge |
 | `DoubleTapDetector.luau` | `DoubleTapDetector.new(windowSeconds)` | `RecordTap(key, now)`, `Reset()` — ตรวจจับการกดปุ่มเดิมเบิ้ลภายในช่วงเวลา (pure) |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
 | `ProfileMigrate.luau` | `ProfileMigrate.new(Balance, PlayerData, migrations)` | `Migrate(raw, now)` — migration chain + sanitize (กัน NaN/±inf/ชนิดผิด/นอกช่วง); `DataService:_migrate` เรียกตัวนี้ |

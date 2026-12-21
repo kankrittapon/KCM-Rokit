@@ -55,6 +55,7 @@ local sprintRemote: RemoteEvent? = nil
 local crouchRemote: RemoteEvent? = nil
 local dodgeRemote: RemoteEvent? = nil
 local dodgeApprovedRemote: RemoteEvent? = nil
+local statsSnapshotRemote: RemoteEvent? = nil
 local connections: { RBXScriptConnection } = {}
 local characterConnections: { RBXScriptConnection } = {}
 local activeCharacter: Model? = nil
@@ -212,6 +213,7 @@ function MovementController:Init()
 	crouchRemote = nil
 	dodgeRemote = nil
 	dodgeApprovedRemote = nil
+	statsSnapshotRemote = nil
 	activeCharacter = nil
 	activeHumanoid = nil
 	activeDodgeVelocity = nil
@@ -234,6 +236,21 @@ function MovementController:Start()
 	crouchRemote = Remotes.Get("CrouchIntent")
 	dodgeRemote = Remotes.Get("DodgeIntent")
 	dodgeApprovedRemote = Remotes.Get("DodgeApproved")
+	statsSnapshotRemote = Remotes.Get("StatsSnapshot")
+
+	-- ซิงก์สถานะนั่งย่อจาก Server snapshot เสมอ (กัน Client/Server หลุดตรงกันเมื่อ CrouchIntent ถูก rate limit)
+	table.insert(
+		connections,
+		(statsSnapshotRemote :: RemoteEvent).OnClientEvent:Connect(function(payload: any)
+			local snapshot = RemoteProtocol.DecodeSnapshot(payload)
+			if snapshot ~= nil then
+				crouchIntent = snapshot.crouching
+				if crouchIntent then
+					sprintIntent = false
+				end
+			end
+		end)
+	)
 
 	table.insert(
 		connections,
@@ -324,6 +341,7 @@ function MovementController:Stop()
 	crouchRemote = nil
 	dodgeRemote = nil
 	dodgeApprovedRemote = nil
+	statsSnapshotRemote = nil
 end
 
 -- แจ้ง intent เริ่ม/หยุดวิ่ง — ส่งเฉพาะเมื่อสถานะเปลี่ยน และให้ Server ตัดสินจาก Stamina/สถานะนั่งย่อ

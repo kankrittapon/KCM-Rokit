@@ -3,7 +3,6 @@
 	DodgeMath — คณิตศาสตร์การหลบ/กลิ้งแบบบริสุทธิ์ (docs/BALANCE.md §2.1.5)
 
 	- ไม่พึ่ง Roblox API / Vector3 — รับแกน X, Z แยกเพื่อให้ test ด้วย Lune ได้ตรง ๆ
-	- แปลง MoveDirection เทียบกับทิศตัวละครเป็น enum 4 ทิศ (ยืนนิ่ง = "Back")
 	- คำนวณความเร็วแนวนอน (vx, vz) = unitDir * (distance / duration)
 ]]
 
@@ -15,8 +14,6 @@ local DIRECTIONS: { [string]: boolean } = {
 	Left = true,
 	Right = true,
 }
-
-local MIN_MOVE_SQ = 1e-4
 
 local function isFiniteNumber(value: any): boolean
 	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
@@ -42,31 +39,6 @@ function DodgeMath.ComputeSpeed(distance: number, duration: number): number
 	assert(isFiniteNumber(distance) and distance > 0, "DodgeMath.ComputeSpeed: distance must be > 0")
 	assert(isFiniteNumber(duration) and duration > 0, "DodgeMath.ComputeSpeed: duration must be > 0")
 	return distance / duration
-end
-
--- แปลง MoveDirection (moveX, moveZ) เทียบกับ LookVector/RightVector ของตัวละคร → 4 ทิศ (ยืนนิ่ง = "Back")
-function DodgeMath.ResolveDirection(
-	moveX: number,
-	moveZ: number,
-	lookX: number,
-	lookZ: number,
-	rightX: number,
-	rightZ: number
-): DodgeDirection
-	if moveX * moveX + moveZ * moveZ < MIN_MOVE_SQ then
-		return "Back"
-	end
-
-	local lx, lz = normalize2D(lookX, lookZ)
-	local rx, rz = normalize2D(rightX, rightZ)
-
-	local forwardDot = moveX * lx + moveZ * lz
-	local rightDot = moveX * rx + moveZ * rz
-
-	if math.abs(forwardDot) >= math.abs(rightDot) then
-		return if forwardDot >= 0 then "Forward" else "Back"
-	end
-	return if rightDot >= 0 then "Right" else "Left"
 end
 
 -- คำนวณเวกเตอร์ความเร็วแนวนอน (vx, vz) จากทิศ enum และฐานทิศของตัวละคร
