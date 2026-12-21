@@ -4,7 +4,7 @@
 > **ห้าม Agent เดาค่าเอง** — ค่าไหนเป็น `TBD` แปลว่ายังไม่ตัดสินใจ ให้ **ถามก่อน** แล้วค่อยเติม
 > เมื่อเติมค่าจริงแล้ว: เปลี่ยนสถานะเป็น `LOCKED` และอัปเดต `src/shared/Config/` ใน commit เดียวกัน
 
-**สถานะเอกสาร:** v0.4 · **อัปเดตล่าสุด:** 2026-12-21
+**สถานะเอกสาร:** v0.5 · **อัปเดตล่าสุด:** 2026-12-21
 
 ---
 
@@ -16,9 +16,10 @@
 | EXP จากมอนสเตอร์เลเวล L: `expFromMonster(L)` | `math.floor(10 × L^1.2 + 0.5)` | LOCKED | สูตรใน §1.2 |
 | EXP ที่ต้องใช้เลื่อนเลเวล n → n+1: `expToNext(n)` | `15 × expFromMonster(n)` | LOCKED | = ฆ่ามอนสเตอร์เลเวลเดียวกัน 15 ตัว |
 | เพดาน EXP ต่อวัน | ไม่จำกัด | LOCKED | ตามที่ผู้ใช้กำหนด |
-| ค่า Stat ต่อเลเวล | HP, MP, Stamina + ค่าเสริม: สุขภาพ, ลมหายใจ, กำลัง | LOCKED | ได้จากการอัปเลเวลเท่านั้น — **ไม่ได้ให้ค่าดาเมจ** (ดู §2.1) |
-| ค่าที่ได้ต่อเลเวล + base status + สูตร conversion | — | TBD | ต้องระบุตัวเลขทั้งหมดใน §2.1 |
-| แหล่งที่มาของค่าดาเมจ | การอัปสกิล + Gear Score เท่านั้น | LOCKED | ไม่ได้มาจากการอัปเลเวล/stat ต่อเลเวล |
+| ค่า Stat ต่อเลเวล (HP / MP / Stamina) | Base Lv.1: HP 1,000 / MP 300 / Stamina 1,000 · +65 / +20 / +10 ต่อเลเวล | LOCKED | สูตรและค่าที่ Lv.70 ใน §2.1.1 — **ไม่ได้ให้ค่าดาเมจ** |
+| ค่าเสริม (สุขภาพ / ลมหายใจ / กำลัง) | ไม่ได้มาจากการอัปเลเวล — อัปจากกิจกรรม (กินอาหาร / วิ่งเดิน / แบกของเดิน) | LOCKED | Max 30 หรือ 50 ยังไม่สรุป · สูตร conversion ใน §2.1.3 |
+| สูตร Conversion (ค่าเสริม + ค่าต่อสู้) และ Stamina | ดู §2.1.3–§2.1.4 | LOCKED | Crit Rate, Hit Chance, Bonus HP/Stamina/Weight, regen/cost/Exhausted |
+| แหล่งที่มาของค่าดาเมจ | การอัปสกิล + Gear Score เท่านั้น | LOCKED | ไม่ได้มาจากการอัปเลเวล/stat ต่อเลเวล · สูตรใน §2.2 |
 | กติกา EXP เมื่อมอนสเตอร์เลเวลต่ำกว่าผู้เล่น | — | TBD | เช่น ลดหลั่นตามส่วนต่างเลเวล |
 
 ### 1.1 โซนและช่วงเลเวล (LOCKED — จาก Structure.md §1)
@@ -70,66 +71,135 @@ expToNext(n) = 15 * expFromMonster(n)   -- = ฆ่ามอนสเตอร�
 
 ---
 
-## 2. การต่อสู้ (Combat)
+## 2. การต่อสู้และค่าสถานะ (Stats & Combat)
 
-### 2.1 ทรัพยากรและสถานะ (Stats & Resources) — LOCKED
+### 2.1 ทรัพยากรและสถานะ (Stats & Resources) — LOCKED (v0.5)
 
-**Base Status (มีอยู่แล้วทุกตัวละคร — ตัวเลข TBD)**
+#### 2.1.1 ค่าหลัก (Primary Stats) — Base Lv.1 + Growth ต่อเลเวล
 
-| ค่า base | หน้าที่ | ค่าเริ่มต้น |
-|---|---|---|
-| base HP | พลังชีวิต | TBD |
-| base MP | ใช้สกิลเวท | TBD |
-| base Stamina | วิ่ง (Sprint) + สกิลบางสกิล | TBD |
-| base Carry Weight | น้ำหนักที่แบกได้สูงสุด | TBD |
+| Stat | Base (Lv.1) | เพิ่มต่อเลเวล | ค่าที่ Lv.70 (ไม่รวมของ) | หมายเหตุ |
+|---|---|---|---|---|
+| HP (พลังชีวิต) | 1,000 | +65 | 5,485 | ไม่มี Passive Regen ต้องใช้ Auto-Potion |
+| MP (มานา) | 300 | +20 | 1,680 | ไม่มี Passive Regen ต้องใช้ Auto-Potion |
+| Stamina (ความอึด) | 1,000 | +10 | 1,690 | ฟื้นฟูอัตโนมัติ (ใช้ตอนวิ่ง/แดช/กลิ้ง) |
 
-**ได้จากการอัปเลเวลเท่านั้น (ไม่ได้ให้ค่าดาเมจ)**
+```lua
+-- ค่าที่เลเวล N (N = 1..70)
+HP(N)      = 1000 + 65 * (N - 1)   -- Lv.70 = 5,485
+MP(N)      = 300  + 20 * (N - 1)   -- Lv.70 = 1,680
+Stamina(N) = 1000 + 10 * (N - 1)   -- Lv.70 = 1,690
+```
 
-| Stat | หน้าที่ | ค่าต่อเลเวล |
-|---|---|---|
-| HP (เลือด) | เพิ่มพลังชีวิตโดยตรง | TBD |
-| MP (มานา) | เพิ่มมานาโดยตรง | TBD |
-| Stamina (สตามิน่า) | เพิ่ม Stamina โดยตรง | TBD |
-| สุขภาพ | **ค่าเสริม** → เพิ่ม HP + MP | TBD |
-| ลมหายใจ | **ค่าเสริม** → เพิ่ม Stamina | TBD |
-| กำลัง | **ค่าเสริม** → เพิ่มน้ำหนักที่แบกได้ (Carry Weight) | TBD |
+#### 2.1.2 ค่าเสริม (Secondary Stats) — Health / Breath / Strength
 
-**ความสัมพันธ์ของ stat (LOCKED — จากผู้ใช้)**
+| Stat | Base | วิธีอัป | Max | เพิ่มอะไร |
+|---|---|---|---|---|
+| สุขภาพ (Health) | 1 | กินอาหาร | 30 หรือ 50 — **TBD (ยังไม่สรุป)** | Max HP |
+| ลมหายใจ (Breath) | 1 | วิ่ง/เดิน | 30 หรือ 50 — **TBD (ยังไม่สรุป)** | Max Stamina |
+| กำลัง (Strength) | 1 | แบกของเดิน | 30 หรือ 50 — **TBD (ยังไม่สรุป)** | Max Weight |
 
-| ค่าสุดท้าย | มาจาก |
+> ค่าเสริม **ไม่ได้เพิ่มจากการอัปเลเวล** — อัปจากกิจกรรม (กินอาหาร/วิ่ง/แบกของ) ตามตาราง
+
+#### 2.1.3 สูตร Conversion (LOCKED)
+
+```lua
+BonusMaxHP      = HealthLv   * 35   -- Health Lv.30 → +1,050 HP
+BonusMaxStamina = BreathLv   * 20   -- Breath Lv.30 → +600 Stamina
+BonusMaxWeight  = StrengthLv * 15   -- Strength Lv.30 → +450 LT (แยกจากน้ำหนักที่ซื้อจาก Dev Shop)
+
+MaxHP      = HP(level)      + BonusMaxHP
+MaxMP      = MP(level)      -- ยังไม่มีโบนัสจากค่าเสริม (ดูหมายเหตุด้านล่าง)
+MaxStamina = Stamina(level) + BonusMaxStamina
+MaxWeight  = BaseWeight     + BonusMaxWeight   -- BaseWeight = TBD
+```
+
+> **รอยืนยัน:** ก่อนหน้านี้ผู้ใช้ระบุ "สุขภาพ → เพิ่ม HP + MP" แต่สูตรล่าสุดมีเฉพาะ `BonusMaxHP` — ตอนนี้ยึด **HP อย่างเดียว** ตามสูตร จนกว่าจะยืนยัน
+
+**ค่าต่อสู้ (Combat Stat Conversion) — LOCKED**
+
+```lua
+CritRate(%)  = math.min(80, CritScore / (CritScore + 250) * 100)    -- cap 80%, diminishing returns
+HitChance(%) = math.clamp(85 + (Accuracy - Evasion) * 0.25, 50, 100) -- base 85, clamp 50–100
+```
+
+#### 2.1.4 Stamina System (LOCKED)
+
+**อัตราฟื้นฟู Stamina (regen อัตโนมัติเมื่อไม่ได้ใช้)**
+
+| สถานะ | อัตรา |
 |---|---|
-| Max HP | base HP + HP จากการอัปเลเวล + โบนัสจาก **สุขภาพ** |
-| Max MP | base MP + MP จากการอัปเลเวล + โบนัสจาก **สุขภาพ** |
-| Max Stamina | base Stamina + Stamina จากการอัปเลเวล + โบนัสจาก **ลมหายใจ** |
-| Carry Weight (น้ำหนักที่แบกได้) | base Carry Weight + โบนัสจาก **กำลัง** |
+| ยืนนิ่ง / เดินปกติ | 120 / วินาที |
+| ขณะออกท่าโจมตีปกติ (ไม่ใช้ Stamina) | 40 / วินาที |
+| Delay ก่อนเริ่มฟื้นฟูหลังหยุดวิ่ง / หยุดใช้สกิลเคลื่อนที่ | 0.8 วินาที |
+| Exhausted — Stamina เหลือ 0 | วิ่ง/แดชไม่ได้ จนกว่า Stamina จะฟื้นเกิน **20% ของ Max Stamina** |
 
-> ตัวเลข conversion (เช่น 1 สุขภาพ = +กี่ HP/+กี่ MP) = **TBD** — ห้ามเดา
+**ค่าใช้ Stamina**
 
-**ได้จากการอัปสกิล + Gear Score เท่านั้น (แหล่งที่มาของค่าดาเมจ)**
+| การกระทำ | ค่าใช้ |
+|---|---|
+| วิ่งเร็ว (Sprint) | 65 / วินาที |
+| หลบ / กลิ้ง (Dodge / Dash) | 150 / ครั้ง |
+| กระโดด (Jump) | 50 / ครั้ง |
+| สกิลเคลื่อนที่ / สกิลพุ่งชน | 100–250 / ครั้ง (ตามระยะทาง) |
+| สกิลโจมตีทั่วไป | ใช้ MP เป็นหลัก — ไม่หัก Stamina (ยกเว้นสกิลที่ระบุว่า Physical Mobility) |
 
-| แหล่ง | ให้อะไร | ค่า |
-|---|---|---|
-| การอัปสกิล (Skill Upgrade) | ค่าดาเมจ / สกิล | TBD |
-| Gear Score (จากอุปกรณ์) | ค่าดาเมจ / พลังต่อสู้ | TBD |
+> Passive HP/MP regen ยังไม่มี (AGENT §1 ข้อ 4) — Stamina เป็นทรัพยากรคนละตัว จึงฟื้นเองได้
 
-**Stamina (สตามิน่า)**
+### 2.2 ดาเมจ, Gear Score และ Critical — LOCKED (v0.5)
 
-- ใช้สำหรับการวิ่ง (Sprint) และการใช้สกิลบางสกิล
-- **การฟื้นฟู:** ฟื้นเองอัตโนมัติเมื่อไม่ได้ใช้ (regen ตามเวลาเมื่อไม่ได้วิ่ง/ไม่ได้ใช้สกิล) — **LOCKED** · อัตราการฟื้นฟู: TBD
-- ค่าที่ใช้ต่อการวิ่ง / ต่อสกิล: TBD
-- Passive HP/MP regen ยังไม่มีเหมือนเดิม (AGENT §1 ข้อ 4) — Stamina เป็นทรัพยากรคนละตัว จึงฟื้นเองได้
+#### 2.2.1 Gear Score (GS)
 
-**ไม่ใช้ Damage Cap ในเวอร์ชันนี้** — ถูกตัดออกชั่วคราว ดู §14
+```lua
+GearScore = AP + DP
+-- ทางเลือกสำรอง (ถ้าแยกอาวุธหลัก/อาวุธเสริม): GearScore = (MainAP + AwakenAP) / 2 + DP — ยังไม่เลือกใช้
+```
 
-### 2.2 ตารางค่าต่อสู้
+- ใช้วัดความเก่งรวม ใช้กำหนดเงื่อนไขเข้าโซน/ดันเจี้ยน (GS ที่ต้องใช้ต่อโซน = TBD)
 
-| รายการ | ค่า | สถานะ | หมายเหตุ |
-|---|---|---|---|
-| สูตรดาเมจพื้นฐาน | — | TBD | ต้องเขียนใน `CombatService` พร้อมคอมเมนต์ |
-| สูตร Gear Score | — | TBD | |
-| อัตราคริติคอล / ดาเมจคริ | — | TBD | |
-| ค่าป้องกัน / การลดดาเมจ | — | TBD | |
-| ระยะเวลาต่อสู้แล้วถือว่า "ออกจากการต่อสู้" | — | TBD | เกี่ยวกับ auto-potion |
+#### 2.2.2 Base Damage (Raw Damage)
+
+```lua
+BaseDamage = math.max(1, EffectiveAP - (DP * 0.65)) * SkillMultiplier
+-- DP = ค่าป้องกันของเป้าหมาย
+-- SkillMultiplier = ค่าจากสกิล (150% → 1.5)
+-- AP Bracket bonus (โบนัสดาเมจเมื่อ AP สูงกว่า DP มาก) — ยังไม่มีในเวอร์ชันนี้ (TBD)
+```
+
+#### 2.2.3 Critical Hit
+
+```lua
+CritMultiplier = 1.50 + BonusCritDamage            -- ค่าเริ่มต้น 150%
+isCrit         = math.random(0, 100) <= CritRate   -- RNG(0, 100) ≤ Crit Rate (%)
+```
+
+#### 2.2.4 Damage Cap — ZoneCap (Diminishing Returns)
+
+ใช้เมื่อตีมอนสเตอร์ที่มี Soft Cap ของโซน (`ZoneCap`) ต่ำกว่า AP:
+
+```lua
+if AP <= ZoneCap then
+	EffectiveAP = AP
+else
+	EffectiveAP = ZoneCap + (AP - ZoneCap) * 0.30
+end
+```
+
+- ตัวอย่าง: `ZoneCap = 200`, `AP = 300` → ส่วนเกิน 100 คิดจริง 30% → **EffectiveAP = 230**
+- ใช้ `EffectiveAP` แทน `AP` ในสูตร §2.2.2
+- **ZoneCap ต่อโซน/ต่อมอนสเตอร์ = TBD**
+- ✅ Damage Cap ถูก **นำกลับมาใช้** ใน v0.5 (ก่อนหน้านี้เคยสั่งตัดออกชั่วคราว)
+
+#### 2.2.5 TBD คงเหลือของระบบ stat/combat
+
+| รายการ | สถานะ |
+|---|---|
+| ค่า Max ของ Health / Breath / Strength (30 หรือ 50) | TBD |
+| Base Weight (น้ำหนักเริ่มต้น) | TBD |
+| สุขภาพเพิ่ม MP ด้วยหรือไม่ | รอยืนยัน |
+| ZoneCap ต่อโซน | TBD |
+| AP Bracket bonus | TBD |
+| SkillMultiplier ของแต่ละสกิล | TBD |
+| ระยะเวลาต่อสู้แล้วถือว่า "ออกจากการต่อสู้" | TBD |
 
 ---
 
@@ -279,9 +349,12 @@ expToNext(n) = 15 * expFromMonster(n)   -- = ฆ่ามอนสเตอร�
 
 - [x] Progression: EXP curve, EXP ต่อมอนสเตอร์ (LOCKED — §1.2)
 - [ ] Progression: กติกา EXP เมื่อมอนสเตอร์ต่างเลเวล
-- [ ] Stats: base status + ตัวเลข HP / MP / Stamina / ค่าเสริม (สุขภาพ/ลมหายใจ/กำลัง) ต่อเลเวล และสูตร conversion (§2.1)
-- [ ] Combat: สูตรดาเมจ, crit, Gear Score (§2.2)
-- [ ] Stamina: อัตราฟื้นฟูอัตโนมัติ (LOCKED ว่าฟื้นเอง), ค่าใช้วิ่ง/ต่อสกิล (§2.1)
+- [x] Stats: Base + growth ต่อเลเวลของ HP / MP / Stamina (LOCKED — §2.1.1)
+- [x] Stats: ค่าเสริม Health / Breath / Strength + สูตร conversion (LOCKED — §2.1.2–§2.1.3)
+- [x] Combat: Crit Rate, Hit Chance, Gear Score, Base Damage, Crit Multiplier, Damage Cap (LOCKED — §2.1.3, §2.2)
+- [x] Stamina: regen, delay, Exhausted, ค่าใช้วิ่ง/dash/jump/สกิลเคลื่อนที่ (LOCKED — §2.1.4)
+- [ ] Stats/Combat คงเหลือ: Max ของ Health / Breath / Strength (30 หรือ 50), Base Weight, สุขภาพเพิ่ม MP หรือไม่, ZoneCap ต่อโซน, AP Bracket bonus, SkillMultiplier ต่อสกิล, ระยะเวลาออกจาก combat (§2.2.5)
+- [ ] Stamina: ค่าใช้สกิลเคลื่อนที่แบบเจาะจงต่อสกิล (ช่วง 100–250 ตามระยะทาง)
 - [ ] Monsters: pack size, respawn, สถานะต่อเลเวล
 - [ ] Loot: อัตราดรอปทุก rarity
 - [ ] Economy: เงินเริ่มต้น, ค่าธรรมเนียม Marketplace, faucet/sink ทั้งหมด
@@ -298,4 +371,6 @@ expToNext(n) = 15 * expFromMonster(n)   -- = ฆ่ามอนสเตอร�
 
 | ฟีเจอร์ | สถานะ | วันที่ | เหตุผล |
 |---|---|---|---|
-| Damage Cap (Diminishing Returns) | ตัดออกชั่วคราว | 2026-12-21 | ค่าดาเมจมาจากการอัปสกิล + Gear Score เท่านั้น — **ห้าม implement จนกว่าจะสั่ง** |
+| Damage Cap (Diminishing Returns) | ✅ นำกลับมาใช้แล้ว (v0.5) | 2026-12-21 | ผู้ใช้กำหนดสูตร ZoneCap ใน §2.2.4 (เคยสั่งตัดออกชั่วคราวก่อนหน้า — ยกเลิกแล้ว) |
+
+> ไม่มีรายการที่พักไว้ขณะนี้

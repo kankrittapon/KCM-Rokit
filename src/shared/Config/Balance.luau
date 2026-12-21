@@ -25,26 +25,166 @@ local function expToNext(level: number): number
 	return KILLS_PER_LEVEL * expFromMonster(level)
 end
 
+-- Primary Stats (docs/BALANCE.md §2.1.1)
+local HP_BASE = 1000
+local HP_GROWTH = 65
+local MP_BASE = 300
+local MP_GROWTH = 20
+local STAMINA_BASE = 1000
+local STAMINA_GROWTH = 10
+
+-- ค่าที่เลเวล `level` (Lv.1 = base) — ยังไม่รวมโบนัสจาก secondary stats
+local function primaryStatsAtLevel(level: number)
+	local steps = level - 1
+	return {
+		hp = HP_BASE + HP_GROWTH * steps,
+		mp = MP_BASE + MP_GROWTH * steps,
+		stamina = STAMINA_BASE + STAMINA_GROWTH * steps,
+	}
+end
+
+-- Secondary Stats (docs/BALANCE.md §2.1.2–§2.1.3) — อัปจากกิจกรรม ไม่ได้มาจากเลเวลอัป
+local SECONDARY_STAT_BASE = 1
+local HEALTH_TO_MAX_HP = 35
+local BREATH_TO_MAX_STAMINA = 20
+local STRENGTH_TO_MAX_WEIGHT = 15
+
+local function bonusMaxHp(healthLevel: number): number
+	return healthLevel * HEALTH_TO_MAX_HP
+end
+
+local function bonusMaxStamina(breathLevel: number): number
+	return breathLevel * BREATH_TO_MAX_STAMINA
+end
+
+local function bonusMaxWeight(strengthLevel: number): number
+	return strengthLevel * STRENGTH_TO_MAX_WEIGHT
+end
+
+-- Combat Stat Conversion (docs/BALANCE.md §2.1.3)
+local CRIT_RATE_CAP = 80
+local CRIT_SCORE_DIVISOR = 250
+local HIT_CHANCE_BASE = 85
+local HIT_CHANCE_PER_DIFF = 0.25
+local HIT_CHANCE_MIN = 50
+local HIT_CHANCE_MAX = 100
+
+local function critRate(critScore: number): number
+	return math.min(CRIT_RATE_CAP, math.max(0, critScore) / (math.max(0, critScore) + CRIT_SCORE_DIVISOR) * 100)
+end
+
+local function hitChance(accuracy: number, evasion: number): number
+	return math.clamp(HIT_CHANCE_BASE + (accuracy - evasion) * HIT_CHANCE_PER_DIFF, HIT_CHANCE_MIN, HIT_CHANCE_MAX)
+end
+
+-- Stamina System (docs/BALANCE.md §2.1.4)
+local STAMINA_REGEN_IDLE_PER_SECOND = 120 -- ยืนนิ่ง / เดินปกติ
+local STAMINA_REGEN_ATTACKING_PER_SECOND = 40 -- ขณะออกท่าโจมตีปกติ
+local STAMINA_REGEN_DELAY_SECONDS = 0.8 -- หลังหยุดวิ่ง / หยุดใช้สกิลเคลื่อนที่
+local EXHAUSTED_RECOVERY_THRESHOLD_PCT = 20 -- ต้องฟื้นเกิน % ของ Max Stamina ก่อนวิ่ง/แดชได้อีก
+local STAMINA_COST_SPRINT_PER_SECOND = 65
+local STAMINA_COST_DODGE = 150
+local STAMINA_COST_JUMP = 50
+local STAMINA_COST_MOBILITY_SKILL_MIN = 100
+local STAMINA_COST_MOBILITY_SKILL_MAX = 250
+
+-- Combat (docs/BALANCE.md §2.2)
+local TARGET_DP_MITIGATION = 0.65
+local BASE_DAMAGE_MIN = 1
+local CRIT_MULTIPLIER_BASE = 1.5
+local DAMAGE_CAP_EXCESS_FACTOR = 0.3
+
+local function gearScore(ap: number, dp: number): number
+	return ap + dp
+end
+
+-- Effective AP หลังหัก Damage Cap (ZoneCap) แบบ diminishing returns
+local function effectiveAp(ap: number, zoneCap: number): number
+	if ap <= zoneCap then
+		return ap
+	end
+	return zoneCap + (ap - zoneCap) * DAMAGE_CAP_EXCESS_FACTOR
+end
+
+-- Base Damage: ใช้ effectiveAp (ผ่าน Damage Cap แล้ว) เป็น AP
+local function baseDamage(effectiveApValue: number, targetDp: number, skillMultiplier: number): number
+	return math.max(BASE_DAMAGE_MIN, effectiveApValue - targetDp * TARGET_DP_MITIGATION) * skillMultiplier
+end
+
+local function critMultiplier(bonusCritDamage: number): number
+	return CRIT_MULTIPLIER_BASE + bonusCritDamage
+end
+
 local Balance = {
 	MAX_LEVEL = MAX_LEVEL,
 	FIRST_CITY_MAX_LEVEL = FIRST_CITY_MAX_LEVEL,
 	expFromMonster = expFromMonster,
 	expToNext = expToNext,
 
-	-- TBD: progression.baseHp / baseMp / baseStamina / baseCarryWeight (base status ของตัวละคร)
-	-- TBD: progression.hpPerLevel / mpPerLevel / staminaPerLevel
-	-- TBD: progression.healthPerLevel (สุขภาพ -> เพิ่ม HP + MP)
-	-- TBD: progression.breathPerLevel (ลมหายใจ -> เพิ่ม Stamina)
-	-- TBD: progression.strengthPerLevel (กำลัง -> เพิ่ม Carry Weight)
-	-- TBD: stats.conversion (สุขภาพ -> HP/MP, ลมหายใจ -> Stamina, กำลัง -> Carry Weight)
+	Stats = {
+		PRIMARY = {
+			HP_BASE = HP_BASE,
+			HP_GROWTH = HP_GROWTH,
+			MP_BASE = MP_BASE,
+			MP_GROWTH = MP_GROWTH,
+			STAMINA_BASE = STAMINA_BASE,
+			STAMINA_GROWTH = STAMINA_GROWTH,
+		},
+		SECONDARY = {
+			BASE = SECONDARY_STAT_BASE,
+			HEALTH_TO_MAX_HP = HEALTH_TO_MAX_HP,
+			BREATH_TO_MAX_STAMINA = BREATH_TO_MAX_STAMINA,
+			STRENGTH_TO_MAX_WEIGHT = STRENGTH_TO_MAX_WEIGHT,
+		},
+		primaryStatsAtLevel = primaryStatsAtLevel,
+		bonusMaxHp = bonusMaxHp,
+		bonusMaxStamina = bonusMaxStamina,
+		bonusMaxWeight = bonusMaxWeight,
+		CRIT_RATE_CAP = CRIT_RATE_CAP,
+		CRIT_SCORE_DIVISOR = CRIT_SCORE_DIVISOR,
+		HIT_CHANCE_BASE = HIT_CHANCE_BASE,
+		HIT_CHANCE_PER_DIFF = HIT_CHANCE_PER_DIFF,
+		HIT_CHANCE_MIN = HIT_CHANCE_MIN,
+		HIT_CHANCE_MAX = HIT_CHANCE_MAX,
+		critRate = critRate,
+		hitChance = hitChance,
+	},
+
+	Stamina = {
+		REGEN_IDLE_PER_SECOND = STAMINA_REGEN_IDLE_PER_SECOND,
+		REGEN_ATTACKING_PER_SECOND = STAMINA_REGEN_ATTACKING_PER_SECOND,
+		REGEN_DELAY_SECONDS = STAMINA_REGEN_DELAY_SECONDS,
+		EXHAUSTED_RECOVERY_THRESHOLD_PCT = EXHAUSTED_RECOVERY_THRESHOLD_PCT,
+		COST_SPRINT_PER_SECOND = STAMINA_COST_SPRINT_PER_SECOND,
+		COST_DODGE = STAMINA_COST_DODGE,
+		COST_JUMP = STAMINA_COST_JUMP,
+		COST_MOBILITY_SKILL_MIN = STAMINA_COST_MOBILITY_SKILL_MIN,
+		COST_MOBILITY_SKILL_MAX = STAMINA_COST_MOBILITY_SKILL_MAX,
+	},
+
+	Combat = {
+		TARGET_DP_MITIGATION = TARGET_DP_MITIGATION,
+		BASE_DAMAGE_MIN = BASE_DAMAGE_MIN,
+		CRIT_MULTIPLIER_BASE = CRIT_MULTIPLIER_BASE,
+		DAMAGE_CAP_EXCESS_FACTOR = DAMAGE_CAP_EXCESS_FACTOR,
+		gearScore = gearScore,
+		effectiveAp = effectiveAp,
+		baseDamage = baseDamage,
+		critMultiplier = critMultiplier,
+	},
+
 	-- TBD: progression.expFalloffWhenMonsterLowerLevel
-	-- TBD: combat.damageFormula (ค่าดาเมจมาจากการอัปสกิล + Gear Score เท่านั้น — BALANCE §2.1)
-	-- TBD: combat.gearScoreFormula
-	-- TBD: stamina.regenPerSecond (LOCKED: ฟื้นเองเมื่อไม่ได้ใช้), sprintCostPerSecond, skillCosts
+	-- TBD: stats.secondaryMaxLevel (Health/Breath/Strength: 30 หรือ 50 — ยังไม่สรุป)
+	-- TBD: stats.baseWeight (น้ำหนักเริ่มต้น)
+	-- TBD: stats.healthAlsoGivesMp (สุขภาพเพิ่ม MP ด้วยหรือไม่ — รอยืนยัน)
+	-- TBD: combat.zoneCapByZone (ZoneCap ต่อโซน/ต่อมอนสเตอร์)
+	-- TBD: combat.apBracketBonus
+	-- TBD: combat.skillMultiplierBySkill
+	-- TBD: combat.combatExitSeconds (ระยะเวลาออกจาก combat)
+	-- TBD: stamina.mobilitySkillCostBySkill (ช่วง 100–250 ตามระยะทาง)
 	-- TBD: economy.marketplaceFeePct
 	-- TBD: inventory.characterSlots
 	-- TBD: pets.tierRates
-	-- NOTE: Damage Cap (Diminishing Returns) ถูกตัดออกชั่วคราว — BALANCE §14 ห้ามเพิ่มค่าที่นี่จนกว่าจะสั่ง
 }
 
 return Balance

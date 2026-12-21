@@ -73,15 +73,15 @@ log.error("message", fields?)
 |---|---|---|---|
 | `DataService` | Profile persistence, session lock, schema migration | AGENT §6 | planned |
 | `PlayerService` | join/leave, lifecycle ของตัวละคร | AGENT §6 | planned |
-| `StatsService` | ค่าสถานะ: base status + ค่าเสริม (สุขภาพ/ลมหายใจ/กำลัง), Gear Score, สกิลอัปเกรด | AGENT §2.2 | planned |
+| `StatsService` | Primary stats (HP/MP/Stamina base + growth), Secondary stats (Health/Breath/Strength), Stamina regen/cost, Gear Score, สกิลอัปเกรด | AGENT §2.2 · BALANCE §2.1 | planned |
 | `EconomyService` | เงินตรา, ledger, transaction | AGENT §7 | planned |
-| `InventoryService` | 4 ประเภทที่เก็บของ + น้ำหนัก/ช่อง (น้ำหนักสูงสุดมาจาก Carry Weight = base + กำลัง) | AGENT §2.4 | planned |
+| `InventoryService` | 4 ประเภทที่เก็บของ + น้ำหนัก/ช่อง (น้ำหนักสูงสุดมาจาก Max Weight = BaseWeight + StrengthLv × 15) | AGENT §2.4 · BALANCE §2.1.3 | planned |
 | `MarketplaceService` | ตลาดกลาง + escrow | AGENT §7 | planned |
 | `GuildService` | กิลด์, ยศ, สิทธิ์, faction | Structure §4 | planned |
 | `ChannelService` | 10 channel, safe transition | AGENT §2.3 | planned |
 | `StateSyncService` | ซิงก์สถานะข้าม server ผ่าน MessagingService | AGENT §6 | planned |
 | `SpawnService` | flock spawn, respawn, mini-boss | Structure §2 | planned |
-| `CombatService` | damage, การต่อสู้ (ไม่ใช้ damage cap — ดู BALANCE §14) | Structure §2–§3 | planned |
+| `CombatService` | Base Damage, Crit, Hit Chance, Damage Cap (ZoneCap) | Structure §2–§3 · BALANCE §2.2 | planned |
 | `LootService` | drop table, Tier rate | Structure §2, §5 | planned |
 | `EnchantService` | กระเป๋าตีบวก + อัตราการตีบวก | AGENT §2.4 | planned |
 | `PetService` | 3 pets, Tier 1–4, บทบาท 3 แบบ | AGENT §2.5 | planned |
@@ -150,7 +150,7 @@ export type PlayerData = {
 	lastSeenAt: number,
 	level: number,
 	exp: number,
-	stats: { [string]: number }, -- base + ค่าเสริม (สุขภาพ/ลมหายใจ/กำลัง) — ดู BALANCE §2.1
+	stats: { [string]: number }, -- primary (HP/MP/Stamina) + secondary (Health/Breath/Strength) — ดู BALANCE §2.1
 	karma: number,
 	gold: number,              -- integer เท่านั้น (AGENT §7)
 	inventory: { any },

@@ -52,8 +52,9 @@
 | โลกและโซน 4 หมู่บ้าน | Structure §1 | `SpawnService`, `ChannelService` | `src/server/Services/` |
 | มอนสเตอร์ 4 ประเภท + flock spawn | Structure §2 | `SpawnService`, `CombatService`, `LootService` | `src/server/Services/` |
 | Shared Rigging & Ragdoll | Structure §3 | `SpawnService`, `CombatService` | `src/server/Services/` + `src/client/` (VFX) |
-| Stats & Stamina (HP/MP/Stamina/กำลัง/ลมหายใจ/สุขภาพ) | Structure §6 | `StatsService` | `src/server/Services/` |
-| Gear Score & ค่าดาเมจ (จากสกิล + อุปกรณ์) | Structure §6 | `StatsService`, `CombatService` | `src/server/Services/` |
+| Damage Cap (ZoneCap, Diminishing Returns) | Structure §3 · BALANCE §2.2.4 | `CombatService` | `src/server/Services/` |
+| Stats: Primary (HP/MP/Stamina) + Secondary (Health/Breath/Strength) + Stamina system | Structure §6 · BALANCE §2.1 | `StatsService` | `src/server/Services/` |
+| Gear Score, Base Damage, Crit, Hit Chance (สกิล + อุปกรณ์) | Structure §6 · BALANCE §2.2 | `StatsService`, `CombatService` | `src/server/Services/` |
 | Guild / Faction | Structure §4 | `GuildService` | `src/server/Services/` |
 | Validation & Anti-Cheat | Structure §4 | `AntiCheatService` | `src/server/Services/` |
 | Event & Scheduler | Structure §4 | `EventService` + `Core/Scheduler` | `src/server/Services/` |
@@ -96,19 +97,23 @@
 | หมู่บ้านป่าโบราณตะวันตก | 15–20 | ป่าทึบและซากโบราณสถาน |
 
 - **เมืองที่ 2–6 (แผนอนาคต):** เมืองละ 10 เลเวล → 21–30, 31–40, 41–50, 51–60, 61–70 (ชื่อ/ธีม TBD)
-- **เลเวลสูงสุดของเกม:** 70 · การอัปเลเวลให้เฉพาะค่าพื้นฐาน (HP, MP, Stamina, กำลัง, ลมหายใจ, สุขภาพ) — **ไม่ได้ให้ค่าดาเมจ**; ค่าดาเมจมาจากการอัปสกิล + Gear Score เท่านั้น (ดู §2.2)
+- **เลเวลสูงสุดของเกม:** 70 · การอัปเลเวลให้เฉพาะ **HP, MP, Stamina** — ไม่ได้ให้ค่าดาเมจ และไม่ได้ให้ค่าเสริม (ค่าเสริมอัปจากกิจกรรม) · ค่าดาเมจมาจากการอัปสกิล + Gear Score เท่านั้น (ดู §2.2)
 - ตัวเลข EXP/เลเวลทั้งหมดดู `docs/BALANCE.md §1–§1.2`
 
 ### 2.2 ระบบค่าสถานะ มอนสเตอร์ และการต่อสู้ (Structure.md §2–§3, §6)
 
-- **Stats จากเลเวลอัป:** HP (เลือด), MP (มานา), Stamina (สตามิน่า) + **ค่าเสริม** 3 ตัว — เท่านั้น; **ห้ามให้ค่าดาเมจจากเลเวลอัป**
-  - **สุขภาพ** → เพิ่ม HP + MP · **ลมหายใจ** → เพิ่ม Stamina · **กำลัง** → เพิ่มน้ำหนักที่แบกได้ (Carry Weight)
-  - ตัวละครทุกตัวมี **base status** อยู่แล้ว (base HP/MP/Stamina/CarryWeight) — ค่าเสริมไปบวกทับบน base (ดู `docs/BALANCE.md §2.1`)
+- **Primary Stats (จากเลเวลอัปเท่านั้น — ห้ามให้ค่าดาเมจ):** HP, MP, Stamina (base Lv.1 + growth ต่อเลเวล — ตัวเลขใน `docs/BALANCE.md §2.1.1`)
+  - HP/MP **ไม่มี passive regen** (กฎข้อ 4) · Stamina ฟื้นอัตโนมัติเมื่อไม่ได้ใช้
+- **Secondary Stats (ไม่ได้มาจากเลเวลอัป — อัปจากกิจกรรม):** สุขภาพ (กินอาหาร → +Max HP), ลมหายใจ (วิ่ง/เดิน → +Max Stamina), กำลัง (แบกของเดิน → +Max Weight) — สูตร conversion และ Max (TBD) ดู `docs/BALANCE.md §2.1.2–§2.1.3`
 - **ค่าดาเมจ:** ได้จาก **การอัปสกิล** และ **Gear Score (อุปกรณ์)** เท่านั้น
-- **Stamina (สตามิน่า):** ทรัพยากรสำหรับการวิ่ง (Sprint) และการใช้สกิลบางสกิล — **ฟื้นฟูอัตโนมัติเมื่อไม่ได้ใช้** (ยืนยันโดยผู้ใช้) · Server ต้องเป็นผู้หัก/ฟื้น Stamina และตรวจสอบ (ดู §8) · อัตราฟื้นฟู/ค่าใช้ = TBD
+- **Combat formulas (LOCKED — `docs/BALANCE.md §2.2`):**
+  - Gear Score = `AP + DP` · Base Damage = `max(1, EffectiveAP - DP × 0.65) × SkillMultiplier`
+  - Crit Rate = `min(80, CritScore / (CritScore + 250) × 100)` · Crit Multiplier = `1.50 + BonusCritDamage`
+  - Hit Chance = `clamp(85 + (Accuracy - Evasion) × 0.25, 50, 100)`
+- **Damage Cap (ZoneCap / Diminishing Returns):** ถ้า `AP > ZoneCap` → `EffectiveAP = ZoneCap + (AP - ZoneCap) × 0.30` แล้วใช้ `EffectiveAP` ในสูตร Base Damage — `ZoneCap` ต่อโซน = TBD (`docs/BALANCE.md §2.2.4`)
+- **Stamina (สตามิน่า):** ใช้วิ่ง (Sprint 65/s), Dodge/Dash (150/ครั้ง), Jump (50/ครั้ง), สกิลเคลื่อนที่ (100–250/ครั้งตามระยะทาง) · regen 120/s (ยืน/เดิน), 40/s (ขณะโจมตีปกติ), delay 0.8 วิ หลังหยุดใช้ · Exhausted ถ้าเหลือ 0 → วิ่ง/แดชไม่ได้จนกว่าจะเกิน 20% ของ Max Stamina · **Server ต้องเป็นผู้หัก/ฟื้น Stamina และตรวจสอบ** (ดู §8) — รายละเอียด `docs/BALANCE.md §2.1.4`
 - **Monster Archetypes:** Melee, Ranged, Support/Control, Mini-Boss — โซนละ 3–4 ชนิด
 - **Spawn Grouping:** มอนสเตอร์ต้องเกิดเป็นกลุ่ม (Flock/Pack) เพื่อรองรับการฟาร์มแบบ AoE
-- **ไม่ใช้ Damage Cap (Diminishing Returns) ในเวอร์ชันนี้:** ถูกตัดออกชั่วคราว — ห้าม implement จนกว่าจะสั่ง (`docs/BALANCE.md §14`)
 - **Shared Rigging & Ragdoll:** ใช้ Rig ร่วมกันระหว่างมอนสเตอร์ชนิดเดียวกัน + Ragdoll — ห้ามสร้าง Rig/แอนิเมชันซ้ำต่อตัว
 - **Asset Strategy:** ใช้การปรับแต่ง Template หรือ Base Rig ฟรีจาก Roblox Marketplace เป็นหลัก
 - ตัวเลขค่าสถานะ/การต่อสู้ทั้งหมดดู `docs/BALANCE.md §2.1–§2.2`
