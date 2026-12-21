@@ -40,6 +40,8 @@ type Session = {
 	token: string,
 	data: PlayerData.PlayerData,
 	dirty: boolean,
+	releasing: boolean, -- ผู้เล่นออกแล้ว: เขียนครั้งถัดไปต้องปล่อย lock
+	writing: boolean, -- กำลังเขียนอยู่ — กันเขียนซ้อนกันสองทาง
 }
 
 -- Migration idempotent: key = schemaVersion เดิม -> คืนข้อมูลเวอร์ชันใหม่
@@ -96,8 +98,9 @@ function DataService:Start()
 				finished = true
 			end)
 
-			local deadline = os.time() + BIND_TO_CLOSE_TIMEOUT_SECONDS
-			while not finished and os.time() < deadline do
+			-- รอทั้ง SaveAll และ ReleaseProfile ที่ PlayerRemoving เรียกค้างอยู่
+			local deadline = os.clock() + BIND_TO_CLOSE_TIMEOUT_SECONDS
+			while (not finished or next(sessions) ~= nil) and os.clock() < deadline do
 				task.wait(0.1)
 			end
 		end)
@@ -292,6 +295,8 @@ function DataService:LoadProfile(player: Player): PlayerData.PlayerData?
 			token = "",
 			data = data,
 			dirty = false,
+			releasing = false,
+			writing = false,
 		}
 		return data
 	end
@@ -321,6 +326,8 @@ function DataService:LoadProfile(player: Player): PlayerData.PlayerData?
 		token = token,
 		data = data,
 		dirty = type(record.data) ~= "table",
+		releasing = false,
+		writing = false,
 	}
 
 	return data
@@ -354,6 +361,23 @@ function DataService:SaveProfile(player: Player): boolean
 	return self:_writeSession(session, false)
 end
 
+-- เขียน session หนึ่งครั้ง (กันเขียนซ้อน) — ถ้าปล่อย lock สำเร็จจะลบ session ออก
+function DataService:_flush(session: Session): boolean
+	if session.writing then
+		return false
+	end
+
+	session.writing = true
+	local release = session.releasing
+	local ok = self:_writeSession(session, release)
+	session.writing = false
+
+	if ok and release and sessions[session.userId] == session then
+		sessions[session.userId] = nil
+	end
+	return ok
+end
+
 function DataService:ReleaseProfile(player: Player): boolean
 	local userId = player.UserId
 	local session = sessions[userId]
@@ -366,23 +390,17 @@ function DataService:ReleaseProfile(player: Player): boolean
 		return true
 	end
 
-	local ok = self:_writeSession(session, true)
-	if ok then
-		sessions[userId] = nil
-	else
-		log.warn("release save failed; keeping session for autosave retry", { userId = userId })
+	-- ถ้าเขียนไม่สำเร็จ session ยังอยู่ และ autosave จะลองปล่อย lock ใหม่ (ไม่ต่ออายุ lock)
+	session.releasing = true
+	local ok = self:_flush(session)
+	if not ok then
+		log.warn("release save failed; autosave will retry release", { userId = userId })
 	end
 	return ok
 end
 
+-- เขียนทุก session พร้อมกัน — autosave เขียนทุกตัวเพื่อต่ออายุ lock แม้ข้อมูลไม่เปลี่ยน
 function DataService:SaveAll(releaseLocks: boolean?)
-	local snapshot: { Session } = {}
-	for _, session in pairs(sessions) do
-		if releaseLocks == true or session.dirty then
-			table.insert(snapshot, session)
-		end
-	end
-
 	if not useDataStore then
 		if releaseLocks == true then
 			sessions = {}
@@ -390,16 +408,29 @@ function DataService:SaveAll(releaseLocks: boolean?)
 		return
 	end
 
-	local allOk = true
-	for _, session in snapshot do
-		local ok = self:_writeSession(session, releaseLocks == true)
-		if not ok then
-			allOk = false
+	local snapshot: { Session } = {}
+	for _, session in pairs(sessions) do
+		if releaseLocks == true then
+			session.releasing = true
 		end
+		table.insert(snapshot, session)
 	end
 
-	if releaseLocks == true and allOk then
-		sessions = {}
+	local pending = #snapshot
+	for _, session in snapshot do
+		task.spawn(function()
+			local ok, err = pcall(function()
+				self:_flush(session)
+			end)
+			if not ok then
+				log.error("save crashed", { userId = session.userId, err = tostring(err) })
+			end
+			pending -= 1
+		end)
+	end
+
+	while pending > 0 do
+		task.wait()
 	end
 end
 

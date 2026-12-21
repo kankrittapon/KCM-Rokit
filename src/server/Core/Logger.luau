@@ -7,9 +7,9 @@
 ]]
 
 export type Scope = {
-	info: (self: Scope, message: string, fields: { [string]: any }?) -> (),
-	warn: (self: Scope, message: string, fields: { [string]: any }?) -> (),
-	error: (self: Scope, message: string, fields: { [string]: any }?) -> (),
+	info: (message: string, fields: { [string]: any }?) -> (),
+	warn: (message: string, fields: { [string]: any }?) -> (),
+	error: (message: string, fields: { [string]: any }?) -> (),
 }
 
 local Logger = {}
@@ -41,13 +41,13 @@ function Logger.scope(name: string): Scope
 	assert(type(name) == "string" and name ~= "", "Logger.scope: name is required")
 
 	local scope: Scope = {
-		info = function(_, message: string, fields: { [string]: any }?)
+		info = function(message: string, fields: { [string]: any }?)
 			emit("INFO", name, message, fields)
 		end,
-		warn = function(_, message: string, fields: { [string]: any }?)
+		warn = function(message: string, fields: { [string]: any }?)
 			emit("WARN", name, message, fields)
 		end,
-		error = function(_, message: string, fields: { [string]: any }?)
+		error = function(message: string, fields: { [string]: any }?)
 			emit("ERROR", name, message, fields)
 		end,
 	}
