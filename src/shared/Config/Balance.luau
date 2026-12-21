@@ -6,16 +6,39 @@
 	ค่า TBD ห้ามเดาเอง — ให้ถามก่อนแล้วค่อยเติมพร้อมอัปเดต BALANCE.md
 ]]
 
-local Balance = {
-	-- Progression (docs/BALANCE.md §1)
-	MAX_LEVEL = 60, -- LOCKED — Structure.md §1 (โซนสุดท้าย Lv. 45–60)
+-- Progression (docs/BALANCE.md §1)
+local MAX_LEVEL = 70 -- เมืองแรก 1–20, เมืองที่ 2–6 เมืองละ 10 เลเวล (21–70)
+local FIRST_CITY_MAX_LEVEL = 20
 
-	-- TBD: progression.expCurve
-	-- TBD: progression.expPerMonster
+-- EXP (docs/BALANCE.md §1.2)
+local EXP_MONSTER_COEFFICIENT = 10
+local EXP_MONSTER_EXPONENT = 1.2
+local KILLS_PER_LEVEL = 15
+
+-- EXP ที่มอนสเตอร์เลเวล `level` (มอนสเตอร์ปกติ) ให้เมื่อฆ่า 1 ตัว
+local function expFromMonster(level: number): number
+	return math.floor(EXP_MONSTER_COEFFICIENT * level ^ EXP_MONSTER_EXPONENT + 0.5)
+end
+
+-- EXP ที่ต้องใช้เลื่อนจากเลเวล `level` ไปเลเวลถัดไป
+local function expToNext(level: number): number
+	return KILLS_PER_LEVEL * expFromMonster(level)
+end
+
+local Balance = {
+	MAX_LEVEL = MAX_LEVEL,
+	FIRST_CITY_MAX_LEVEL = FIRST_CITY_MAX_LEVEL,
+	expFromMonster = expFromMonster,
+	expToNext = expToNext,
+
+	-- TBD: progression.hpPerLevel
+	-- TBD: progression.mpPerLevel
+	-- TBD: progression.expFalloffWhenMonsterLowerLevel
 	-- TBD: combat.damageCapBreakpoints
+	-- TBD: combat.damageCapSkillUnlockLevel (60 — รอยืนยัน)
 	-- TBD: economy.marketplaceFeePct
 	-- TBD: inventory.characterSlots
 	-- TBD: pets.tierRates
-} :: { [string]: any }
+}
 
 return Balance
