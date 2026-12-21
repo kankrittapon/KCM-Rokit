@@ -8,12 +8,14 @@ local suites = {
 	{ name = "Progression", suite = require("./Progression.spec") },
 	{ name = "StatsCalc", suite = require("./StatsCalc.spec") },
 	{ name = "StaminaModel", suite = require("./StaminaModel.spec") },
+	{ name = "StatModifiers", suite = require("./StatModifiers.spec") },
 	{ name = "CombatCalc", suite = require("./CombatCalc.spec") },
 	{ name = "RateLimiter", suite = require("./RateLimiter.spec") },
 	{ name = "RemoteProtocol", suite = require("./RemoteProtocol.spec") },
 	{ name = "RemoteService", suite = require("./RemoteService.spec") },
 	{ name = "Migration", suite = require("./Migration.spec") },
 	{ name = "DataService", suite = require("./DataService.spec") },
+	{ name = "StatsService", suite = require("./StatsService.spec") },
 	{ name = "MovementController", suite = require("./MovementController.spec") },
 }
 

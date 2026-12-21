@@ -159,6 +159,18 @@ HitChance(%) = math.clamp(85 + (Accuracy - Evasion) * 0.25, 50, 100) -- base 85,
 
 > Passive HP/MP regen ยังไม่มี (AGENT §1 ข้อ 4) — Stamina เป็นทรัพยากรคนละตัว จึงฟื้นเองได้
 
+#### 2.1.5 ความเร็วการเคลื่อนที่ (Movement) — LOCKED (ค่าเริ่มต้นที่ผู้ใช้อนุมัติ ปรับได้)
+
+- ความเร็วเดิน/วิ่งคงที่ตลอด ไม่ขึ้นกับเลเวล/น้ำหนัก/Stamina — เปลี่ยนได้เฉพาะจากบัฟ (สกิล อาหาร ยา) ผ่านระบบ Stat Modifier
+- ออกแบบไม่ให้ช้าเกินไป แต่ไม่แย่งบทบาทของม้าและ Fast Travel
+
+| รายการ | ค่า | สถานะ | หมายเหตุ |
+|---|---|---|---|
+| ความเร็วเดิน (`WALK_SPEED`) | 16 | LOCKED | ค่ามาตรฐาน Roblox (ปรับได้) |
+| ความเร็ววิ่ง (`SPRINT_SPEED`) | 24 | LOCKED | ×1.5 ของความเร็วเดิน (ปรับได้) |
+| เพดานความเร็วต่ำสุด (`MOVE_SPEED_MIN`) | 8 | LOCKED | หลังรวมบัฟ/ดีบัฟ |
+| เพดานความเร็วสูงสุด (`MOVE_SPEED_MAX`) | 32 | LOCKED | หลังรวมบัฟ — กันบัฟซ้อนจนเร็วกว่าม้า |
+
 ### 2.2 ดาเมจ, Gear Score และ Critical — LOCKED (v0.5)
 
 #### 2.2.1 Gear Score (GS)
@@ -389,6 +401,7 @@ end
 - [x] Balance: หลักการสายฟรีเล่นได้ (LOCKED — AGENT §1 ข้อ 8)
 - [x] Combat: Crit Rate, Hit Chance, Gear Score, Base Damage, Crit Multiplier, Damage Cap (LOCKED — §2.1.3, §2.2)
 - [x] Stamina: regen, delay, Exhausted, ค่าใช้วิ่ง/dash/สกิลเคลื่อนที่ (LOCKED — §2.1.4)
+- [x] Movement: ความเร็วเดิน/วิ่งคงที่และเพดานหลังบัฟ (LOCKED — §2.1.5)
 - [x] Remote: `Movement:SprintIntent` / `Movement:DodgeIntent` + `Stats:Snapshot` — validation, rate limit, snapshot interval (LOCKED core v1 — §12)
 - [ ] Stats/Combat คงเหลือ: อัตราเพิ่มเลเวลค่าเสริม, ZoneCap/AP ขั้นต่ำต่อโซน (ผู้ใช้กำหนดภายหลัง), AP Bracket bonus, SkillMultiplier ต่อสกิล, การปัดเศษดาเมจ (§2.2.6)
 - [ ] Stamina: ค่าใช้สกิลเคลื่อนที่แบบเจาะจงต่อสกิล (ช่วง 100–250 ตามระยะทาง)

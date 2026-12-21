@@ -1,8 +1,8 @@
 --!strict
 --[[
-	StatsService — ค่าหลัก/ค่าเสริม, Stamina และการเลื่อนเลเวลของผู้เล่น (docs/BALANCE.md §2.1)
+	StatsService — ค่าหลัก/ค่าเสริม, Stamina, ความเร็วเดิน/วิ่ง และ Stat Modifiers (docs/BALANCE.md §2.1)
 
-	- Server Authority: เป็นเจ้าของ current HP/MP/Stamina และ Stamina regen
+	- Server Authority: เป็นเจ้าของ current HP/MP/Stamina, Stamina regen, Humanoid.WalkSpeed และ modifiers
 	- HP/MP ไม่มี passive regen (AGENT §1 ข้อ 4) — Stamina ฟื้นอัตโนมัติเมื่อไม่ได้ใช้
 	- ตัวเลขทั้งหมดอ่านจาก Config/Balance
 ]]
@@ -18,6 +18,7 @@ local PlayerData = require(Shared:WaitForChild("Types"):WaitForChild("PlayerData
 local ProgressionModule = require(Shared:WaitForChild("Util"):WaitForChild("Progression") :: ModuleScript)
 local StatsCalcModule = require(Shared:WaitForChild("Util"):WaitForChild("StatsCalc") :: ModuleScript)
 local StaminaModelModule = require(Shared:WaitForChild("Util"):WaitForChild("StaminaModel") :: ModuleScript)
+local StatModifiersModule = require(Shared:WaitForChild("Util"):WaitForChild("StatModifiers") :: ModuleScript)
 
 local Progression = ProgressionModule.new(Balance)
 local StatsCalc = StatsCalcModule.new(Balance)
@@ -28,17 +29,40 @@ local log = Logger.scope("StatsService")
 -- tick ความถี่ 10 Hz — ใช้ fixed dt เพื่อให้ Stamina regen คงที่แม้ Heartbeat ผันผวน
 local STAMINA_TICK_INTERVAL_SECONDS = 0.1
 
+local MODIFIER_BOUNDS: { [string]: StatModifiersModule.Bounds } = {
+	moveSpeed = {
+		min = Balance.Movement.MOVE_SPEED_MIN,
+		max = Balance.Movement.MOVE_SPEED_MAX,
+	},
+	maxHp = { min = 1 },
+	maxMp = { min = 1 },
+	maxStamina = { min = 1 },
+	maxWeight = { min = 1 },
+}
+
+local DERIVED_MODIFIER_STATS: { [string]: boolean } = {
+	maxHp = true,
+	maxMp = true,
+	maxStamina = true,
+	maxWeight = true,
+}
+
 type SecondaryKey = "health" | "breath" | "strength"
 
 type RuntimeState = {
 	player: Player,
 	data: PlayerData.PlayerData,
 	derived: StatsCalcModule.Derived,
+	modifiers: StatModifiersModule.StatModifiers,
 	currentHp: number,
 	currentMp: number,
 	stamina: StaminaModelModule.State,
 	sprinting: boolean,
 	attacking: boolean,
+	moveSpeed: number,
+	characterConnection: RBXScriptConnection?,
+	humanoid: Humanoid?,
+	appliedWalkSpeed: number?,
 }
 
 export type RuntimeSnapshot = {
@@ -54,6 +78,7 @@ export type RuntimeSnapshot = {
 	exhausted: boolean,
 	sprinting: boolean,
 	attacking: boolean,
+	moveSpeed: number,
 	healthLevel: number,
 	breathLevel: number,
 	strengthLevel: number,
@@ -87,6 +112,12 @@ function StatsService:Stop()
 		cancelTick()
 		cancelTick = nil
 	end
+	for _, state in pairs(states) do
+		if state.characterConnection ~= nil then
+			state.characterConnection:Disconnect()
+			state.characterConnection = nil
+		end
+	end
 	table.clear(states)
 end
 
@@ -94,11 +125,30 @@ function StatsService:_getState(player: Player): RuntimeState?
 	return states[player]
 end
 
-function StatsService:_recalculate(state: RuntimeState)
-	local newDerived = StatsCalc:Compute(state.data.level, state.data.stats)
+function StatsService:_computeDerived(state: RuntimeState, now: number): StatsCalcModule.Derived
+	local base = StatsCalc:Compute(state.data.level, state.data.stats)
+	return {
+		level = base.level,
+		healthLevel = base.healthLevel,
+		breathLevel = base.breathLevel,
+		strengthLevel = base.strengthLevel,
+		maxHp = state.modifiers:Evaluate("maxHp", base.maxHp, now),
+		maxMp = state.modifiers:Evaluate("maxMp", base.maxMp, now),
+		maxStamina = state.modifiers:Evaluate("maxStamina", base.maxStamina, now),
+		maxWeight = state.modifiers:Evaluate("maxWeight", base.maxWeight, now),
+		bonusMaxHp = base.bonusMaxHp,
+		bonusMaxMp = base.bonusMaxMp,
+		bonusMaxStamina = base.bonusMaxStamina,
+		bonusMaxWeight = base.bonusMaxWeight,
+	}
+end
+
+function StatsService:_recalculate(state: RuntimeState, now: number?)
+	local timestamp = now or os.clock()
+	local newDerived = self:_computeDerived(state, timestamp)
 	local oldDerived = state.derived
 
-	-- เลเวล/ค่าเสริมขึ้น: เพิ่ม max และเติม current ตามส่วนต่าง (ไม่ฮีลเต็มหลอด)
+	-- เลเวล/ค่าเสริม/บัฟเปลี่ยน: ปรับ current ตามส่วนต่างของ max (ไม่ฮีลเต็มหลอด)
 	local hpDelta = newDerived.maxHp - oldDerived.maxHp
 	local mpDelta = newDerived.maxMp - oldDerived.maxMp
 	local staminaDelta = newDerived.maxStamina - oldDerived.maxStamina
@@ -115,23 +165,101 @@ function StatsService:_markDirty(player: Player)
 	ServiceRegistry.get("DataService"):MarkDirty(player)
 end
 
+-- ตั้ง Humanoid.WalkSpeed เฉพาะตอนค่าเปลี่ยน (ไม่ set ซ้ำทุก tick)
+function StatsService:_syncWalkSpeed(state: RuntimeState, now: number?)
+	local timestamp = now or os.clock()
+	local baseSpeed = if state.sprinting then Balance.Movement.SPRINT_SPEED else Balance.Movement.WALK_SPEED
+	local targetSpeed = state.modifiers:Evaluate("moveSpeed", baseSpeed, timestamp)
+	state.moveSpeed = targetSpeed
+
+	local humanoid = state.humanoid
+	if humanoid == nil then
+		return
+	end
+
+	if humanoid.Parent == nil then
+		state.humanoid = nil
+		state.appliedWalkSpeed = nil
+		return
+	end
+
+	if state.appliedWalkSpeed == targetSpeed then
+		return
+	end
+
+	state.appliedWalkSpeed = targetSpeed
+	humanoid.WalkSpeed = targetSpeed
+end
+
+function StatsService:_bindHumanoid(state: RuntimeState, humanoid: Humanoid)
+	state.humanoid = humanoid
+	state.appliedWalkSpeed = nil
+	self:_syncWalkSpeed(state)
+end
+
+function StatsService:_onCharacterAdded(state: RuntimeState, character: Model)
+	state.humanoid = nil
+	state.appliedWalkSpeed = nil
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid ~= nil then
+		self:_bindHumanoid(state, humanoid)
+		return
+	end
+
+	task.spawn(function()
+		local found = character:WaitForChild("Humanoid", 10)
+		if states[state.player] ~= state or state.player.Character ~= character then
+			return
+		end
+		if found ~= nil and found:IsA("Humanoid") then
+			self:_bindHumanoid(state, found)
+		end
+	end)
+end
+
 function StatsService:AttachPlayer(player: Player, data: PlayerData.PlayerData)
+	local existing = states[player]
+	if existing ~= nil and existing.characterConnection ~= nil then
+		existing.characterConnection:Disconnect()
+	end
+
 	local derived = StatsCalc:Compute(data.level, data.stats)
+	local modifiers = StatModifiersModule.new(MODIFIER_BOUNDS)
 	local state: RuntimeState = {
 		player = player,
 		data = data,
 		derived = derived,
+		modifiers = modifiers,
 		currentHp = derived.maxHp,
 		currentMp = derived.maxMp,
 		stamina = StaminaModel:New(derived.maxStamina),
 		sprinting = false,
 		attacking = false,
+		moveSpeed = Balance.Movement.WALK_SPEED,
+		characterConnection = nil,
+		humanoid = nil,
+		appliedWalkSpeed = nil,
 	}
 	states[player] = state
+
+	state.characterConnection = player.CharacterAdded:Connect(function(character: Model)
+		self:_onCharacterAdded(state, character)
+	end)
+	if player.Character ~= nil then
+		self:_onCharacterAdded(state, player.Character)
+	end
 end
 
 function StatsService:DetachPlayer(player: Player)
-	states[player] = nil
+	local state = states[player]
+	if state ~= nil then
+		if state.characterConnection ~= nil then
+			state.characterConnection:Disconnect()
+			state.characterConnection = nil
+		end
+		states[player] = nil
+	end
 end
 
 function StatsService:GetDerivedStats(player: Player): StatsCalcModule.Derived?
@@ -161,10 +289,54 @@ function StatsService:GetState(player: Player): RuntimeSnapshot?
 		exhausted = state.stamina.exhausted,
 		sprinting = state.sprinting,
 		attacking = state.attacking,
+		moveSpeed = state.moveSpeed,
 		healthLevel = state.derived.healthLevel,
 		breathLevel = state.derived.breathLevel,
 		strengthLevel = state.derived.strengthLevel,
 	}
+end
+
+-- เพิ่ม/แทนที่ runtime stat modifier (ไม่บันทึกถาวรลง PlayerData)
+function StatsService:AddModifier(player: Player, modifier: StatModifiersModule.Modifier): boolean
+	local state = states[player]
+	if state == nil then
+		return false
+	end
+
+	local prevStat = state.modifiers:Add(modifier)
+	local now = os.clock()
+
+	if DERIVED_MODIFIER_STATS[modifier.stat] or (prevStat ~= nil and DERIVED_MODIFIER_STATS[prevStat]) then
+		self:_recalculate(state, now)
+	end
+	if modifier.stat == "moveSpeed" or prevStat == "moveSpeed" then
+		self:_syncWalkSpeed(state, now)
+	end
+
+	return true
+end
+
+-- ลบ runtime stat modifier ตาม id
+function StatsService:RemoveModifier(player: Player, id: string): boolean
+	local state = states[player]
+	if state == nil then
+		return false
+	end
+
+	local removed, prevStat = state.modifiers:Remove(id)
+	if not removed then
+		return false
+	end
+
+	local now = os.clock()
+	if prevStat ~= nil and DERIVED_MODIFIER_STATS[prevStat] then
+		self:_recalculate(state, now)
+	end
+	if prevStat == "moveSpeed" then
+		self:_syncWalkSpeed(state, now)
+	end
+
+	return true
 end
 
 -- เพิ่ม EXP (server-only) — คืนผลการเลื่อนเลเวล หรือ nil ถ้าไม่พบผู้เล่น
@@ -269,12 +441,14 @@ function StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 		end
 		state.sprinting = true
 		state.stamina.regenDelay = 0
+		self:_syncWalkSpeed(state)
 		return true
 	end
 
 	if state.sprinting then
 		state.sprinting = false
 		StaminaModel:MarkSprintStop(state.stamina)
+		self:_syncWalkSpeed(state)
 	end
 	return true
 end
@@ -302,7 +476,20 @@ function StatsService:ConsumeStamina(
 end
 
 function StatsService:_tick(dt: number)
+	local now = os.clock()
 	for _, state in pairs(states) do
+		local expiredStats = state.modifiers:PruneExpired(now)
+		local derivedExpired = false
+		for _, stat in expiredStats do
+			if DERIVED_MODIFIER_STATS[stat] then
+				derivedExpired = true
+				break
+			end
+		end
+		if derivedExpired then
+			self:_recalculate(state, now)
+		end
+
 		if state.sprinting then
 			StaminaModel:DrainSprint(state.stamina, dt)
 			if state.stamina.current <= 0 then
@@ -311,6 +498,8 @@ function StatsService:_tick(dt: number)
 		else
 			StaminaModel:Tick(state.stamina, dt, state.attacking)
 		end
+
+		self:_syncWalkSpeed(state, now)
 	end
 end
 

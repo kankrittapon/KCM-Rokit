@@ -20,6 +20,7 @@ local function makeSnapshot()
 		exhausted = false,
 		sprinting = true,
 		attacking = false,
+		moveSpeed = 24,
 		healthLevel = 3,
 		breathLevel = 4,
 		strengthLevel = 2,
@@ -120,6 +121,9 @@ function suite.run()
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
 	changed = makeSnapshot()
 	changed.level = 6
+	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
+	changed = makeSnapshot()
+	changed.moveSpeed = 30
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
 end
 

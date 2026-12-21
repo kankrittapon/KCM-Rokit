@@ -94,6 +94,12 @@ local STAMINA_COST_DODGE = 150
 local STAMINA_COST_MOBILITY_SKILL_MIN = 100
 local STAMINA_COST_MOBILITY_SKILL_MAX = 250
 
+-- Movement (docs/BALANCE.md §2.1.5) — ค่าเริ่มต้นที่ผู้ใช้อนุมัติ ปรับได้
+local WALK_SPEED = 16 -- ค่ามาตรฐาน Roblox
+local SPRINT_SPEED = 24 -- ×1.5
+local MOVE_SPEED_MIN = 8
+local MOVE_SPEED_MAX = 32 -- เพดานหลังบัฟ (กันบัฟซ้อนจนเร็วกว่าม้า)
+
 -- Combat (docs/BALANCE.md §2.2)
 local TARGET_DP_MITIGATION = 0.65
 local BASE_DAMAGE_MIN = 1
@@ -177,6 +183,13 @@ local Balance = {
 		COST_DODGE = STAMINA_COST_DODGE,
 		COST_MOBILITY_SKILL_MIN = STAMINA_COST_MOBILITY_SKILL_MIN,
 		COST_MOBILITY_SKILL_MAX = STAMINA_COST_MOBILITY_SKILL_MAX,
+	},
+
+	Movement = {
+		WALK_SPEED = WALK_SPEED,
+		SPRINT_SPEED = SPRINT_SPEED,
+		MOVE_SPEED_MIN = MOVE_SPEED_MIN,
+		MOVE_SPEED_MAX = MOVE_SPEED_MAX,
 	},
 
 	Combat = {

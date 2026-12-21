@@ -139,6 +139,8 @@ StatsService:CanSprint(player: Player): boolean
 StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 StatsService:SetAttacking(player: Player, attacking: boolean): boolean
 StatsService:ConsumeStamina(player: Player, action: "Dodge" | "MobilitySkill", mobilityCost: number?): boolean
+StatsService:AddModifier(player: Player, modifier: StatModifier): boolean
+StatsService:RemoveModifier(player: Player, id: string): boolean
 ```
 
 `RuntimeSnapshot` (คืนจาก `GetState`):
@@ -149,12 +151,15 @@ StatsService:ConsumeStamina(player: Player, action: "Dodge" | "MobilitySkill", m
 	maxHp: number, maxMp: number, maxStamina: number, maxWeight: number,
 	currentHp: number, currentMp: number, currentStamina: number,
 	exhausted: boolean, sprinting: boolean, attacking: boolean,
+	moveSpeed: number,
 	healthLevel: number, breathLevel: number, strengthLevel: number,
 }
 ```
 
 - `AddExp` เลื่อนหลายเลเวลได้ในครั้งเดียว · เลเวลขึ้นแล้วจะเพิ่ม current ตามส่วนต่าง max (ไม่ฮีลเต็มหลอด) · mark dirty ให้ DataService
 - Stamina tick 10 Hz ผ่าน `Scheduler.every` (fixed dt 0.1) — Sprint หัก 65/s, regen 120/s (idle) / 40/s (attacking), delay 0.8 วิ, Exhausted ต้องฟื้นเกิน 20% ก่อนวิ่ง/แดช
+- ความเร็วเดิน/วิ่งฝั่ง Server: ตั้ง `Humanoid.WalkSpeed` = `WALK_SPEED` (16) หรือ `SPRINT_SPEED` (24) ผ่าน `StatModifiers` (`moveSpeed`, clamp `8..32`) เฉพาะตอนค่าเปลี่ยน รองรับ `CharacterAdded`/เกิดใหม่ และกลับเป็นความเร็วเดินเมื่อหยุดวิ่งหรือ Exhausted
+- Runtime modifiers (`AddModifier` / `RemoveModifier`): เก็บเฉพาะ runtime (ไม่ save ลง `PlayerData`), แทนที่ตาม `id`, หมดอายุด้วย `expiresAt` (`os.clock()`), รองรับ `moveSpeed`, `maxHp`, `maxMp`, `maxStamina`, `maxWeight` (stat กลุ่ม max ผ่าน `_recalculate` เพื่อปรับ current ตามส่วนต่าง)
 - `StatsService` ยังไม่รับผิดชอบ HP/MP regen (ไม่มี passive regen) — AutoPotionService จะเรียกใช้ในอนาคต
 
 **CombatService** (`src/server/Services/CombatService.luau`)
@@ -195,6 +200,7 @@ type AttackResult = {
 | `Progression.luau` | `Progression.new(Balance)` | `AddExp(level, exp, gain)`, `TotalExpToLevel(targetLevel)` |
 | `StatsCalc.luau` | `StatsCalc.new(Balance)` | `Compute(level, { health, breath, strength })` → max HP/MP/Stamina/Weight + bonus |
 | `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
+| `StatModifiers.luau` | `StatModifiers.new(boundsByStat?)` | `Add`, `Remove`, `Get`, `PruneExpired`, `Evaluate`, `Clear` — สูตร `(base + sum(add)) * product(mul)` + clamp |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
 | `ProfileMigrate.luau` | `ProfileMigrate.new(Balance, PlayerData, migrations)` | `Migrate(raw, now)` — migration chain + sanitize (กัน NaN/±inf/ชนิดผิด/นอกช่วง); `DataService:_migrate` เรียกตัวนี้ |
 
@@ -258,7 +264,7 @@ type AttackResult = {
 |---|---|---|---|---|---|---|
 | `SprintIntent` | `Movement:SprintIntent` | RE | C→S | `{ v = 1, sprinting = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `sprinting` — `v == 1`, `sprinting` เป็น boolean · loaded · rate limit → `StatsService:SetSprinting(player, sprinting)` |
 | `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 1 }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v` — `v == 1` · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` |
-| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 1, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, attacking, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
+| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 1, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, attacking, moveSpeed, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
 
 > client ส่งได้เฉพาะ intent — ไม่มีตัวเลขใด ๆ จาก client ใน payload เหล่านี้ · reject = ไม่ตอบกลับ + log ฝั่ง Server เท่านั้น
 > ตรวจตามลำดับ: validate payload → loaded (`GetState ~= nil`) → rate limit → เรียก `StatsService`
