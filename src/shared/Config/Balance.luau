@@ -31,14 +31,17 @@ local Balance = {
 	expFromMonster = expFromMonster,
 	expToNext = expToNext,
 
-	-- TBD: progression.hpPerLevel
-	-- TBD: progression.mpPerLevel
+	-- TBD: progression.hpPerLevel / mpPerLevel / staminaPerLevel
+	-- TBD: progression.attackPerLevel (กำลัง) / breathPerLevel (ลมหายใจ) / healthPerLevel (สุขภาพ)
+	--      (3 ค่านี้รอยืนยันความหมายก่อนกำหนดสูตร)
 	-- TBD: progression.expFalloffWhenMonsterLowerLevel
-	-- TBD: combat.damageCapBreakpoints
-	-- TBD: combat.damageCapSkillUnlockLevel (60 — รอยืนยัน)
+	-- TBD: combat.damageFormula (ค่าดาเมจมาจากการอัปสกิล + Gear Score เท่านั้น — BALANCE §2.1)
+	-- TBD: combat.gearScoreFormula
+	-- TBD: stamina.sprintCostPerSecond / skillCosts / regenRule
 	-- TBD: economy.marketplaceFeePct
 	-- TBD: inventory.characterSlots
 	-- TBD: pets.tierRates
+	-- NOTE: Damage Cap (Diminishing Returns) ถูกตัดออกชั่วคราว — BALANCE §14 ห้ามเพิ่มค่าที่นี่จนกว่าจะสั่ง
 }
 
 return Balance

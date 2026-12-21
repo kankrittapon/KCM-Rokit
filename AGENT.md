@@ -52,7 +52,8 @@
 | โลกและโซน 4 หมู่บ้าน | Structure §1 | `SpawnService`, `ChannelService` | `src/server/Services/` |
 | มอนสเตอร์ 4 ประเภท + flock spawn | Structure §2 | `SpawnService`, `CombatService`, `LootService` | `src/server/Services/` |
 | Shared Rigging & Ragdoll | Structure §3 | `SpawnService`, `CombatService` | `src/server/Services/` + `src/client/` (VFX) |
-| Damage Cap (Diminishing Returns) | Structure §3 | `CombatService` | `src/server/Services/` |
+| Stats & Stamina (HP/MP/Stamina/กำลัง/ลมหายใจ/สุขภาพ) | Structure §6 | `StatsService` | `src/server/Services/` |
+| Gear Score & ค่าดาเมจ (จากสกิล + อุปกรณ์) | Structure §6 | `StatsService`, `CombatService` | `src/server/Services/` |
 | Guild / Faction | Structure §4 | `GuildService` | `src/server/Services/` |
 | Validation & Anti-Cheat | Structure §4 | `AntiCheatService` | `src/server/Services/` |
 | Event & Scheduler | Structure §4 | `EventService` + `Core/Scheduler` | `src/server/Services/` |
@@ -95,16 +96,20 @@
 | หมู่บ้านป่าโบราณตะวันตก | 15–20 | ป่าทึบและซากโบราณสถาน |
 
 - **เมืองที่ 2–6 (แผนอนาคต):** เมืองละ 10 เลเวล → 21–30, 31–40, 41–50, 51–60, 61–70 (ชื่อ/ธีม TBD)
-- **เลเวลสูงสุดของเกม:** 70 · **Lv.60** เป็นจุดปลดล็อกสกิลอัป Damage Cap (ไม่ใช่ stat จากเลเวล)
+- **เลเวลสูงสุดของเกม:** 70 · การอัปเลเวลให้เฉพาะค่าพื้นฐาน (HP, MP, Stamina, กำลัง, ลมหายใจ, สุขภาพ) — **ไม่ได้ให้ค่าดาเมจ**; ค่าดาเมจมาจากการอัปสกิล + Gear Score เท่านั้น (ดู §2.2)
 - ตัวเลข EXP/เลเวลทั้งหมดดู `docs/BALANCE.md §1–§1.2`
 
-### 2.2 มอนสเตอร์ (Structure.md §2–§3)
+### 2.2 ระบบค่าสถานะ มอนสเตอร์ และการต่อสู้ (Structure.md §2–§3, §6)
 
+- **Stats จากเลเวลอัป:** HP (เลือด), MP (มานา), Stamina (สตามิน่า), กำลัง, ลมหายใจ, สุขภาพ — เท่านั้น; **ห้ามให้ค่าดาเมจจากเลเวลอัป**
+- **ค่าดาเมจ:** ได้จาก **การอัปสกิล** และ **Gear Score (อุปกรณ์)** เท่านั้น
+- **Stamina (สตามิน่า):** ทรัพยากรสำหรับการวิ่ง (Sprint) และการใช้สกิลบางสกิล — ต้องถูกหักและตรวจสอบฝั่ง Server (ดู §8)
 - **Monster Archetypes:** Melee, Ranged, Support/Control, Mini-Boss — โซนละ 3–4 ชนิด
 - **Spawn Grouping:** มอนสเตอร์ต้องเกิดเป็นกลุ่ม (Flock/Pack) เพื่อรองรับการฟาร์มแบบ AoE
-- **Damage Cap:** ใช้ระบบลดทอนดาเมจส่วนเกินแบบขั้นบันได (Diminishing Returns) สำหรับมอนสเตอร์เลเวลสูง
+- **ไม่ใช้ Damage Cap (Diminishing Returns) ในเวอร์ชันนี้:** ถูกตัดออกชั่วคราว — ห้าม implement จนกว่าจะสั่ง (`docs/BALANCE.md §14`)
 - **Shared Rigging & Ragdoll:** ใช้ Rig ร่วมกันระหว่างมอนสเตอร์ชนิดเดียวกัน + Ragdoll — ห้ามสร้าง Rig/แอนิเมชันซ้ำต่อตัว
 - **Asset Strategy:** ใช้การปรับแต่ง Template หรือ Base Rig ฟรีจาก Roblox Marketplace เป็นหลัก
+- ตัวเลขค่าสถานะ/การต่อสู้ทั้งหมดดู `docs/BALANCE.md §2.1–§2.2`
 
 ### 2.3 ระบบหลักฝั่งเซิร์ฟเวอร์ (Structure.md §4)
 
@@ -224,7 +229,7 @@ C:\Roblox_Dev\
 - **ห้าม Service เก็บ state ข้าม service** — เข้าถึงกันผ่าน `ServiceRegistry.get("ชื่อ")` เท่านั้น
 - **ห้าม `require` Service อื่นตอน top-level** — กัน circular dependency (INTERFACES §1 S2)
 - **ห้าม `Instance.new` ใน loop** — clone จาก template หรือใช้ pooling (§9)
-- **คอมเมนต์:** อธิบาย "ทำไม" ไม่ใช่ "อะไร" — logic ซับซ้อน (Damage Cap, Pity/Fail Stack, ledger) **ต้อง**มีคอมเมนต์
+- **คอมเมนต์:** อธิบาย "ทำไม" ไม่ใช่ "อะไร" — logic ซับซ้อน (สูตรดาเมจ, Gear Score, Pity/Fail Stack, ledger) **ต้อง**มีคอมเมนต์
 - **Error handling:** ใช้ `error()` เฉพาะ programmer error; ข้อผิดพลาดจากผู้ใช้ให้ reject เงียบ ๆ + log ผ่าน `AntiCheatService` (§11)
 - ต้องผ่าน `selene` และ `stylua` ทุกไฟล์
 
@@ -334,7 +339,7 @@ C:\Roblox_Dev\
 
 - test อยู่ที่ `src/tests/` (ไม่ถูก sync เข้าเกม — ถูก ignore ใน `default.project.json`)
 - ใช้ TestEZ (หรือ Jest-Lua) — ไฟล์ test ตั้งชื่อ `<ชื่อ>.spec.luau`
-- **ต้องมี unit test** สำหรับ logic บริสุทธิ์: Damage Cap, Rate Limiter, Migration, Economy transaction, Loot table
+- **ต้องมี unit test** สำหรับ logic บริสุทธิ์: สูตรดาเมจ, Gear Score, Stamina, Rate Limiter, Migration, Economy transaction, Loot table
 - test ต้องรันได้โดยไม่ต้องเปิด Studio (ถ้าเป็นไปได้) หรือใช้ `run-in-roblox` ใน CI
 
 ### 10.2 Definition of Done (ทุกงานต้องผ่านทุกข้อ)
@@ -369,7 +374,7 @@ C:\Roblox_Dev\
 เมื่อทำงานผ่าน Shared Volume ใน Docker Pipeline ให้แต่ละ Agent ยึดขอบเขตหน้าที่ดังนี้:
 
 - **Do Not Break Interfaces:** ห้ามเปลี่ยนชื่อฟังก์ชัน, พารามิเตอร์ หรือโครงสร้างข้อมูลใน `ReplicatedStorage` โดยไม่แจ้งหรืออัปเดตใน ไฟล์เอกสารกลาง (`docs/INTERFACES.md`)
-- **Atomic Changes:** แก้ไขโค้ดทีละโมดูลตามขอบเขตที่ได้รับมอบหมาย และเขียนคอมเมนต์อธิบาย Logic ที่ซับซ้อน (เช่น สูตร Damage Cap หรือเงื่อนไข Pity/Fail Stack)
+- **Atomic Changes:** แก้ไขโค้ดทีละโมดูลตามขอบเขตที่ได้รับมอบหมาย และเขียนคอมเมนต์อธิบาย Logic ที่ซับซ้อน (เช่น สูตรดาเมจ / Gear Score หรือเงื่อนไข Pity/Fail Stack)
 - **Validation First:** ทุกครั้งที่สร้างฟีเจอร์ใหม่เกี่ยวกับไอเทมหรือเงินตรา ต้องเขียนส่วนตรวจสอบฝั่ง Server และ Economy Log ควบคู่ไปด้วยเสมอ
 - **Commit message:** `<type>(<scope>): <สรุป>` เช่น `feat(EconomyService): add ledger transaction`, `fix(SpawnService): ...`, `docs: update INTERFACES`, `interface: add Marketplace remote`
 - **1 งาน = 1 branch:** `agent/<ชื่อ>/<งาน>` — ห้าม push ตรงเข้า `main`
