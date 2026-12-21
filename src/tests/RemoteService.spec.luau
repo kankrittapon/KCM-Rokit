@@ -1,12 +1,14 @@
 --!strict
 --[[
-	RemoteService.spec — ทดสอบพฤติกรรม rate limit ของ RemoteService
+	RemoteService.spec — ทดสอบพฤติกรรม rate limit และการอนุมัติ Dodge ของ RemoteService
 	โหลด RemoteService.luau ผ่าน loadstring + setfenv โดย stub Roblox globals
 
 	ทดสอบ:
 	1) SprintIntent (sprinting = true) ถูก rate limit เมื่อใช้เกิน capacity
 	2) SprintIntent (sprinting = false) ข้าม rate limit เสมอ แม้ bucket ว่าง — กันผู้เล่นค้างสถานะวิ่ง
-	3) payload ผิดรูปแบบยังคงถูก reject ตามปกติ
+	3) DodgeIntent ถูกต้อง + Stamina พอ → ยิง DodgeApproved กลับให้เจ้าของพร้อมทิศ
+	4) DodgeIntent แต่ Stamina ไม่พอ → ไม่ยิง DodgeApproved และไม่ log reject
+	5) payload ผิดรูปแบบ / ทิศผิด → reject + log warn
 ]]
 
 local fs = require("@lune/fs")
@@ -52,6 +54,8 @@ local function loadRemoteService()
 	local sprintingState: { [any]: boolean } = {}
 	local setSprintingCalls: { { player: any, sprinting: boolean } } = {}
 	local loadedPlayers: { [any]: boolean } = {}
+	local dodgeApprovedCalls: { { player: any, payload: any } } = {}
+	local allowConsume = true
 
 	local statsServiceStub = {
 		GetState = function(_, player: any)
@@ -66,7 +70,7 @@ local function loadRemoteService()
 			return true
 		end,
 		ConsumeStamina = function()
-			return true
+			return allowConsume
 		end,
 	}
 
@@ -105,12 +109,18 @@ local function loadRemoteService()
 		Names = {
 			SprintIntent = "Movement:SprintIntent",
 			DodgeIntent = "Movement:DodgeIntent",
+			DodgeApproved = "Movement:DodgeApproved",
 			StatsSnapshot = "Stats:Snapshot",
 		},
 		CreateAll = function()
 			return {
 				SprintIntent = { OnServerEvent = sprintSignal },
 				DodgeIntent = { OnServerEvent = dodgeSignal },
+				DodgeApproved = {
+					FireClient = function(_, player: any, payload: any)
+						table.insert(dodgeApprovedCalls, { player = player, payload = payload })
+					end,
+				},
 				StatsSnapshot = { FireClient = function() end },
 			}
 		end,
@@ -174,6 +184,11 @@ local function loadRemoteService()
 	return {
 		service = service,
 		sprintSignal = sprintSignal,
+		dodgeSignal = dodgeSignal,
+		dodgeApprovedCalls = dodgeApprovedCalls,
+		setAllowConsume = function(value: boolean)
+			allowConsume = value
+		end,
 		warns = warns,
 		sprintingState = sprintingState,
 		setSprintingCalls = setSprintingCalls,
@@ -214,9 +229,28 @@ function suite.run()
 	check(#ctx.warns == 1, "repeated sprint-stop must never be rate limited")
 
 	-- payload ผิดรูปยังคงถูก reject
-	ctx.sprintSignal:Fire(player, { v = 1, sprinting = "false" })
+	ctx.sprintSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, sprinting = "false" })
 	check(#ctx.warns == 2, "invalid payload must still be rejected")
 	check(ctx.warns[2].fields.reason == "invalid_sprinting", "expected invalid_sprinting reason")
+
+	-- DodgeIntent ถูกต้อง + Stamina พอ → ส่ง DodgeApproved กลับให้เจ้าของพร้อมทิศ
+	ctx.setAllowConsume(true)
+	ctx.dodgeSignal:Fire(player, RemoteProtocol.BuildDodgeIntent("Forward"))
+	check(#ctx.dodgeApprovedCalls == 1)
+	check(ctx.dodgeApprovedCalls[1].player == player)
+	check(RemoteProtocol.DecodeDodgeApproved(ctx.dodgeApprovedCalls[1].payload) == "Forward")
+	check(#ctx.warns == 2)
+
+	-- DodgeIntent แต่ Stamina ไม่พอ → ไม่ส่ง DodgeApproved และไม่ log warn
+	ctx.setAllowConsume(false)
+	ctx.dodgeSignal:Fire(player, RemoteProtocol.BuildDodgeIntent("Back"))
+	check(#ctx.dodgeApprovedCalls == 1)
+	check(#ctx.warns == 2)
+
+	-- DodgeIntent ทิศผิด → reject + log warn
+	ctx.dodgeSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, direction = "Up" })
+	check(#ctx.dodgeApprovedCalls == 1)
+	check(#ctx.warns == 3 and ctx.warns[3].fields.reason == "invalid_direction")
 end
 
 return suite

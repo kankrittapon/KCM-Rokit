@@ -9,6 +9,7 @@ local suites = {
 	{ name = "StatsCalc", suite = require("./StatsCalc.spec") },
 	{ name = "StaminaModel", suite = require("./StaminaModel.spec") },
 	{ name = "StatModifiers", suite = require("./StatModifiers.spec") },
+	{ name = "DodgeMath", suite = require("./DodgeMath.spec") },
 	{ name = "CombatCalc", suite = require("./CombatCalc.spec") },
 	{ name = "RateLimiter", suite = require("./RateLimiter.spec") },
 	{ name = "RemoteProtocol", suite = require("./RemoteProtocol.spec") },

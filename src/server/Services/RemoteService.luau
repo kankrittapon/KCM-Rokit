@@ -133,7 +133,7 @@ end
 function RemoteService:_onDodgeIntent(player: Player, payload: any)
 	local remoteName = Remotes.Names.DodgeIntent
 
-	local validation = RemoteProtocol.ValidateEmptyIntent(payload)
+	local validation = RemoteProtocol.ValidateDodgeIntent(payload)
 	if not validation.ok then
 		self:_reject(player, remoteName, validation.reason or "invalid_payload")
 		return
@@ -150,8 +150,15 @@ function RemoteService:_onDodgeIntent(player: Player, payload: any)
 		return
 	end
 
-	-- Stamina ไม่พอ/ติด Exhausted = ผลปกติของเกม (StatsService คืน false) — ไม่ต้อง log ว่า reject
-	statsService:ConsumeStamina(player, "Dodge")
+	-- Stamina ไม่พอ/ติด Exhausted = ผลปกติของเกม (StatsService คืน false) — ไม่ต้องส่งกลับและไม่ต้อง log ว่า reject
+	local approved = statsService:ConsumeStamina(player, "Dodge")
+	if approved then
+		local map = remotes :: Remotes.RemoteMap
+		map.DodgeApproved:FireClient(
+			player,
+			RemoteProtocol.EncodeDodgeApproved(validation.direction :: RemoteProtocol.DodgeDirection)
+		)
+	end
 end
 
 -- ส่ง snapshot เฉพาะเมื่อค่าเปลี่ยน — tick 10 Hz จึงไม่เกิน 10 ครั้ง/วินาที

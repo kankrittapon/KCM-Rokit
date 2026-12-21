@@ -3,14 +3,16 @@
 	RemoteProtocol — envelope, validator และ snapshot codec แบบบริสุทธิ์ (docs/INTERFACES.md §3)
 
 	- ไม่พึ่ง Roblox API — test ได้ด้วย Lune (src/tests/RemoteProtocol.spec.luau)
-	- Client ส่งได้แค่ intent: SprintIntent = { v, sprinting: boolean }, DodgeIntent = { v }
+	- Client ส่งได้แค่ intent: SprintIntent = { v, sprinting: boolean }, DodgeIntent = { v, direction: DodgeDirection }
 	- ทุก payload ต้องมี v = PAYLOAD_VERSION และห้ามมี field เกินจากที่กำหนด
-	- Server ส่ง snapshot กลับเป็น { v, ...SNAPSHOT_FIELDS }
+	- Server ส่ง DodgeApproved = { v, direction } และ StatsSnapshot = { v, ...SNAPSHOT_FIELDS }
 ]]
 
 local RemoteProtocol = {}
 
-RemoteProtocol.PAYLOAD_VERSION = 1
+RemoteProtocol.PAYLOAD_VERSION = 2
+
+export type DodgeDirection = "Forward" | "Back" | "Left" | "Right"
 
 export type SprintIntentValidation = {
 	ok: boolean,
@@ -18,8 +20,9 @@ export type SprintIntentValidation = {
 	reason: string?,
 }
 
-export type EmptyIntentValidation = {
+export type DodgeIntentValidation = {
 	ok: boolean,
+	direction: DodgeDirection?,
 	reason: string?,
 }
 
@@ -63,7 +66,17 @@ local SNAPSHOT_SCHEMA: { [string]: string } = {
 }
 
 local SPRINT_KEYS = { v = true, sprinting = true }
-local EMPTY_KEYS = { v = true }
+local DODGE_KEYS = { v = true, direction = true }
+local DODGE_DIRECTIONS: { [string]: boolean } = {
+	Forward = true,
+	Back = true,
+	Left = true,
+	Right = true,
+}
+
+local function isDodgeDirection(value: any): boolean
+	return type(value) == "string" and DODGE_DIRECTIONS[value] == true
+end
 
 local function fail(reason: string): SprintIntentValidation
 	return { ok = false, reason = reason }
@@ -78,7 +91,7 @@ local function hasOnlyKeys(payload: { [any]: any }, allowed: { [string]: boolean
 	return true, nil
 end
 
--- SprintIntent: ต้องเป็น { v = 1, sprinting = boolean } เท่านั้น
+-- SprintIntent: ต้องเป็น { v = PAYLOAD_VERSION, sprinting = boolean } เท่านั้น
 function RemoteProtocol.ValidateSprintIntent(payload: any): SprintIntentValidation
 	if type(payload) ~= "table" then
 		return fail("payload_not_table")
@@ -100,13 +113,13 @@ function RemoteProtocol.ValidateSprintIntent(payload: any): SprintIntentValidati
 	return { ok = true, sprinting = payload.sprinting }
 end
 
--- DodgeIntent: ต้องเป็น { v = 1 } เท่านั้น (ไม่มี field อื่น)
-function RemoteProtocol.ValidateEmptyIntent(payload: any): EmptyIntentValidation
+-- DodgeIntent: ต้องเป็น { v = PAYLOAD_VERSION, direction = "Forward" | "Back" | "Left" | "Right" } เท่านั้น
+function RemoteProtocol.ValidateDodgeIntent(payload: any): DodgeIntentValidation
 	if type(payload) ~= "table" then
 		return { ok = false, reason = "payload_not_table" }
 	end
 
-	local keysOk, keysReason = hasOnlyKeys(payload, EMPTY_KEYS)
+	local keysOk, keysReason = hasOnlyKeys(payload, DODGE_KEYS)
 	if not keysOk then
 		return { ok = false, reason = keysReason or "unexpected_field" }
 	end
@@ -115,7 +128,11 @@ function RemoteProtocol.ValidateEmptyIntent(payload: any): EmptyIntentValidation
 		return { ok = false, reason = "unsupported_version" }
 	end
 
-	return { ok = true }
+	if not isDodgeDirection(payload.direction) then
+		return { ok = false, reason = "invalid_direction" }
+	end
+
+	return { ok = true, direction = payload.direction :: DodgeDirection }
 end
 
 -- Client: สร้าง payload (ใช้ฟังก์ชันนี้แทนการเขียนตารางเอง)
@@ -124,8 +141,24 @@ function RemoteProtocol.BuildSprintIntent(sprinting: boolean): { v: number, spri
 	return { v = RemoteProtocol.PAYLOAD_VERSION, sprinting = sprinting }
 end
 
-function RemoteProtocol.BuildEmptyIntent(): { v: number }
-	return { v = RemoteProtocol.PAYLOAD_VERSION }
+function RemoteProtocol.BuildDodgeIntent(direction: DodgeDirection): { v: number, direction: DodgeDirection }
+	assert(isDodgeDirection(direction), "RemoteProtocol.BuildDodgeIntent: invalid direction")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, direction = direction }
+end
+
+-- Server: ส่งคำอนุมัติการหลบให้ Client เจ้าของ
+function RemoteProtocol.EncodeDodgeApproved(direction: DodgeDirection): { v: number, direction: DodgeDirection }
+	assert(isDodgeDirection(direction), "RemoteProtocol.EncodeDodgeApproved: invalid direction")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, direction = direction }
+end
+
+-- Client: ตรวจ payload DodgeApproved ก่อนเคลื่อนที่ — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeDodgeApproved(payload: any): DodgeDirection?
+	local validation = RemoteProtocol.ValidateDodgeIntent(payload)
+	if not validation.ok then
+		return nil
+	end
+	return validation.direction
 end
 
 -- Server: ห่อ snapshot เป็น payload (assert ถ้า snapshot ขาด field/ชนิดผิด = programmer error)

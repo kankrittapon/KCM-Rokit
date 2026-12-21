@@ -170,6 +170,8 @@ HitChance(%) = math.clamp(85 + (Accuracy - Evasion) * 0.25, 50, 100) -- base 85,
 | ความเร็ววิ่ง (`SPRINT_SPEED`) | 24 | LOCKED | ×1.5 ของความเร็วเดิน (ปรับได้) |
 | เพดานความเร็วต่ำสุด (`MOVE_SPEED_MIN`) | 8 | LOCKED | หลังรวมบัฟ/ดีบัฟ |
 | เพดานความเร็วสูงสุด (`MOVE_SPEED_MAX`) | 32 | LOCKED | หลังรวมบัฟ — กันบัฟซ้อนจนเร็วกว่าม้า |
+| ระยะหลบ/กลิ้ง (`DODGE_DISTANCE`) | 5 studs | LOCKED | ประมาณหนึ่งช่วงลำตัวคน (ปรับได้) |
+| ระยะเวลาหลบ/กลิ้ง (`DODGE_DURATION`) | 0.25 วินาที | LOCKED | ใช้ร่วมกับ `COST_DODGE` = 150 และ rate limit เดิม (ปรับได้) |
 
 ### 2.2 ดาเมจ, Gear Score และ Critical — LOCKED (v0.5)
 

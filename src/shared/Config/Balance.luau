@@ -99,6 +99,8 @@ local WALK_SPEED = 16 -- ค่ามาตรฐาน Roblox
 local SPRINT_SPEED = 24 -- ×1.5
 local MOVE_SPEED_MIN = 8
 local MOVE_SPEED_MAX = 32 -- เพดานหลังบัฟ (กันบัฟซ้อนจนเร็วกว่าม้า)
+local DODGE_DISTANCE = 5 -- studs (~1 ช่วงลำตัวคน)
+local DODGE_DURATION = 0.25 -- วินาที
 
 -- Combat (docs/BALANCE.md §2.2)
 local TARGET_DP_MITIGATION = 0.65
@@ -190,6 +192,8 @@ local Balance = {
 		SPRINT_SPEED = SPRINT_SPEED,
 		MOVE_SPEED_MIN = MOVE_SPEED_MIN,
 		MOVE_SPEED_MAX = MOVE_SPEED_MAX,
+		DODGE_DISTANCE = DODGE_DISTANCE,
+		DODGE_DURATION = DODGE_DURATION,
 	},
 
 	Combat = {
