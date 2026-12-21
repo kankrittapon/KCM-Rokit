@@ -55,9 +55,11 @@ local function makeSignal()
 end
 
 local function makeHumanoid(initialWalkSpeed: number)
+	local died = makeSignal()
 	local raw = {
 		WalkSpeed = initialWalkSpeed,
 		Parent = {} :: any,
+		Died = died,
 		writes = 0,
 	}
 	local proxy = setmetatable({}, {
@@ -285,18 +287,45 @@ function suite.run()
 	local revertedHp = statsService:GetState(player)
 	check(revertedHp.maxHp == beforeHp.maxHp and revertedHp.currentHp == beforeHp.currentHp)
 
-	-- 7) ตายแล้วเกิดใหม่ → ตัวละครใหม่ได้ WalkSpeed ที่ถูกต้องทันที (รวมบัฟที่ยังค้างอยู่)
+	-- 7) นั่งย่อ (crouching): WalkSpeed = 8, หยุดวิ่งทันที, วิ่งไม่ได้ขณะนั่ง, ลุกกลับเป็น 16, ตาย/เกิดใหม่กลับเป็นยืน
+	check(statsService:SetSprinting(player, false))
+	check(statsService:SetCrouching(player, true))
+	check(statsService:IsCrouching(player) and statsService:GetState(player).crouching == true)
+	check(hum1Raw.WalkSpeed == Balance.Movement.CROUCH_SPEED)
+	check(not statsService:SetSprinting(player, true))
+	check(not statsService:CanSprint(player))
+	check(hum1Raw.WalkSpeed == Balance.Movement.CROUCH_SPEED)
+
+	check(statsService:SetCrouching(player, false))
+	check(not statsService:IsCrouching(player) and hum1Raw.WalkSpeed == Balance.Movement.WALK_SPEED)
+
+	-- วิ่งอยู่แล้วกดนั่ง → หยุดวิ่งทันทีและ WalkSpeed = 8
+	for _ = 1, 30 do
+		ctx.stepTick() -- ฟื้น Stamina ให้พ้น exhausted
+	end
+	check(statsService:SetSprinting(player, true))
+	check(hum1Raw.WalkSpeed == Balance.Movement.SPRINT_SPEED)
+	check(statsService:SetCrouching(player, true))
+	check(not statsService:GetState(player).sprinting and statsService:IsCrouching(player))
+	check(hum1Raw.WalkSpeed == Balance.Movement.CROUCH_SPEED)
+
+	-- ตายตอนนั่ง → กลับเป็นยืน, เกิดใหม่ได้ WalkSpeed ที่ถูกต้อง (รวมบัฟที่ยังค้างอยู่)
+	hum1Raw.Died:Fire()
+	check(not statsService:IsCrouching(player))
 	check(statsService:AddModifier(player, { id = "respawn_buff", stat = "moveSpeed", kind = "mul", value = 1.25 }))
 	local hum2, hum2Raw = makeHumanoid(16)
 	local char2 = makeCharacter(hum2)
 	player.Character = char2
 	charAddedSignal:Fire(char2)
+	check(not statsService:IsCrouching(player))
 	check(hum2Raw.WalkSpeed == 20 and hum2Raw.writes == 1)
 
-	-- 8) DetachPlayer ต้อง disconnect CharacterAdded
+	-- 8) DetachPlayer ต้อง disconnect CharacterAdded และ Died
 	check(charAddedSignal:ListenerCount() == 1)
+	check(hum2Raw.Died:ListenerCount() == 1)
 	statsService:DetachPlayer(player)
 	check(charAddedSignal:ListenerCount() == 0)
+	check(hum2Raw.Died:ListenerCount() == 0)
 
 	statsService:Stop()
 end

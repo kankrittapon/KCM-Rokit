@@ -136,6 +136,8 @@ StatsService:AddExp(player: Player, amount: number): ExpResult?   -- amount เ�
 StatsService:SetSecondaryLevel(player: Player, stat: "health" | "breath" | "strength", level: number): boolean
 StatsService:AddSecondaryLevel(player: Player, stat: string, amount: number?): number?  -- คืนเลเวลใหม่ หรือ nil ถ้าตัน
 StatsService:CanSprint(player: Player): boolean
+StatsService:IsCrouching(player: Player): boolean
+StatsService:SetCrouching(player: Player, crouching: boolean): boolean
 StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 StatsService:SetAttacking(player: Player, attacking: boolean): boolean
 StatsService:ConsumeStamina(player: Player, action: "Dodge" | "MobilitySkill", mobilityCost: number?): boolean
@@ -150,7 +152,7 @@ StatsService:RemoveModifier(player: Player, id: string): boolean
 	level: number, exp: number,
 	maxHp: number, maxMp: number, maxStamina: number, maxWeight: number,
 	currentHp: number, currentMp: number, currentStamina: number,
-	exhausted: boolean, sprinting: boolean, attacking: boolean,
+	exhausted: boolean, sprinting: boolean, crouching: boolean, attacking: boolean,
 	moveSpeed: number,
 	healthLevel: number, breathLevel: number, strengthLevel: number,
 }
@@ -158,7 +160,7 @@ StatsService:RemoveModifier(player: Player, id: string): boolean
 
 - `AddExp` เลื่อนหลายเลเวลได้ในครั้งเดียว · เลเวลขึ้นแล้วจะเพิ่ม current ตามส่วนต่าง max (ไม่ฮีลเต็มหลอด) · mark dirty ให้ DataService
 - Stamina tick 10 Hz ผ่าน `Scheduler.every` (fixed dt 0.1) — Sprint หัก 65/s, regen 120/s (idle) / 40/s (attacking), delay 0.8 วิ, Exhausted ต้องฟื้นเกิน 20% ก่อนวิ่ง/แดช
-- ความเร็วเดิน/วิ่งฝั่ง Server: ตั้ง `Humanoid.WalkSpeed` = `WALK_SPEED` (16) หรือ `SPRINT_SPEED` (24) ผ่าน `StatModifiers` (`moveSpeed`, clamp `8..32`) เฉพาะตอนค่าเปลี่ยน รองรับ `CharacterAdded`/เกิดใหม่ และกลับเป็นความเร็วเดินเมื่อหยุดวิ่งหรือ Exhausted
+- ความเร็วเดิน/วิ่ง/นั่งย่อฝั่ง Server: ตั้ง `Humanoid.WalkSpeed` = `CROUCH_SPEED` (8) เมื่อนั่งย่อ, `SPRINT_SPEED` (24) เมื่อวิ่ง, หรือ `WALK_SPEED` (16) เมื่อเดิน ผ่าน `StatModifiers` (`moveSpeed`, clamp `8..32`) เฉพาะตอนค่าเปลี่ยน · `SetCrouching(true)` หยุดวิ่งทันที, `SetSprinting(true)` ปฏิเสธเมื่อนั่งย่อ · รองรับ `Died`/`CharacterAdded` (ตาย/เกิดใหม่กลับเป็นยืน)
 - Runtime modifiers (`AddModifier` / `RemoveModifier`): เก็บเฉพาะ runtime (ไม่ save ลง `PlayerData`), แทนที่ตาม `id`, หมดอายุด้วย `expiresAt` (`os.clock()`), รองรับ `moveSpeed`, `maxHp`, `maxMp`, `maxStamina`, `maxWeight` (stat กลุ่ม max ผ่าน `_recalculate` เพื่อปรับ current ตามส่วนต่าง)
 - `StatsService` ยังไม่รับผิดชอบ HP/MP regen (ไม่มี passive regen) — AutoPotionService จะเรียกใช้ในอนาคต
 
@@ -201,7 +203,8 @@ type AttackResult = {
 | `StatsCalc.luau` | `StatsCalc.new(Balance)` | `Compute(level, { health, breath, strength })` → max HP/MP/Stamina/Weight + bonus |
 | `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
 | `StatModifiers.luau` | `StatModifiers.new(boundsByStat?)` | `Add`, `Remove`, `Get`, `PruneExpired`, `Evaluate`, `Clear` — สูตร `(base + sum(add)) * product(mul)` + clamp |
-| `DodgeMath.luau` | pure module | `IsDirection`, `ComputeSpeed`, `ResolveDirection`, `ComputeVelocity` — แปลง MoveDirection เป็น 4 ทิศและคำนวณความเร็ว dodge |
+| `DodgeMath.luau` | pure module | `IsDirection`, `ComputeSpeed`, `ResolveDirection`, `ComputeVelocity` — แปลงทิศและคำนวณความเร็ว dodge |
+| `DoubleTapDetector.luau` | `DoubleTapDetector.new(windowSeconds)` | `RecordTap(key, now)`, `Reset()` — ตรวจจับการกดปุ่มเดิมเบิ้ลภายในช่วงเวลา (pure) |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
 | `ProfileMigrate.luau` | `ProfileMigrate.new(Balance, PlayerData, migrations)` | `Migrate(raw, now)` — migration chain + sanitize (กัน NaN/±inf/ชนิดผิด/นอกช่วง); `DataService:_migrate` เรียกตัวนี้ |
 
@@ -209,8 +212,8 @@ type AttackResult = {
 
 | Module | หน้าที่ |
 |---|---|
-| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`DodgeIntent`/`DodgeApproved`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
-| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 2` · `ValidateSprintIntent(payload)`, `ValidateDodgeIntent(payload)`, `BuildSprintIntent(sprinting)`, `BuildDodgeIntent(direction)`, `EncodeDodgeApproved(direction)`, `DecodeDodgeApproved(payload)`, `EncodeSnapshot(snapshot)`, `DecodeSnapshot(payload)`, `SnapshotChanged(previous, current)` |
+| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
+| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 3` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `EncodeDodgeApproved(direction, style)`, `DecodeDodgeApproved`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
 | `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
 - Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
@@ -228,7 +231,7 @@ type AttackResult = {
 | Controller | หน้าที่ | API |
 |---|---|---|
 | `StatsController` | ฟัง `Stats:Snapshot` → ตรวจด้วย `RemoteProtocol.DecodeSnapshot` → เก็บ snapshot ล่าสุด (payload เสีย = ignore) | `GetSnapshot(): Snapshot?` |
-| `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint เฉพาะตอนเปลี่ยนสถานะ, Q = Dodge เช็คพื้น `FloorMaterial ~= Air` ก่อนส่งทิศ enum `"Forward"|"Back"|"Left"|"Right"` และเคลื่อนที่ด้วย `LinearVelocity` เฉพาะเมื่อได้รับ `Movement:DodgeApproved` จาก Server, ไม่รับ dodge ซ้อน, เก็บ constraint ทิ้งเมื่อตาย/ลบตัวละคร/Stop, ข้าม `InputBegan` เมื่อ `gameProcessedEvent == true`, หยุดวิ่งเมื่อปล่อย Shift/ตาย/เสีย focus, รองรับ `CharacterAdded`) | `SetSprinting(sprinting: boolean)`, `RequestDodge()` |
+| `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint, Q = นั่งย่อแบบกดสลับ, กดทิศเบิ้ล WW/SS/DD/AA ภายใน 0.3s = ส่ง DodgeIntent พร้อมทิศ enum เมื่ออยู่บนพื้น และเคลื่อนที่ด้วย `LinearVelocity` เฉพาะเมื่อได้รับ `Movement:DodgeApproved` พร้อมชนิดท่า `"Step"\|"Roll"` จาก Server, ไม่รับ dodge ซ้อนระหว่างรออนุมัติ/กำลังหลบ, เก็บ constraint และรีเซ็ตนั่งย่อเมื่อตาย/ลบตัวละคร/Stop) | `SetSprinting(sprinting: boolean)`, `SetCrouching(crouching: boolean)`, `ToggleCrouch()`, `RequestDodge(direction)`, `GetLastDodgeStyle()` |
 
 > `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · UI แถบ Stamina, WalkSpeed ตอน sprint, แรงผลัก/ท่า Dodge และ MobilitySkill ยังไม่ทำ
 
@@ -238,7 +241,7 @@ type AttackResult = {
 
 ### 3.1 กฎการประกาศ
 - Remote ทุกตัวต้องถูกสร้างจาก **ที่เดียว**: `src/shared/Net/Remotes.luau` (**implemented** — `Remotes.CreateAll()` เรียกโดย `RemoteService:Init`) — ห้ามสร้าง `RemoteEvent`/`RemoteFunction` ด้วยมือใน Studio หรือใน Service
-- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "DodgeIntent" | "DodgeApproved" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
+- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
 - ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Movement:SprintIntent`, `Inventory:EquipItem`, `Marketplace:CreateListing`
 - Payload ต้องเป็น **flat table ที่ระบุ field ชัดเจน** ห้ามส่ง Object/Instance ข้าม remote
 
@@ -263,10 +266,11 @@ type AttackResult = {
 
 | Remote | instance (`Remotes.Names`) | ชนิด | ทิศทาง | Payload (envelope) | Rate limit (BALANCE §12) | Validation ฝั่ง Server |
 |---|---|---|---|---|---|---|
-| `SprintIntent` | `Movement:SprintIntent` | RE | C→S | `{ v = 2, sprinting = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `sprinting` — `v == 2`, `sprinting` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `sprinting == false`) → `StatsService:SetSprinting(player, sprinting)` |
-| `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 2, direction = "Forward" \| "Back" \| "Left" \| "Right" }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v`, `direction` — `v == 2`, `direction` เป็น enum 4 ทิศ · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` (สำเร็จ → ยิง `DodgeApproved`) |
-| `DodgeApproved` | `Movement:DodgeApproved` | RE | S→C | `{ v = 2, direction = "Forward" \| "Back" \| "Left" \| "Right" }` | ส่งเฉพาะเมื่อ `ConsumeStamina("Dodge")` สำเร็จ · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeDodgeApproved` ก่อนเคลื่อนที่ด้วย `LinearVelocity` (payload เสีย = ignore) |
-| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 2, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, attacking, moveSpeed, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
+| `SprintIntent` | `Movement:SprintIntent` | RE | C→S | `{ v = 3, sprinting = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `sprinting` — `v == 3`, `sprinting` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `sprinting == false`) → `StatsService:SetSprinting(player, sprinting)` |
+| `CrouchIntent` | `Movement:CrouchIntent` | RE | C→S | `{ v = 3, crouching = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `crouching` — `v == 3`, `crouching` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `crouching == false`) → `StatsService:SetCrouching(player, crouching)` |
+| `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 3, direction = "Forward" \| "Back" \| "Left" \| "Right" }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v`, `direction` — `v == 3`, `direction` เป็น enum 4 ทิศ · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` (สำเร็จ → Server เลือก `style` เองแล้วส่ง `DodgeApproved`) |
+| `DodgeApproved` | `Movement:DodgeApproved` | RE | S→C | `{ v = 3, direction = "Forward" \| "Back" \| "Left" \| "Right", style = "Step" \| "Roll" }` | ส่งเฉพาะเมื่อ `ConsumeStamina("Dodge")` สำเร็จ · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeDodgeApproved` ก่อนเคลื่อนที่ด้วย `LinearVelocity` (`"Roll"` เมื่อนั่งย่อ, `"Step"` เมื่อยืน — payload เสีย = ignore) |
+| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 3, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
 
 > client ส่งได้เฉพาะ intent — ไม่มีตัวเลขใด ๆ จาก client ใน payload เหล่านี้ · reject = ไม่ตอบกลับ + log ฝั่ง Server เท่านั้น
 > ตรวจตามลำดับ: validate payload → loaded (`GetState ~= nil`) → rate limit → เรียก `StatsService`

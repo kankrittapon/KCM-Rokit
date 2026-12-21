@@ -168,6 +168,7 @@ HitChance(%) = math.clamp(85 + (Accuracy - Evasion) * 0.25, 50, 100) -- base 85,
 |---|---|---|---|
 | ความเร็วเดิน (`WALK_SPEED`) | 16 | LOCKED | ค่ามาตรฐาน Roblox (ปรับได้) |
 | ความเร็ววิ่ง (`SPRINT_SPEED`) | 24 | LOCKED | ×1.5 ของความเร็วเดิน (ปรับได้) |
+| ความเร็วนั่งย่อ (`CROUCH_SPEED`) | 8 | LOCKED | นั่งย่อแบบกดสลับ (Q) · วิ่งไม่ได้ขณะนั่งย่อ · ผ่านระบบ modifier/เพดานเดิม (ปรับได้) |
 | เพดานความเร็วต่ำสุด (`MOVE_SPEED_MIN`) | 8 | LOCKED | หลังรวมบัฟ/ดีบัฟ |
 | เพดานความเร็วสูงสุด (`MOVE_SPEED_MAX`) | 32 | LOCKED | หลังรวมบัฟ — กันบัฟซ้อนจนเร็วกว่าม้า |
 | ระยะหลบ/กลิ้ง (`DODGE_DISTANCE`) | 5 studs | LOCKED | ประมาณหนึ่งช่วงลำตัวคน (ปรับได้) |
@@ -375,6 +376,7 @@ end
 | Remote | ชนิด / ทิศทาง | Rate limit / ค่า |
 |---|---|---|
 | `Movement:SprintIntent` | RE · C→S | token bucket capacity 10, refill 5 token/วินาที |
+| `Movement:CrouchIntent` | RE · C→S | token bucket capacity 10, refill 5 token/วินาที |
 | `Movement:DodgeIntent` | RE · C→S | token bucket capacity 2, refill 1 token/วินาที |
 | `Stats:Snapshot` | RE · S→C | ส่งทุก **0.1 วินาที (10 Hz)** เฉพาะเมื่อค่าเปลี่ยน · `FireClient` เฉพาะเจ้าของ |
 
@@ -404,7 +406,7 @@ end
 - [x] Combat: Crit Rate, Hit Chance, Gear Score, Base Damage, Crit Multiplier, Damage Cap (LOCKED — §2.1.3, §2.2)
 - [x] Stamina: regen, delay, Exhausted, ค่าใช้วิ่ง/dash/สกิลเคลื่อนที่ (LOCKED — §2.1.4)
 - [x] Movement: ความเร็วเดิน/วิ่งคงที่และเพดานหลังบัฟ (LOCKED — §2.1.5)
-- [x] Remote: `Movement:SprintIntent` / `Movement:DodgeIntent` + `Stats:Snapshot` — validation, rate limit, snapshot interval (LOCKED core v1 — §12)
+- [x] Remote: `Movement:SprintIntent` / `Movement:CrouchIntent` / `Movement:DodgeIntent` / `Movement:DodgeApproved` + `Stats:Snapshot` — validation, rate limit, snapshot interval (LOCKED core v1 — §12)
 - [ ] Stats/Combat คงเหลือ: อัตราเพิ่มเลเวลค่าเสริม, ZoneCap/AP ขั้นต่ำต่อโซน (ผู้ใช้กำหนดภายหลัง), AP Bracket bonus, SkillMultiplier ต่อสกิล, การปัดเศษดาเมจ (§2.2.6)
 - [ ] Stamina: ค่าใช้สกิลเคลื่อนที่แบบเจาะจงต่อสกิล (ช่วง 100–250 ตามระยะทาง)
 - [ ] Monsters: pack size, respawn, สถานะต่อเลเวล

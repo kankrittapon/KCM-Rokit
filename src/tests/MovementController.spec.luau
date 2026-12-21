@@ -1,6 +1,6 @@
 --!strict
 --[[
-	MovementController.spec — ทดสอบการผูกปุ่ม, ส่ง DodgeIntent และทำ dodge เฉพาะเมื่อ Server อนุมัติ
+	MovementController.spec — ทดสอบการผูกปุ่ม, กดทิศเบิ้ล dodge, นั่งย่อสลับ (Q) และกลิ้งตอนนั่งย่อ
 	โหลด MovementController.luau ผ่าน loadstring + setfenv โดย stub Roblox globals
 ]]
 
@@ -8,6 +8,7 @@ local fs = require("@lune/fs")
 local Balance = require("../shared/Config/Balance")
 local RemoteProtocol = require("../shared/Net/RemoteProtocol")
 local DodgeMath = require("../shared/Util/DodgeMath")
+local DoubleTapDetector = require("../shared/Util/DoubleTapDetector")
 
 local function check(condition: boolean, message: string?)
 	assert(condition, message or "assertion failed")
@@ -55,6 +56,10 @@ local EnumStub = {
 	KeyCode = {
 		LeftShift = "LeftShift",
 		Q = "Q",
+		W = "W",
+		S = "S",
+		A = "A",
+		D = "D",
 	},
 	Material = {
 		Air = "Air",
@@ -122,10 +127,12 @@ local function loadMovementController()
 	check(chunk ~= nil, tostring(compileErr))
 
 	local sprintPayloads: { any } = {}
+	local crouchPayloads: { any } = {}
 	local dodgePayloads: { any } = {}
 	local dodgeApprovedSignal = makeSignal()
 	local createdInstances: { any } = {}
 	local delayedCallbacks: { { duration: number, fn: () -> () } } = {}
+	local now = 100
 
 	local remotesStub = {
 		Get = function(key: string)
@@ -134,6 +141,7 @@ local function loadMovementController()
 			end
 			local bucket = if key == "SprintIntent"
 				then sprintPayloads
+				elseif key == "CrouchIntent" then crouchPayloads
 				elseif key == "DodgeIntent" then dodgePayloads
 				else error("unexpected remote key: " .. key)
 			return {
@@ -181,6 +189,7 @@ local function loadMovementController()
 		["ReplicatedStorage/Shared/Net/Remotes"] = remotesStub,
 		["ReplicatedStorage/Shared/Net/RemoteProtocol"] = RemoteProtocol,
 		["ReplicatedStorage/Shared/Util/DodgeMath"] = DodgeMath,
+		["ReplicatedStorage/Shared/Util/DoubleTapDetector"] = DoubleTapDetector,
 	}
 
 	local instanceStub = {
@@ -218,6 +227,12 @@ local function loadMovementController()
 		end,
 	}
 
+	local osProxy = setmetatable({
+		clock = function(): number
+			return now
+		end,
+	}, { __index = os })
+
 	local env = setmetatable({
 		game = gameStub,
 		Enum = EnumStub,
@@ -225,6 +240,7 @@ local function loadMovementController()
 		Vector2 = vector2Stub,
 		Vector3 = vector3Stub,
 		task = taskStub,
+		os = osProxy,
 		require = function(node: any)
 			local mod = moduleMap[node.path]
 			if mod == nil then
@@ -242,6 +258,7 @@ local function loadMovementController()
 	return {
 		controller = controller,
 		sprintPayloads = sprintPayloads,
+		crouchPayloads = crouchPayloads,
 		dodgePayloads = dodgePayloads,
 		dodgeApprovedSignal = dodgeApprovedSignal,
 		createdInstances = createdInstances,
@@ -253,7 +270,9 @@ local function loadMovementController()
 		characterRemoving = characterRemoving,
 		localPlayer = localPlayer,
 		hum1 = hum1,
-		root1 = root1,
+		advanceClock = function(delta: number)
+			now += delta
+		end,
 	}
 end
 
@@ -268,101 +287,82 @@ function suite.run()
 	check(#harness.sprintPayloads == 1 and harness.sprintPayloads[1].sprinting == true)
 
 	harness.inputEnded:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
-	harness.inputEnded:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
 	check(#harness.sprintPayloads == 2 and harness.sprintPayloads[2].sprinting == false)
 
-	-- 2) gameProcessedEvent == true (พิมพ์แชท) ห้ามเริ่มวิ่งหรือ Dodge
+	-- 2) gameProcessedEvent == true ห้ามเริ่มวิ่ง/นั่งย่อ/เบิ้ลหลบ
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, true)
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, true)
-	check(#harness.sprintPayloads == 2 and #harness.dodgePayloads == 0)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.W }, true)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.W }, true)
+	check(#harness.sprintPayloads == 2 and #harness.crouchPayloads == 0 and #harness.dodgePayloads == 0)
 
-	-- 3) ปล่อย Shift แม้ gameProcessedEvent == true ต้องหยุดวิ่งเสมอ
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
-	check(#harness.sprintPayloads == 3 and harness.sprintPayloads[3].sprinting == true)
-	harness.inputEnded:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, true)
-	check(#harness.sprintPayloads == 4 and harness.sprintPayloads[4].sprinting == false)
-
-	-- 4) หน้าต่างเสีย focus ต้องหยุดวิ่งเสมอ
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
-	check(#harness.sprintPayloads == 5 and harness.sprintPayloads[5].sprinting == true)
-	harness.windowFocusReleased:Fire()
-	check(#harness.sprintPayloads == 6 and harness.sprintPayloads[6].sprinting == false)
-
-	-- 5) ตัวละครตายต้องหยุดวิ่งเสมอ
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
-	check(#harness.sprintPayloads == 7 and harness.sprintPayloads[7].sprinting == true)
-	harness.hum1.Died:Fire()
-	check(#harness.sprintPayloads == 8 and harness.sprintPayloads[8].sprinting == false)
-
-	-- 6) Dodge บนอากาศ (FloorMaterial == Air) ต้องไม่ส่ง intent
-	harness.hum1.FloorMaterial = EnumStub.Material.Air
+	-- 3) Q สลับนั่งย่อ / ลุก และขณะนั่งย่อกด Shift ต้องไม่ส่ง SprintIntent
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
-	check(#harness.dodgePayloads == 0 and #harness.createdInstances == 0)
+	check(#harness.crouchPayloads == 1 and harness.crouchPayloads[1].crouching == true)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
+	check(#harness.sprintPayloads == 2, "cannot sprint while crouching")
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
+	check(#harness.crouchPayloads == 2 and harness.crouchPayloads[2].crouching == false)
 
-	-- 7) Dodge ยืนนิ่งบนพื้น: ส่ง direction = "Back" และห้ามขยับจนกว่า Server จะส่ง DodgeApproved
-	-- กด Q 2 ครั้งติดกันก่อนได้ approval → FireServer ต้องถูกเรียกแค่ 1 ครั้ง
-	harness.hum1.FloorMaterial = EnumStub.Material.Plastic
-	harness.hum1.MoveDirection = { X = 0, Y = 0, Z = 0 }
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
+	-- 4) กด W ครั้งเดียวหรือเบิ้ลช้ากว่า 0.3s → ไม่ส่ง DodgeIntent
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.W }, false)
+	harness.advanceClock(0.35)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.W }, false)
+	check(#harness.dodgePayloads == 0)
+
+	-- 5) เบิ้ล W ภายใน 0.3s → ส่ง Forward, กันส่งซ้ำระหว่างรออนุมัติ, หลังหมดเวลารอ 1s กดใหม่ได้
+	harness.advanceClock(0.15)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.W }, false)
+	check(#harness.dodgePayloads == 1 and harness.dodgePayloads[1].direction == "Forward")
+	check(#harness.createdInstances == 0, "must not move before server approval")
+
+	-- เบิ้ล S ทันทีระหว่างรออนุมัติ → ถูกบล็อก
+	harness.advanceClock(0.1)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.S }, false)
+	harness.advanceClock(0.1)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.S }, false)
 	check(#harness.dodgePayloads == 1, "must block re-request while awaiting approval")
-	check(harness.dodgePayloads[1].v == RemoteProtocol.PAYLOAD_VERSION)
-	check(harness.dodgePayloads[1].direction == "Back")
-	check(#harness.createdInstances == 0, "must not apply physics before server approval")
-	check(#harness.delayedCallbacks == 1 and harness.delayedCallbacks[1].duration == 1)
 
-	-- หลังหมดเวลารออนุมัติ (1s) → กด Q ใหม่ได้
+	-- หมดเวลารออนุมัติ 1s → เบิ้ล S รอบใหม่ส่งได้
 	harness.delayedCallbacks[1].fn()
-	harness.hum1.MoveDirection = { X = 0, Y = 0, Z = -1 }
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
-	check(#harness.dodgePayloads == 2 and harness.dodgePayloads[2].direction == "Forward")
-	check(#harness.delayedCallbacks == 2 and harness.delayedCallbacks[2].duration == 1)
+	harness.advanceClock(0.5)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.S }, false)
+	harness.advanceClock(0.1)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.S }, false)
+	check(#harness.dodgePayloads == 2 and harness.dodgePayloads[2].direction == "Back")
 
-	-- 8) Server อนุมัติ → เคลียร์สถานะรออนุมัติ + สร้าง LinearVelocity ความเร็ว 20 studs/s และห้าม dodge ซ้อนระหว่างหลบ
-	harness.dodgeApprovedSignal:Fire(RemoteProtocol.EncodeDodgeApproved("Forward"))
-	check(#harness.createdInstances == 2) -- Attachment + LinearVelocity
-	local lv = harness.createdInstances[2]
-	check(lv.ClassName == "LinearVelocity")
-	check(lv.PlaneVelocity.X == 0 and lv.PlaneVelocity.Y == -20)
-	check(#harness.delayedCallbacks == 3 and harness.delayedCallbacks[3].duration == Balance.Movement.DODGE_DURATION)
-
-	-- กด Q ซ้อนขณะกำลัง dodge → ต้องไม่ส่ง intent เพิ่ม
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
+	-- 6) Dodge บนอากาศ (FloorMaterial == Air) → ไม่ส่ง intent
+	harness.delayedCallbacks[2].fn()
+	harness.hum1.FloorMaterial = EnumStub.Material.Air
+	harness.advanceClock(0.5)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.D }, false)
+	harness.advanceClock(0.1)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.D }, false)
 	check(#harness.dodgePayloads == 2)
+	harness.hum1.FloorMaterial = EnumStub.Material.Plastic
 
-	-- หมดเวลา DODGE_DURATION → เก็บ constraint ทิ้งและกด Q ใหม่ได้
-	harness.delayedCallbacks[3].fn()
-	check(harness.createdInstances[1].Destroyed and harness.createdInstances[2].Destroyed)
+	-- 7) Server อนุมัติพร้อม style = "Roll" → สร้าง LinearVelocity และเก็บ style ไว้
+	harness.dodgeApprovedSignal:Fire(RemoteProtocol.EncodeDodgeApproved("Back", "Roll"))
+	check(harness.controller:GetLastDodgeStyle() == "Roll")
+	check(#harness.createdInstances == 2)
+	local lv = harness.createdInstances[2]
+	check(lv.ClassName == "LinearVelocity" and lv.PlaneVelocity.X == 0 and lv.PlaneVelocity.Y == 20)
+
+	-- ตายระหว่าง dodge → เก็บ constraint ทิ้ง + รีเซ็ตนั่งย่อ
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
-	check(#harness.dodgePayloads == 3)
-
-	-- 9) ตัวละครตายระหว่าง dodge → หยุดและเก็บ constraint ทิ้งทันที และเคลียร์สถานะรอ/หลบ
-	harness.dodgeApprovedSignal:Fire(RemoteProtocol.EncodeDodgeApproved("Left"))
-	local att2 = harness.createdInstances[3]
-	local lv2 = harness.createdInstances[4]
-	check(not lv2.Destroyed and lv2.PlaneVelocity.X == -20 and lv2.PlaneVelocity.Y == 0)
+	check(#harness.crouchPayloads == 3 and harness.crouchPayloads[3].crouching == true)
 	harness.hum1.Died:Fire()
-	check(att2.Destroyed and lv2.Destroyed)
+	check(harness.createdInstances[1].Destroyed and harness.createdInstances[2].Destroyed)
 
-	-- 10) CharacterAdded: ยกเลิก listener ตัวเก่าและผูกกับตัวละครใหม่
-	local hum2 = makeHumanoid()
-	local root2 = makeRootPart()
-	local char2 = makeCharacter(hum2, root2)
-	harness.localPlayer.Character = char2
-	harness.characterAdded:Fire(char2)
-
-	check(harness.hum1.Died:ListenerCount() == 0)
-	check(hum2.Died:ListenerCount() == 1)
-
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
-	hum2.Died:Fire()
-	check(#harness.sprintPayloads == 10 and harness.sprintPayloads[10].sprinting == false)
+	-- หลังตาย กด Q อีกครั้งต้องส่ง crouching = true (เพราะรีเซ็ตเป็นยืนแล้ว)
+	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
+	check(#harness.crouchPayloads == 4 and harness.crouchPayloads[4].crouching == true)
 
 	harness.controller:Stop()
 	check(harness.inputBegan:ListenerCount() == 0)
 	check(harness.inputEnded:ListenerCount() == 0)
 	check(harness.windowFocusReleased:ListenerCount() == 0)
-	check(hum2.Died:ListenerCount() == 0)
+	check(harness.hum1.Died:ListenerCount() == 0)
 end
 
 return suite

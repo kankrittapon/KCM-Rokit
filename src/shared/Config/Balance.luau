@@ -97,6 +97,7 @@ local STAMINA_COST_MOBILITY_SKILL_MAX = 250
 -- Movement (docs/BALANCE.md §2.1.5) — ค่าเริ่มต้นที่ผู้ใช้อนุมัติ ปรับได้
 local WALK_SPEED = 16 -- ค่ามาตรฐาน Roblox
 local SPRINT_SPEED = 24 -- ×1.5
+local CROUCH_SPEED = 8 -- ความเร็วนั่งย่อ (ผ่านระบบ modifier/เพดานเดิม)
 local MOVE_SPEED_MIN = 8
 local MOVE_SPEED_MAX = 32 -- เพดานหลังบัฟ (กันบัฟซ้อนจนเร็วกว่าม้า)
 local DODGE_DISTANCE = 5 -- studs (~1 ช่วงลำตัวคน)
@@ -135,6 +136,7 @@ end
 -- Rate limit เป็น token bucket ต่อผู้เล่นต่อ remote: capacity = จำนวน token สูงสุด, refillPerSecond = เติมต่อวินาที
 local NET_SNAPSHOT_INTERVAL_SECONDS = 0.1 -- StatsSnapshot สูงสุด 10 ครั้ง/วินาที และส่งเฉพาะเมื่อค่าเปลี่ยน
 local RATE_LIMIT_SPRINT_INTENT = { capacity = 10, refillPerSecond = 5 }
+local RATE_LIMIT_CROUCH_INTENT = { capacity = 10, refillPerSecond = 5 }
 local RATE_LIMIT_DODGE_INTENT = { capacity = 2, refillPerSecond = 1 }
 
 local Balance = {
@@ -190,6 +192,7 @@ local Balance = {
 	Movement = {
 		WALK_SPEED = WALK_SPEED,
 		SPRINT_SPEED = SPRINT_SPEED,
+		CROUCH_SPEED = CROUCH_SPEED,
 		MOVE_SPEED_MIN = MOVE_SPEED_MIN,
 		MOVE_SPEED_MAX = MOVE_SPEED_MAX,
 		DODGE_DISTANCE = DODGE_DISTANCE,
@@ -213,6 +216,7 @@ local Balance = {
 		SNAPSHOT_INTERVAL_SECONDS = NET_SNAPSHOT_INTERVAL_SECONDS,
 		RATE_LIMITS = {
 			SPRINT_INTENT = RATE_LIMIT_SPRINT_INTENT,
+			CROUCH_INTENT = RATE_LIMIT_CROUCH_INTENT,
 			DODGE_INTENT = RATE_LIMIT_DODGE_INTENT,
 		},
 	},

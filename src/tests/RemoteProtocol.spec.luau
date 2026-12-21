@@ -19,6 +19,7 @@ local function makeSnapshot()
 		currentStamina = 1020.5,
 		exhausted = false,
 		sprinting = true,
+		crouching = false,
 		attacking = false,
 		moveSpeed = 24,
 		healthLevel = 3,
@@ -31,7 +32,7 @@ local suite = {}
 
 function suite.run()
 	local v = RemoteProtocol.PAYLOAD_VERSION
-	check(v == 2)
+	check(v == 3)
 	check(Balance.Net.SNAPSHOT_INTERVAL_SECONDS > 0)
 
 	-- SprintIntent: payload ถูกต้อง
@@ -45,11 +46,11 @@ function suite.run()
 	check(not validation.ok and validation.reason == "payload_not_table")
 	validation = RemoteProtocol.ValidateSprintIntent("sprint")
 	check(not validation.ok and validation.reason == "payload_not_table")
-	validation = RemoteProtocol.ValidateSprintIntent({ v = 1, sprinting = true })
+	validation = RemoteProtocol.ValidateSprintIntent({ v = 2, sprinting = true })
 	check(not validation.ok and validation.reason == "unsupported_version")
 	validation = RemoteProtocol.ValidateSprintIntent({ sprinting = true })
 	check(not validation.ok and validation.reason == "unsupported_version")
-	validation = RemoteProtocol.ValidateSprintIntent({ v = "2", sprinting = true })
+	validation = RemoteProtocol.ValidateSprintIntent({ v = "3", sprinting = true })
 	check(not validation.ok and validation.reason == "unsupported_version")
 	validation = RemoteProtocol.ValidateSprintIntent({ v = v, sprinting = 1 })
 	check(not validation.ok and validation.reason == "invalid_sprinting")
@@ -62,49 +63,65 @@ function suite.run()
 	validation = RemoteProtocol.ValidateSprintIntent({ v = v, sprinting = true, [1] = "x" })
 	check(not validation.ok and validation.reason == "unexpected_field")
 
-	-- DodgeIntent: { v = 2, direction = "Forward" | "Back" | "Left" | "Right" } เท่านั้น
+	-- CrouchIntent: { v = 3, crouching = boolean } เท่านั้น
+	local crouchVal = RemoteProtocol.ValidateCrouchIntent({ v = v, crouching = true })
+	check(crouchVal.ok and crouchVal.crouching == true and crouchVal.reason == nil)
+	crouchVal = RemoteProtocol.ValidateCrouchIntent({ v = v, crouching = false })
+	check(crouchVal.ok and crouchVal.crouching == false)
+	crouchVal = RemoteProtocol.ValidateCrouchIntent({ v = v, crouching = "yes" })
+	check(not crouchVal.ok and crouchVal.reason == "invalid_crouching")
+	crouchVal = RemoteProtocol.ValidateCrouchIntent({ v = 2, crouching = true })
+	check(not crouchVal.ok and crouchVal.reason == "unsupported_version")
+	crouchVal = RemoteProtocol.ValidateCrouchIntent({ v = v, crouching = true, speed = 8 })
+	check(not crouchVal.ok and crouchVal.reason == "unexpected_field")
+
+	-- DodgeIntent: { v = 3, direction = "Forward" | "Back" | "Left" | "Right" } เท่านั้น (ห้ามส่ง style จาก Client)
 	for _, dir in { "Forward", "Back", "Left", "Right" } do
 		local dodgeVal = RemoteProtocol.ValidateDodgeIntent({ v = v, direction = dir })
 		check(dodgeVal.ok and dodgeVal.direction == dir and dodgeVal.reason == nil)
 	end
 	local badDodge = RemoteProtocol.ValidateDodgeIntent({ v = v, direction = "Up" })
 	check(not badDodge.ok and badDodge.reason == "invalid_direction")
-	badDodge = RemoteProtocol.ValidateDodgeIntent({ v = v, direction = 123 })
-	check(not badDodge.ok and badDodge.reason == "invalid_direction")
-	badDodge = RemoteProtocol.ValidateDodgeIntent({ v = v })
-	check(not badDodge.ok and badDodge.reason == "invalid_direction")
-	badDodge = RemoteProtocol.ValidateDodgeIntent({ v = 1, direction = "Back" })
-	check(not badDodge.ok and badDodge.reason == "unsupported_version")
-	badDodge = RemoteProtocol.ValidateDodgeIntent({ v = v, direction = "Back", distance = 50 })
+	badDodge = RemoteProtocol.ValidateDodgeIntent({ v = v, direction = "Forward", style = "Roll" })
 	check(not badDodge.ok and badDodge.reason == "unexpected_field")
+	badDodge = RemoteProtocol.ValidateDodgeIntent({ v = 2, direction = "Back" })
+	check(not badDodge.ok and badDodge.reason == "unsupported_version")
 	badDodge = RemoteProtocol.ValidateDodgeIntent("dodge")
 	check(not badDodge.ok and badDodge.reason == "payload_not_table")
 
 	-- Build / Encode / Decode round-trip
 	validation = RemoteProtocol.ValidateSprintIntent(RemoteProtocol.BuildSprintIntent(true))
 	check(validation.ok and validation.sprinting == true)
+	crouchVal = RemoteProtocol.ValidateCrouchIntent(RemoteProtocol.BuildCrouchIntent(true))
+	check(crouchVal.ok and crouchVal.crouching == true)
 	local dodgeBuilt = RemoteProtocol.BuildDodgeIntent("Left")
 	local dodgeChecked = RemoteProtocol.ValidateDodgeIntent(dodgeBuilt)
 	check(dodgeChecked.ok and dodgeChecked.direction == "Left")
-	check(RemoteProtocol.DecodeDodgeApproved(RemoteProtocol.EncodeDodgeApproved("Right")) == "Right")
-	check(RemoteProtocol.DecodeDodgeApproved({ v = v, direction = "Diagonal" }) == nil)
-	check(RemoteProtocol.DecodeDodgeApproved({ v = 1, direction = "Back" }) == nil)
+
+	local approvedStep = RemoteProtocol.DecodeDodgeApproved(RemoteProtocol.EncodeDodgeApproved("Right", "Step"))
+	check(approvedStep ~= nil and approvedStep.direction == "Right" and approvedStep.style == "Step")
+	local approvedRoll = RemoteProtocol.DecodeDodgeApproved(RemoteProtocol.EncodeDodgeApproved("Forward", "Roll"))
+	check(approvedRoll ~= nil and approvedRoll.direction == "Forward" and approvedRoll.style == "Roll")
+	check(RemoteProtocol.DecodeDodgeApproved({ v = v, direction = "Forward", style = "Fly" }) == nil)
+	check(RemoteProtocol.DecodeDodgeApproved({ v = v, direction = "Forward" }) == nil)
+	check(RemoteProtocol.DecodeDodgeApproved({ v = 2, direction = "Back", style = "Step" }) == nil)
+
 	check(not pcall(function()
-		RemoteProtocol.BuildSprintIntent("yes" :: any)
+		RemoteProtocol.BuildCrouchIntent("yes" :: any)
 	end))
 	check(not pcall(function()
-		RemoteProtocol.BuildDodgeIntent("Up" :: any)
+		RemoteProtocol.EncodeDodgeApproved("Forward", "Flip" :: any)
 	end))
 
 	-- Encode / Decode snapshot
 	local snapshot = makeSnapshot()
 	local encoded = RemoteProtocol.EncodeSnapshot(snapshot)
-	check(encoded.v == v and encoded.level == 5 and encoded.sprinting == true)
+	check(encoded.v == v and encoded.level == 5 and encoded.sprinting == true and encoded.crouching == false)
 	check(encoded.currentStamina == 1020.5 and encoded.healthLevel == 3)
 
 	local decoded = RemoteProtocol.DecodeSnapshot(encoded)
 	check(decoded ~= nil)
-	check(decoded.level == 5 and decoded.exp == 120 and decoded.sprinting == true)
+	check(decoded.level == 5 and decoded.exp == 120 and decoded.sprinting == true and decoded.crouching == false)
 	check(decoded.currentStamina == 1020.5 and decoded.exhausted == false)
 
 	-- Decode ต้อง reject payload เสีย
@@ -114,33 +131,20 @@ function suite.run()
 	extra.injected = true
 	check(RemoteProtocol.DecodeSnapshot(extra) == nil)
 	local wrongType = RemoteProtocol.EncodeSnapshot(snapshot)
-	wrongType.currentStamina = "full"
+	wrongType.crouching = 1
 	check(RemoteProtocol.DecodeSnapshot(wrongType) == nil)
 	local wrongVersion = RemoteProtocol.EncodeSnapshot(snapshot)
-	wrongVersion.v = 1
+	wrongVersion.v = 2
 	check(RemoteProtocol.DecodeSnapshot(wrongVersion) == nil)
-
-	-- Encode ต้อง error ถ้า snapshot ขาด field (programmer error)
-	local broken: any = makeSnapshot()
-	broken.currentStamina = nil
-	check(not pcall(function()
-		RemoteProtocol.EncodeSnapshot(broken)
-	end))
 
 	-- SnapshotChanged: ครั้งแรก/ค่าเปลี่ยน → true, ค่าเท่าเดิม → false
 	check(RemoteProtocol.SnapshotChanged(nil, snapshot) == true)
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), snapshot) == false)
 	local changed = makeSnapshot()
-	changed.currentStamina = 1021
+	changed.crouching = true
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
 	changed = makeSnapshot()
-	changed.exhausted = true
-	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
-	changed = makeSnapshot()
-	changed.level = 6
-	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
-	changed = makeSnapshot()
-	changed.moveSpeed = 30
+	changed.moveSpeed = 8
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
 end
 

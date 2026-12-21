@@ -58,9 +58,11 @@ type RuntimeState = {
 	currentMp: number,
 	stamina: StaminaModelModule.State,
 	sprinting: boolean,
+	crouching: boolean,
 	attacking: boolean,
 	moveSpeed: number,
 	characterConnection: RBXScriptConnection?,
+	diedConnection: RBXScriptConnection?,
 	humanoid: Humanoid?,
 	appliedWalkSpeed: number?,
 }
@@ -77,6 +79,7 @@ export type RuntimeSnapshot = {
 	currentStamina: number,
 	exhausted: boolean,
 	sprinting: boolean,
+	crouching: boolean,
 	attacking: boolean,
 	moveSpeed: number,
 	healthLevel: number,
@@ -116,6 +119,10 @@ function StatsService:Stop()
 		if state.characterConnection ~= nil then
 			state.characterConnection:Disconnect()
 			state.characterConnection = nil
+		end
+		if state.diedConnection ~= nil then
+			state.diedConnection:Disconnect()
+			state.diedConnection = nil
 		end
 	end
 	table.clear(states)
@@ -160,7 +167,10 @@ end
 -- ตั้ง Humanoid.WalkSpeed เฉพาะตอนค่าเปลี่ยน (ไม่ set ซ้ำทุก tick)
 function StatsService:_syncWalkSpeed(state: RuntimeState, now: number?)
 	local timestamp = now or os.clock()
-	local baseSpeed = if state.sprinting then Balance.Movement.SPRINT_SPEED else Balance.Movement.WALK_SPEED
+	local baseSpeed = if state.crouching
+		then Balance.Movement.CROUCH_SPEED
+		elseif state.sprinting then Balance.Movement.SPRINT_SPEED
+		else Balance.Movement.WALK_SPEED
 	local targetSpeed = state.modifiers:Evaluate("moveSpeed", baseSpeed, timestamp)
 	state.moveSpeed = targetSpeed
 
@@ -184,14 +194,36 @@ function StatsService:_syncWalkSpeed(state: RuntimeState, now: number?)
 end
 
 function StatsService:_bindHumanoid(state: RuntimeState, humanoid: Humanoid)
+	if state.diedConnection ~= nil then
+		state.diedConnection:Disconnect()
+		state.diedConnection = nil
+	end
 	state.humanoid = humanoid
 	state.appliedWalkSpeed = nil
+	state.diedConnection = humanoid.Died:Connect(function()
+		if states[state.player] ~= state then
+			return
+		end
+		state.crouching = false
+		if state.sprinting then
+			state.sprinting = false
+			StaminaModel:MarkSprintStop(state.stamina)
+		end
+		self:_syncWalkSpeed(state)
+	end)
 	self:_syncWalkSpeed(state)
 end
 
 function StatsService:_onCharacterAdded(state: RuntimeState, character: Model)
+	if state.diedConnection ~= nil then
+		state.diedConnection:Disconnect()
+		state.diedConnection = nil
+	end
 	state.humanoid = nil
 	state.appliedWalkSpeed = nil
+	-- ตาย/เกิดใหม่ → กลับเป็นยืนเสมอ
+	state.crouching = false
+	state.sprinting = false
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid ~= nil then
@@ -212,8 +244,13 @@ end
 
 function StatsService:AttachPlayer(player: Player, data: PlayerData.PlayerData)
 	local existing = states[player]
-	if existing ~= nil and existing.characterConnection ~= nil then
-		existing.characterConnection:Disconnect()
+	if existing ~= nil then
+		if existing.characterConnection ~= nil then
+			existing.characterConnection:Disconnect()
+		end
+		if existing.diedConnection ~= nil then
+			existing.diedConnection:Disconnect()
+		end
 	end
 
 	local derived = StatsCalc:Compute(data.level, data.stats)
@@ -227,9 +264,11 @@ function StatsService:AttachPlayer(player: Player, data: PlayerData.PlayerData)
 		currentMp = derived.maxMp,
 		stamina = StaminaModel:New(derived.maxStamina),
 		sprinting = false,
+		crouching = false,
 		attacking = false,
 		moveSpeed = Balance.Movement.WALK_SPEED,
 		characterConnection = nil,
+		diedConnection = nil,
 		humanoid = nil,
 		appliedWalkSpeed = nil,
 	}
@@ -249,6 +288,10 @@ function StatsService:DetachPlayer(player: Player)
 		if state.characterConnection ~= nil then
 			state.characterConnection:Disconnect()
 			state.characterConnection = nil
+		end
+		if state.diedConnection ~= nil then
+			state.diedConnection:Disconnect()
+			state.diedConnection = nil
 		end
 		states[player] = nil
 	end
@@ -280,6 +323,7 @@ function StatsService:GetState(player: Player): RuntimeSnapshot?
 		currentStamina = state.stamina.current,
 		exhausted = state.stamina.exhausted,
 		sprinting = state.sprinting,
+		crouching = state.crouching,
 		attacking = state.attacking,
 		moveSpeed = state.moveSpeed,
 		healthLevel = state.derived.healthLevel,
@@ -417,10 +461,38 @@ function StatsService:CanSprint(player: Player): boolean
 	if state == nil then
 		return false
 	end
-	return StaminaModel:CanSprint(state.stamina)
+	return not state.crouching and StaminaModel:CanSprint(state.stamina)
 end
 
--- Client แจ้ง intent วิ่ง/หยุดวิ่ง — Server เป็นผู้ตัดสินและหัก Stamina ใน _tick
+function StatsService:IsCrouching(player: Player): boolean
+	local state = states[player]
+	if state == nil then
+		return false
+	end
+	return state.crouching
+end
+
+-- Client แจ้ง intent นั่งย่อ/ลุก — Server คุม WalkSpeed และหยุดวิ่งทันทีเมื่อนั่งย่อ
+function StatsService:SetCrouching(player: Player, crouching: boolean): boolean
+	local state = states[player]
+	if state == nil then
+		return false
+	end
+
+	if state.crouching == crouching then
+		return true
+	end
+
+	state.crouching = crouching
+	if crouching and state.sprinting then
+		state.sprinting = false
+		StaminaModel:MarkSprintStop(state.stamina)
+	end
+	self:_syncWalkSpeed(state)
+	return true
+end
+
+-- Client แจ้ง intent วิ่ง/หยุดวิ่ง — Server เป็นผู้ตัดสินและหัก Stamina ใน _tick (ห้ามวิ่งขณะนั่งย่อ)
 function StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 	local state = states[player]
 	if state == nil then
@@ -428,7 +500,7 @@ function StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 	end
 
 	if sprinting then
-		if not StaminaModel:CanSprint(state.stamina) then
+		if state.crouching or not StaminaModel:CanSprint(state.stamina) then
 			return false
 		end
 		state.sprinting = true

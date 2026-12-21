@@ -3,18 +3,19 @@
 	RemoteProtocol — envelope, validator และ snapshot codec แบบบริสุทธิ์ (docs/INTERFACES.md §3)
 
 	- ไม่พึ่ง Roblox API — test ได้ด้วย Lune (src/tests/RemoteProtocol.spec.luau)
-	- Client ส่งได้แค่ intent: SprintIntent = { v, sprinting: boolean }, DodgeIntent = { v, direction: DodgeDirection }
+	- Client ส่งได้แค่ intent: SprintIntent = { v, sprinting }, CrouchIntent = { v, crouching }, DodgeIntent = { v, direction }
 	- ทุก payload ต้องมี v = PAYLOAD_VERSION และห้ามมี field เกินจากที่กำหนด
-	- Server ส่ง DodgeApproved = { v, direction } และ StatsSnapshot = { v, ...SNAPSHOT_FIELDS }
+	- Server ส่ง DodgeApproved = { v, direction, style } และ StatsSnapshot = { v, ...SNAPSHOT_FIELDS }
 ]]
 
 local DodgeMath = require("../Util/DodgeMath")
 
 local RemoteProtocol = {}
 
-RemoteProtocol.PAYLOAD_VERSION = 2
+RemoteProtocol.PAYLOAD_VERSION = 3
 
 export type DodgeDirection = DodgeMath.DodgeDirection
+export type DodgeStyle = "Step" | "Roll"
 
 export type SprintIntentValidation = {
 	ok: boolean,
@@ -22,10 +23,21 @@ export type SprintIntentValidation = {
 	reason: string?,
 }
 
+export type CrouchIntentValidation = {
+	ok: boolean,
+	crouching: boolean?,
+	reason: string?,
+}
+
 export type DodgeIntentValidation = {
 	ok: boolean,
 	direction: DodgeDirection?,
 	reason: string?,
+}
+
+export type DodgeApprovedData = {
+	direction: DodgeDirection,
+	style: DodgeStyle,
 }
 
 export type Snapshot = {
@@ -40,6 +52,7 @@ export type Snapshot = {
 	currentStamina: number,
 	exhausted: boolean,
 	sprinting: boolean,
+	crouching: boolean,
 	attacking: boolean,
 	moveSpeed: number,
 	healthLevel: number,
@@ -60,6 +73,7 @@ local SNAPSHOT_SCHEMA: { [string]: string } = {
 	currentStamina = "number",
 	exhausted = "boolean",
 	sprinting = "boolean",
+	crouching = "boolean",
 	attacking = "boolean",
 	moveSpeed = "number",
 	healthLevel = "number",
@@ -68,7 +82,17 @@ local SNAPSHOT_SCHEMA: { [string]: string } = {
 }
 
 local SPRINT_KEYS = { v = true, sprinting = true }
+local CROUCH_KEYS = { v = true, crouching = true }
 local DODGE_KEYS = { v = true, direction = true }
+local DODGE_APPROVED_KEYS = { v = true, direction = true, style = true }
+local DODGE_STYLES: { [string]: boolean } = {
+	Step = true,
+	Roll = true,
+}
+
+local function isDodgeStyle(value: any): boolean
+	return type(value) == "string" and DODGE_STYLES[value] == true
+end
 
 local function fail(reason: string): SprintIntentValidation
 	return { ok = false, reason = reason }
@@ -105,6 +129,28 @@ function RemoteProtocol.ValidateSprintIntent(payload: any): SprintIntentValidati
 	return { ok = true, sprinting = payload.sprinting }
 end
 
+-- CrouchIntent: ต้องเป็น { v = PAYLOAD_VERSION, crouching = boolean } เท่านั้น
+function RemoteProtocol.ValidateCrouchIntent(payload: any): CrouchIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+
+	local keysOk, keysReason = hasOnlyKeys(payload, CROUCH_KEYS)
+	if not keysOk then
+		return { ok = false, reason = keysReason or "unexpected_field" }
+	end
+
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "unsupported_version" }
+	end
+
+	if type(payload.crouching) ~= "boolean" then
+		return { ok = false, reason = "invalid_crouching" }
+	end
+
+	return { ok = true, crouching = payload.crouching }
+end
+
 -- DodgeIntent: ต้องเป็น { v = PAYLOAD_VERSION, direction = "Forward" | "Back" | "Left" | "Right" } เท่านั้น
 function RemoteProtocol.ValidateDodgeIntent(payload: any): DodgeIntentValidation
 	if type(payload) ~= "table" then
@@ -133,24 +179,49 @@ function RemoteProtocol.BuildSprintIntent(sprinting: boolean): { v: number, spri
 	return { v = RemoteProtocol.PAYLOAD_VERSION, sprinting = sprinting }
 end
 
+function RemoteProtocol.BuildCrouchIntent(crouching: boolean): { v: number, crouching: boolean }
+	assert(type(crouching) == "boolean", "RemoteProtocol.BuildCrouchIntent: crouching must be boolean")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, crouching = crouching }
+end
+
 function RemoteProtocol.BuildDodgeIntent(direction: DodgeDirection): { v: number, direction: DodgeDirection }
 	assert(DodgeMath.IsDirection(direction), "RemoteProtocol.BuildDodgeIntent: invalid direction")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, direction = direction }
 end
 
--- Server: ส่งคำอนุมัติการหลบให้ Client เจ้าของ
-function RemoteProtocol.EncodeDodgeApproved(direction: DodgeDirection): { v: number, direction: DodgeDirection }
+-- Server: ส่งคำอนุมัติการหลบให้ Client เจ้าของ พร้อมชนิดท่า ("Step" | "Roll") ที่ Server เลือกเอง
+function RemoteProtocol.EncodeDodgeApproved(
+	direction: DodgeDirection,
+	style: DodgeStyle
+): { v: number, direction: DodgeDirection, style: DodgeStyle }
 	assert(DodgeMath.IsDirection(direction), "RemoteProtocol.EncodeDodgeApproved: invalid direction")
-	return { v = RemoteProtocol.PAYLOAD_VERSION, direction = direction }
+	assert(isDodgeStyle(style), "RemoteProtocol.EncodeDodgeApproved: invalid style")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, direction = direction, style = style }
 end
 
 -- Client: ตรวจ payload DodgeApproved ก่อนเคลื่อนที่ — คืน nil ถ้าไม่ผ่าน
-function RemoteProtocol.DecodeDodgeApproved(payload: any): DodgeDirection?
-	local validation = RemoteProtocol.ValidateDodgeIntent(payload)
-	if not validation.ok then
+function RemoteProtocol.DecodeDodgeApproved(payload: any): DodgeApprovedData?
+	if type(payload) ~= "table" then
 		return nil
 	end
-	return validation.direction
+
+	local keysOk = hasOnlyKeys(payload, DODGE_APPROVED_KEYS)
+	if not keysOk then
+		return nil
+	end
+
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+
+	if not DodgeMath.IsDirection(payload.direction) or not isDodgeStyle(payload.style) then
+		return nil
+	end
+
+	return {
+		direction = payload.direction :: DodgeDirection,
+		style = payload.style :: DodgeStyle,
+	}
 end
 
 -- Server: ห่อ snapshot เป็น payload (assert ถ้า snapshot ขาด field/ชนิดผิด = programmer error)

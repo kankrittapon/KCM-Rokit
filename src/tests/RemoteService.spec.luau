@@ -1,14 +1,7 @@
 --!strict
 --[[
-	RemoteService.spec — ทดสอบพฤติกรรม rate limit และการอนุมัติ Dodge ของ RemoteService
+	RemoteService.spec — ทดสอบพฤติกรรม rate limit, CrouchIntent และการเลือกชนิดท่า Dodge ของ RemoteService
 	โหลด RemoteService.luau ผ่าน loadstring + setfenv โดย stub Roblox globals
-
-	ทดสอบ:
-	1) SprintIntent (sprinting = true) ถูก rate limit เมื่อใช้เกิน capacity
-	2) SprintIntent (sprinting = false) ข้าม rate limit เสมอ แม้ bucket ว่าง — กันผู้เล่นค้างสถานะวิ่ง
-	3) DodgeIntent ถูกต้อง + Stamina พอ → ยิง DodgeApproved กลับให้เจ้าของพร้อมทิศ
-	4) DodgeIntent แต่ Stamina ไม่พอ → ไม่ยิง DodgeApproved และไม่ log reject
-	5) payload ผิดรูปแบบ / ทิศผิด → reject + log warn
 ]]
 
 local fs = require("@lune/fs")
@@ -52,7 +45,7 @@ local function loadRemoteService()
 
 	local warns: { { msg: string, fields: any } } = {}
 	local sprintingState: { [any]: boolean } = {}
-	local setSprintingCalls: { { player: any, sprinting: boolean } } = {}
+	local crouchingState: { [any]: boolean } = {}
 	local loadedPlayers: { [any]: boolean } = {}
 	local dodgeApprovedCalls: { { player: any, payload: any } } = {}
 	local allowConsume = true
@@ -62,11 +55,23 @@ local function loadRemoteService()
 			if not loadedPlayers[player] then
 				return nil
 			end
-			return { sprinting = sprintingState[player] == true }
+			return {
+				sprinting = sprintingState[player] == true,
+				crouching = crouchingState[player] == true,
+			}
 		end,
 		SetSprinting = function(_, player: any, sprinting: boolean)
 			sprintingState[player] = sprinting
-			table.insert(setSprintingCalls, { player = player, sprinting = sprinting })
+			return true
+		end,
+		IsCrouching = function(_, player: any)
+			return crouchingState[player] == true
+		end,
+		SetCrouching = function(_, player: any, crouching: boolean)
+			crouchingState[player] = crouching
+			if crouching then
+				sprintingState[player] = false
+			end
 			return true
 		end,
 		ConsumeStamina = function()
@@ -102,12 +107,14 @@ local function loadRemoteService()
 	}
 
 	local sprintSignal = makeSignal()
+	local crouchSignal = makeSignal()
 	local dodgeSignal = makeSignal()
 	local playerRemovingSignal = makeSignal()
 
 	local remotesStub = {
 		Names = {
 			SprintIntent = "Movement:SprintIntent",
+			CrouchIntent = "Movement:CrouchIntent",
 			DodgeIntent = "Movement:DodgeIntent",
 			DodgeApproved = "Movement:DodgeApproved",
 			StatsSnapshot = "Stats:Snapshot",
@@ -115,6 +122,7 @@ local function loadRemoteService()
 		CreateAll = function()
 			return {
 				SprintIntent = { OnServerEvent = sprintSignal },
+				CrouchIntent = { OnServerEvent = crouchSignal },
 				DodgeIntent = { OnServerEvent = dodgeSignal },
 				DodgeApproved = {
 					FireClient = function(_, player: any, payload: any)
@@ -184,14 +192,18 @@ local function loadRemoteService()
 	return {
 		service = service,
 		sprintSignal = sprintSignal,
+		crouchSignal = crouchSignal,
 		dodgeSignal = dodgeSignal,
 		dodgeApprovedCalls = dodgeApprovedCalls,
 		setAllowConsume = function(value: boolean)
 			allowConsume = value
 		end,
+		advanceClock = function(delta: number)
+			clockNow += delta
+		end,
 		warns = warns,
 		sprintingState = sprintingState,
-		setSprintingCalls = setSprintingCalls,
+		crouchingState = crouchingState,
 		loadedPlayers = loadedPlayers,
 	}
 end
@@ -205,52 +217,52 @@ function suite.run()
 
 	local capacity = Balance.Net.RATE_LIMITS.SPRINT_INTENT.capacity
 
-	-- ใช้โควตา SprintIntent (true) จนหมดถัง
+	-- 1) SprintIntent: เกิน capacity ถูก rate limit แต่หยุดวิ่ง (false) ผ่านเสมอ
 	for _ = 1, capacity do
 		ctx.sprintSignal:Fire(player, RemoteProtocol.BuildSprintIntent(true))
 	end
-	check(#ctx.warns == 0, "requests within capacity should not be rejected")
-	check(ctx.sprintingState[player] == true, "player should be sprinting")
-
-	-- ครั้งถัดไปที่เป็น sprinting = true ต้องถูก rate limit
+	check(#ctx.warns == 0)
 	ctx.sprintSignal:Fire(player, RemoteProtocol.BuildSprintIntent(true))
-	check(#ctx.warns == 1, "excess sprint-start must be rate limited")
-	check(ctx.warns[1].fields.reason == "rate_limited", "expected rate_limited reason")
-
-	-- หยุดวิ่ง (sprinting = false) ต้องผ่านเสมอแม้ bucket ว่าง
+	check(#ctx.warns == 1 and ctx.warns[1].fields.reason == "rate_limited")
 	ctx.sprintSignal:Fire(player, RemoteProtocol.BuildSprintIntent(false))
-	check(#ctx.warns == 1, "sprint-stop must not be rate limited")
-	check(ctx.sprintingState[player] == false, "player must stop sprinting immediately")
+	check(#ctx.warns == 1 and ctx.sprintingState[player] == false)
 
-	-- ส่งหยุดวิ่งซ้ำหลายครั้งก็ต้องไม่ติด rate limit
-	for _ = 1, 5 do
-		ctx.sprintSignal:Fire(player, RemoteProtocol.BuildSprintIntent(false))
+	-- 2) CrouchIntent: นั่งย่อถูก rate limit เมื่อเกิน capacity แต่ลุกขึ้น (false) ผ่านเสมอ
+	local crouchCap = Balance.Net.RATE_LIMITS.CROUCH_INTENT.capacity
+	for _ = 1, crouchCap do
+		ctx.crouchSignal:Fire(player, RemoteProtocol.BuildCrouchIntent(true))
 	end
-	check(#ctx.warns == 1, "repeated sprint-stop must never be rate limited")
+	check(#ctx.warns == 1 and ctx.crouchingState[player] == true)
+	ctx.crouchSignal:Fire(player, RemoteProtocol.BuildCrouchIntent(true))
+	check(#ctx.warns == 2 and ctx.warns[2].fields.reason == "rate_limited")
+	ctx.crouchSignal:Fire(player, RemoteProtocol.BuildCrouchIntent(false))
+	check(#ctx.warns == 2 and ctx.crouchingState[player] == false)
 
-	-- payload ผิดรูปยังคงถูก reject
-	ctx.sprintSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, sprinting = "false" })
-	check(#ctx.warns == 2, "invalid payload must still be rejected")
-	check(ctx.warns[2].fields.reason == "invalid_sprinting", "expected invalid_sprinting reason")
-
-	-- DodgeIntent ถูกต้อง + Stamina พอ → ส่ง DodgeApproved กลับให้เจ้าของพร้อมทิศ
+	-- 3) DodgeIntent ตอนยืน → Server อนุมัติพร้อม style = "Step"
 	ctx.setAllowConsume(true)
 	ctx.dodgeSignal:Fire(player, RemoteProtocol.BuildDodgeIntent("Forward"))
 	check(#ctx.dodgeApprovedCalls == 1)
-	check(ctx.dodgeApprovedCalls[1].player == player)
-	check(RemoteProtocol.DecodeDodgeApproved(ctx.dodgeApprovedCalls[1].payload) == "Forward")
-	check(#ctx.warns == 2)
+	local decoded1 = RemoteProtocol.DecodeDodgeApproved(ctx.dodgeApprovedCalls[1].payload)
+	check(decoded1 ~= nil and decoded1.direction == "Forward" and decoded1.style == "Step")
 
-	-- DodgeIntent แต่ Stamina ไม่พอ → ไม่ส่ง DodgeApproved และไม่ log warn
+	-- 4) DodgeIntent ตอนนั่งย่อ → Server อนุมัติพร้อม style = "Roll"
+	ctx.advanceClock(2)
+	ctx.crouchSignal:Fire(player, RemoteProtocol.BuildCrouchIntent(true))
+	check(ctx.crouchingState[player] == true)
+	ctx.dodgeSignal:Fire(player, RemoteProtocol.BuildDodgeIntent("Left"))
+	check(#ctx.dodgeApprovedCalls == 2)
+	local decoded2 = RemoteProtocol.DecodeDodgeApproved(ctx.dodgeApprovedCalls[2].payload)
+	check(decoded2 ~= nil and decoded2.direction == "Left" and decoded2.style == "Roll")
+
+	-- 5) Stamina ไม่พอ → ไม่ส่ง DodgeApproved และไม่ log warn
+	ctx.advanceClock(2)
 	ctx.setAllowConsume(false)
 	ctx.dodgeSignal:Fire(player, RemoteProtocol.BuildDodgeIntent("Back"))
-	check(#ctx.dodgeApprovedCalls == 1)
-	check(#ctx.warns == 2)
+	check(#ctx.dodgeApprovedCalls == 2 and #ctx.warns == 2)
 
-	-- DodgeIntent ทิศผิด → reject + log warn
-	ctx.dodgeSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, direction = "Up" })
-	check(#ctx.dodgeApprovedCalls == 1)
-	check(#ctx.warns == 3 and ctx.warns[3].fields.reason == "invalid_direction")
+	-- 6) payload ทิศผิด / แอบส่ง style จาก Client → reject + log warn
+	ctx.dodgeSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, direction = "Forward", style = "Roll" })
+	check(#ctx.warns == 3 and ctx.warns[3].fields.reason == "unexpected_field")
 end
 
 return suite

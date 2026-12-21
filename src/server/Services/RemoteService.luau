@@ -33,6 +33,7 @@ local statsService: any = nil
 local remotes: Remotes.RemoteMap? = nil
 local connections: { RBXScriptConnection } = {}
 local sprintLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
+local crouchLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local dodgeLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local lastSnapshots: { [Player]: RemoteProtocol.Snapshot } = {}
 local cancelSnapshotTick: (() -> ())? = nil
@@ -57,6 +58,12 @@ function RemoteService:Start()
 		connections,
 		map.SprintIntent.OnServerEvent:Connect(function(player: Player, payload: any)
 			self:_onSprintIntent(player, payload)
+		end)
+	)
+	table.insert(
+		connections,
+		map.CrouchIntent.OnServerEvent:Connect(function(player: Player, payload: any)
+			self:_onCrouchIntent(player, payload)
 		end)
 	)
 	table.insert(
@@ -90,6 +97,7 @@ function RemoteService:Stop()
 
 	table.clear(lastSnapshots)
 	sprintLimiter:Clear()
+	crouchLimiter:Clear()
 	dodgeLimiter:Clear()
 end
 
@@ -97,6 +105,7 @@ function RemoteService:_clearPlayer(player: Player)
 	lastSnapshots[player] = nil
 	local key = userKey(player)
 	sprintLimiter:Remove(key)
+	crouchLimiter:Remove(key)
 	dodgeLimiter:Remove(key)
 end
 
@@ -130,6 +139,30 @@ function RemoteService:_onSprintIntent(player: Player, payload: any)
 	statsService:SetSprinting(player, validation.sprinting :: boolean)
 end
 
+function RemoteService:_onCrouchIntent(player: Player, payload: any)
+	local remoteName = Remotes.Names.CrouchIntent
+
+	local validation = RemoteProtocol.ValidateCrouchIntent(payload)
+	if not validation.ok then
+		self:_reject(player, remoteName, validation.reason or "invalid_payload")
+		return
+	end
+
+	if statsService:GetState(player) == nil then
+		self:_reject(player, remoteName, "not_loaded")
+		return
+	end
+
+	local limit = Balance.Net.RATE_LIMITS.CROUCH_INTENT
+	-- ข้าม rate limit ตอนลุกขึ้น (crouching == false) กันผู้เล่นค้างสถานะนั่งย่อ
+	if validation.crouching and not crouchLimiter:Check(userKey(player), limit, os.clock()) then
+		self:_reject(player, remoteName, "rate_limited")
+		return
+	end
+
+	statsService:SetCrouching(player, validation.crouching :: boolean)
+end
+
 function RemoteService:_onDodgeIntent(player: Player, payload: any)
 	local remoteName = Remotes.Names.DodgeIntent
 
@@ -154,9 +187,11 @@ function RemoteService:_onDodgeIntent(player: Player, payload: any)
 	local approved = statsService:ConsumeStamina(player, "Dodge")
 	if approved then
 		local map = remotes :: Remotes.RemoteMap
+		-- Server เลือกชนิดท่าเองจากสถานะนั่งย่อ (Client ห้ามส่งชนิดท่า)
+		local style: RemoteProtocol.DodgeStyle = if statsService:IsCrouching(player) then "Roll" else "Step"
 		map.DodgeApproved:FireClient(
 			player,
-			RemoteProtocol.EncodeDodgeApproved(validation.direction :: RemoteProtocol.DodgeDirection)
+			RemoteProtocol.EncodeDodgeApproved(validation.direction :: RemoteProtocol.DodgeDirection, style)
 		)
 	end
 end
