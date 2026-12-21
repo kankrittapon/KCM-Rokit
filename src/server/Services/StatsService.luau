@@ -127,20 +127,12 @@ end
 
 function StatsService:_computeDerived(state: RuntimeState, now: number): StatsCalcModule.Derived
 	local base = StatsCalc:Compute(state.data.level, state.data.stats)
-	return {
-		level = base.level,
-		healthLevel = base.healthLevel,
-		breathLevel = base.breathLevel,
-		strengthLevel = base.strengthLevel,
-		maxHp = state.modifiers:Evaluate("maxHp", base.maxHp, now),
-		maxMp = state.modifiers:Evaluate("maxMp", base.maxMp, now),
-		maxStamina = state.modifiers:Evaluate("maxStamina", base.maxStamina, now),
-		maxWeight = state.modifiers:Evaluate("maxWeight", base.maxWeight, now),
-		bonusMaxHp = base.bonusMaxHp,
-		bonusMaxMp = base.bonusMaxMp,
-		bonusMaxStamina = base.bonusMaxStamina,
-		bonusMaxWeight = base.bonusMaxWeight,
-	}
+	local derived = table.clone(base)
+	derived.maxHp = state.modifiers:Evaluate("maxHp", base.maxHp, now)
+	derived.maxMp = state.modifiers:Evaluate("maxMp", base.maxMp, now)
+	derived.maxStamina = state.modifiers:Evaluate("maxStamina", base.maxStamina, now)
+	derived.maxWeight = state.modifiers:Evaluate("maxWeight", base.maxWeight, now)
+	return derived
 end
 
 function StatsService:_recalculate(state: RuntimeState, now: number?)
