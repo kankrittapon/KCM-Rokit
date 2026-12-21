@@ -22,6 +22,12 @@ local function makeSnapshot()
 		crouching = false,
 		attacking = false,
 		moveSpeed = 24,
+		ap = 25,
+		dp = 10,
+		accuracy = 100,
+		evasion = 0,
+		critScore = 25,
+		karma = 0,
 		healthLevel = 3,
 		breathLevel = 4,
 		strengthLevel = 2,
@@ -32,7 +38,7 @@ local suite = {}
 
 function suite.run()
 	local v = RemoteProtocol.PAYLOAD_VERSION
-	check(v == 3)
+	check(v == 4)
 	check(Balance.Net.SNAPSHOT_INTERVAL_SECONDS > 0)
 
 	-- SprintIntent: payload ถูกต้อง
@@ -123,6 +129,48 @@ function suite.run()
 		RemoteProtocol.EncodeDodgeApproved("Forward", "Flip" :: any)
 	end))
 
+	-- HitResult: Encode / Decode round-trip + reject payload เสีย
+	local encodedHit = RemoteProtocol.EncodeHitResult({
+		attackerId = "42",
+		targetId = "starter_test_zone_Melee_1",
+		damage = 32.5,
+		crit = true,
+		miss = false,
+	})
+	local decodedHit = RemoteProtocol.DecodeHitResult(encodedHit)
+	check(
+		decodedHit ~= nil
+			and decodedHit.attackerId == "42"
+			and decodedHit.damage == 32.5
+			and decodedHit.crit
+			and not decodedHit.miss
+	)
+	check(RemoteProtocol.DecodeHitResult({
+		v = 3,
+		attackerId = "42",
+		targetId = "m1",
+		damage = 10,
+		crit = false,
+		miss = false,
+	}) == nil)
+	check(RemoteProtocol.DecodeHitResult({
+		v = v,
+		attackerId = "42",
+		targetId = "m1",
+		damage = -5,
+		crit = false,
+		miss = false,
+	}) == nil)
+	check(RemoteProtocol.DecodeHitResult({
+		v = v,
+		attackerId = "42",
+		targetId = "m1",
+		damage = 10,
+		crit = false,
+		miss = false,
+		extra = 1,
+	}) == nil)
+
 	-- Encode / Decode snapshot
 	local snapshot = makeSnapshot()
 	local encoded = RemoteProtocol.EncodeSnapshot(snapshot)
@@ -155,6 +203,9 @@ function suite.run()
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
 	changed = makeSnapshot()
 	changed.moveSpeed = 8
+	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
+	changed = makeSnapshot()
+	changed.ap = 50
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
 end
 

@@ -135,6 +135,38 @@ function suite.run()
 	}
 	local dDead = MonsterAI.Step(dead, makeContext("MiniBoss", { { id = "p1", x = 2, z = 0, alive = true } }, 10))
 	check(dDead.nextState == "Dead" and dDead.attackTargetId == nil)
+
+	-- 7) โดนตีขณะ Idle จากนอก AggroRange (55 > 40, <= 80) → ไล่ผู้ตีทันที
+	local aggroedFromFar: MonsterAI.MonsterSnapshot = {
+		archetype = "Melee",
+		state = "Idle",
+		x = 0,
+		z = 0,
+		homeX = 0,
+		homeZ = 0,
+		targetId = "p1",
+		nextAttackAt = 0,
+		nextBuffAt = 0,
+	}
+	local dFarChase =
+		MonsterAI.Step(aggroedFromFar, makeContext("Melee", { { id = "p1", x = 55, z = 0, alive = true } }, 10))
+	check(dFarChase.nextState == "Chase" and dFarChase.targetId == "p1" and dFarChase.moveTarget ~= nil)
+
+	-- 8) เป้าตายระหว่างไล่ (อยู่นอกบ้าน 20 studs) → เลิก aggro และกลับบ้าน
+	local chasingDead: MonsterAI.MonsterSnapshot = {
+		archetype = "Melee",
+		state = "Chase",
+		x = 20,
+		z = 0,
+		homeX = 0,
+		homeZ = 0,
+		targetId = "p1",
+		nextAttackAt = 0,
+		nextBuffAt = 0,
+	}
+	local dTargetDied =
+		MonsterAI.Step(chasingDead, makeContext("Melee", { { id = "p1", x = 22, z = 0, alive = false } }, 10))
+	check(dTargetDied.nextState == "Return" and dTargetDied.targetId == nil and dTargetDied.resetHp == true)
 end
 
 return suite

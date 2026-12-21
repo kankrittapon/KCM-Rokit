@@ -174,6 +174,19 @@ HitChance(%) = math.clamp(85 + (Accuracy - Evasion) * 0.25, 50, 100) -- base 85,
 | ระยะหลบ/กลิ้ง (`DODGE_DISTANCE`) | 5 studs | LOCKED | ประมาณหนึ่งช่วงลำตัวคน (ปรับได้) |
 | ระยะเวลาหลบ/กลิ้ง (`DODGE_DURATION`) | 0.25 วินาที | LOCKED | ใช้ร่วมกับ `COST_DODGE` = 150 และ rate limit เดิม (ปรับได้) |
 
+#### 2.1.6 ค่าพื้นฐานตัวละคร (`Balance.Character`) — PLACEHOLDER (รวมศูนย์สำหรับ Core Combat)
+
+- ค่าหลัก (`BASE_HP = 1000`, `BASE_MP = 300`, `BASE_STAMINA = 1000`, `BASE_WEIGHT = 500`, `BASE_MOVE_SPEED = 16`) อ้างอิงจาก §2.1.1–§2.1.5 เดิม
+- ค่าต่อสู้พื้นฐานด้านล่างเป็นค่าชั่วคราว (`PLACEHOLDER`) ผ่านระบบ `StatModifiers` ใน `StatsService` เพื่อให้บัฟ/อุปกรณ์ต่อยอดได้โดยไม่แก้โค้ด:
+
+| รายการ | ค่า | สถานะ | หมายเหตุ |
+|---|---|---|---|
+| `BASE_AP` / `BASE_DP` | 25 / 10 | PLACEHOLDER | พลังโจมตี/ป้องกันพื้นฐานก่อนสวมใส่อุปกรณ์ |
+| `BASE_ACCURACY` / `BASE_EVASION` | 100 / 0 | PLACEHOLDER | ใช้ในสูตร Hit Chance (§2.1.3) |
+| `BASE_CRIT_SCORE` / `BASE_CRIT_DAMAGE_BONUS` | 25 / 0 | PLACEHOLDER | ใช้ในสูตร Crit Rate / Crit Multiplier (§2.1.3, §2.2.3) |
+| `BASIC_ATTACK_RANGE` / `BASIC_ATTACK_COOLDOWN` | 10 studs / 0.6s | PLACEHOLDER | ระยะและคูลดาวน์การโจมตีพื้นฐานของผู้เล่น |
+| `BASE_KARMA` | 0 | PLACEHOLDER | เก็บใน `PlayerData.karma` (ยังไม่ทำระบบ PK — ดู `docs/BACKLOG.md`) |
+
 ### 2.2 ดาเมจ, Gear Score และ Critical — LOCKED (v0.5)
 
 #### 2.2.1 Gear Score (GS)
@@ -257,7 +270,6 @@ end
 | ตัวคูณ EXP ต่อ archetype | Melee/Ranged/Support ×1.0 · Mini-Boss ×5.0 (คูณ `expFromMonster(L)`) | PLACEHOLDER | `expMultiplier` |
 | AggroRange / LeashRange | Aggro 40 studs · Leash 80 studs (กลับบ้าน + ฟื้น HP เต็ม) | PLACEHOLDER | `Monsters.GLOBAL` |
 | จำนวนมอนสเตอร์สูงสุดที่เกิดพร้อมกันต่อ server | 200 | PLACEHOLDER | `MAX_MONSTERS_PER_SERVER` (สอดคล้อง AGENT §9) |
-| ค่าต่อสู้ผู้เล่นชั่วคราว (Basic Attack) | ระยะ 10 studs · คูลดาวน์ 0.6s · Base AP 25 / DP 10 / Acc 100 / CritScore 25 | PLACEHOLDER | `Monsters.PLAYER_COMBAT` (ใช้ชั่วคราวก่อนมีระบบอุปกรณ์) |
 
 ---
 

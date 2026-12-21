@@ -12,7 +12,7 @@ local DodgeMath = require("../Util/DodgeMath")
 
 local RemoteProtocol = {}
 
-RemoteProtocol.PAYLOAD_VERSION = 3
+RemoteProtocol.PAYLOAD_VERSION = 4
 
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
@@ -46,6 +46,14 @@ export type DodgeApprovedData = {
 	style: DodgeStyle,
 }
 
+export type HitResultData = {
+	attackerId: string,
+	targetId: string,
+	damage: number,
+	crit: boolean,
+	miss: boolean,
+}
+
 export type Snapshot = {
 	level: number,
 	exp: number,
@@ -61,6 +69,12 @@ export type Snapshot = {
 	crouching: boolean,
 	attacking: boolean,
 	moveSpeed: number,
+	ap: number,
+	dp: number,
+	accuracy: number,
+	evasion: number,
+	critScore: number,
+	karma: number,
 	healthLevel: number,
 	breathLevel: number,
 	strengthLevel: number,
@@ -82,6 +96,12 @@ local SNAPSHOT_SCHEMA: { [string]: string } = {
 	crouching = "boolean",
 	attacking = "boolean",
 	moveSpeed = "number",
+	ap = "number",
+	dp = "number",
+	accuracy = "number",
+	evasion = "number",
+	critScore = "number",
+	karma = "number",
 	healthLevel = "number",
 	breathLevel = "number",
 	strengthLevel = "number",
@@ -91,6 +111,7 @@ local SPRINT_KEYS = { v = true, sprinting = true }
 local CROUCH_KEYS = { v = true, crouching = true }
 local DODGE_KEYS = { v = true, direction = true }
 local BASIC_ATTACK_KEYS = { v = true, targetId = true }
+local HIT_RESULT_KEYS = { v = true, attackerId = true, targetId = true, damage = true, crit = true, miss = true }
 local MAX_TARGET_ID_LENGTH = 64
 local DODGE_APPROVED_KEYS = { v = true, direction = true, style = true }
 local DODGE_STYLES: { [string]: boolean } = {
@@ -259,6 +280,66 @@ function RemoteProtocol.DecodeDodgeApproved(payload: any): DodgeApprovedData?
 	return {
 		direction = payload.direction :: DodgeDirection,
 		style = payload.style :: DodgeStyle,
+	}
+end
+
+-- Server: ห่อผลการโจมตีเป็น payload Combat:HitResult
+function RemoteProtocol.EncodeHitResult(data: HitResultData): { [string]: any }
+	assert(
+		type(data.attackerId) == "string" and #data.attackerId > 0,
+		"RemoteProtocol.EncodeHitResult: invalid attackerId"
+	)
+	assert(type(data.targetId) == "string" and #data.targetId > 0, "RemoteProtocol.EncodeHitResult: invalid targetId")
+	assert(
+		type(data.damage) == "number" and data.damage >= 0 and data.damage == data.damage and data.damage ~= math.huge,
+		"RemoteProtocol.EncodeHitResult: invalid damage"
+	)
+	assert(type(data.crit) == "boolean", "RemoteProtocol.EncodeHitResult: invalid crit")
+	assert(type(data.miss) == "boolean", "RemoteProtocol.EncodeHitResult: invalid miss")
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		attackerId = data.attackerId,
+		targetId = data.targetId,
+		damage = data.damage,
+		crit = data.crit,
+		miss = data.miss,
+	}
+end
+
+-- Client: ตรวจ payload Combat:HitResult ก่อนแสดงตัวเลขดาเมจ — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeHitResult(payload: any): HitResultData?
+	if type(payload) ~= "table" then
+		return nil
+	end
+	if not hasOnlyKeys(payload, HIT_RESULT_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if type(payload.attackerId) ~= "string" or #payload.attackerId == 0 then
+		return nil
+	end
+	if type(payload.targetId) ~= "string" or #payload.targetId == 0 then
+		return nil
+	end
+	if
+		type(payload.damage) ~= "number"
+		or payload.damage < 0
+		or payload.damage ~= payload.damage
+		or payload.damage == math.huge
+	then
+		return nil
+	end
+	if type(payload.crit) ~= "boolean" or type(payload.miss) ~= "boolean" then
+		return nil
+	end
+	return {
+		attackerId = payload.attackerId,
+		targetId = payload.targetId,
+		damage = payload.damage,
+		crit = payload.crit,
+		miss = payload.miss,
 	}
 end
 

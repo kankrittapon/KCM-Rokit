@@ -2,10 +2,10 @@
 --[[
 	MonsterService — จัดการมอนสเตอร์ 4 archetype ฝั่ง Server (Structure.md §2–§3, docs/BALANCE.md §3)
 
-	- Server Authority: เป็นเจ้าของ HP, ตำแหน่ง, AI state machine, buff modifier และการให้ EXP
-	- ใช้ Shared Rig template (clone ต่อ archetype) + AI tick เดียวผ่าน Scheduler.every
-	- ดาเมจทุกทางผ่าน CombatService · บัฟของ Support ใช้ StatModifiers เดิม
-	- การให้ EXP: ให้กับผู้เล่นที่ตีครั้งสุดท้าย (killing blow) เพื่อความเรียบง่ายใน core v1 ก่อนมีระบบ party/contribution
+	- Server Authority: เป็นเจ้าของ HP, ตำแหน่ง, AI state machine, buff modifier, HitResult และการให้ EXP
+	- ใช้ Shared Rig template (clone ต่อ archetype) พร้อม Humanoid:MoveTo() + NetworkOwner = Server เพื่อให้เดินสมูท
+	- ดาเมจทุกทางผ่าน CombatService โดยอ่านค่าต่อสู้ผู้เล่นจาก StatsService:GetDerivedStats (รองรับ StatModifiers)
+	- การให้ EXP: ให้กับผู้เล่นที่ตีครั้งสุดท้าย (killing blow) เพื่อความเรียบง่ายใน core v1 (Party EXP อยู่ใน BACKLOG)
 ]]
 
 local Players = game:GetService("Players")
@@ -56,7 +56,9 @@ type MonsterRecord = {
 	modifiers: StatModifiersModule.StatModifiers,
 	model: Model,
 	rootPart: BasePart,
+	humanoid: Humanoid,
 	label: TextLabel?,
+	hpBarFill: Frame?,
 }
 
 local MonsterService = {
@@ -65,6 +67,7 @@ local MonsterService = {
 
 local statsService: any = nil
 local combatService: any = nil
+local remoteService: any = nil
 local monstersFolder: Folder? = nil
 local templates: { [string]: Model } = {}
 local monstersById: { [string]: MonsterRecord } = {}
@@ -73,6 +76,8 @@ local lastPlayerAttackAt: { [Player]: number } = {}
 local cancelTick: (() -> ())? = nil
 local removingConn: RBXScriptConnection? = nil
 local nextIdCounter = 0
+local tickTimeSumMs = 0
+local tickSamples = 0
 
 local function buildTemplate(archetype: string, cfg: MonstersConfig.ArchetypeConfig): Model
 	local model = Instance.new("Model")
@@ -80,24 +85,33 @@ local function buildTemplate(archetype: string, cfg: MonstersConfig.ArchetypeCon
 
 	local body = Instance.new("Part")
 	body.Name = "HumanoidRootPart"
-	body.Anchored = true
+	body.Anchored = false
 	body.CanCollide = true
 	body.Size = Vector3.new(cfg.size[1], cfg.size[2], cfg.size[3])
 	body.Color = Color3.fromRGB(cfg.color[1], cfg.color[2], cfg.color[3])
 	body.Material = Enum.Material.SmoothPlastic
 	body.Parent = model
 
+	local humanoid = Instance.new("Humanoid")
+	humanoid.Name = "Humanoid"
+	humanoid.WalkSpeed = MonstersConfig.GLOBAL.MOVE_SPEED
+	humanoid.HipHeight = 0
+	humanoid.AutoRotate = true
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.Parent = model
+
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "StatusGui"
-	billboard.Size = UDim2.fromOffset(160, 32)
-	billboard.StudsOffset = Vector3.new(0, cfg.size[2] * 0.5 + 2, 0)
+	billboard.Size = UDim2.fromOffset(160, 42)
+	billboard.StudsOffset = Vector3.new(0, cfg.size[2] * 0.5 + 2.5, 0)
 	billboard.AlwaysOnTop = false
-	billboard.MaxDistance = 80
+	billboard.MaxDistance = 90
 	billboard.Parent = body
 
 	local textLabel = Instance.new("TextLabel")
 	textLabel.Name = "InfoLabel"
-	textLabel.Size = UDim2.fromScale(1, 1)
+	textLabel.Size = UDim2.fromScale(1, 0.55)
+	textLabel.Position = UDim2.fromScale(0, 0)
 	textLabel.BackgroundTransparency = 0.4
 	textLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
 	textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -105,6 +119,21 @@ local function buildTemplate(archetype: string, cfg: MonstersConfig.ArchetypeCon
 	textLabel.Font = Enum.Font.SourceSansBold
 	textLabel.Text = archetype
 	textLabel.Parent = billboard
+
+	local hpBarBg = Instance.new("Frame")
+	hpBarBg.Name = "HpBarBg"
+	hpBarBg.Size = UDim2.fromScale(1, 0.35)
+	hpBarBg.Position = UDim2.fromScale(0, 0.62)
+	hpBarBg.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
+	hpBarBg.BorderSizePixel = 0
+	hpBarBg.Parent = billboard
+
+	local hpBarFill = Instance.new("Frame")
+	hpBarFill.Name = "HpBarFill"
+	hpBarFill.Size = UDim2.fromScale(1, 1)
+	hpBarFill.BackgroundColor3 = Color3.fromRGB(76, 217, 100)
+	hpBarFill.BorderSizePixel = 0
+	hpBarFill.Parent = hpBarBg
 
 	model.PrimaryPart = body
 	return model
@@ -130,6 +159,14 @@ local function updateMonsterVisual(record: MonsterRecord, now: number)
 			suffix
 		)
 	end
+
+	if record.hpBarFill ~= nil then
+		local ratio = math.clamp(record.hp / math.max(1, record.maxHp), 0, 1)
+		record.hpBarFill.Size = UDim2.fromScale(ratio, 1)
+		record.hpBarFill.BackgroundColor3 = if ratio > 0.35
+			then Color3.fromRGB(76, 217, 100)
+			else Color3.fromRGB(235, 75, 75)
+	end
 end
 
 local function getPlayerRoot(player: Player): BasePart?
@@ -142,6 +179,12 @@ local function getPlayerRoot(player: Player): BasePart?
 		return root
 	end
 	return nil
+end
+
+local function setServerNetworkOwner(part: BasePart)
+	pcall(function()
+		part:SetNetworkOwner(nil)
+	end)
 end
 
 function MonsterService:Init()
@@ -168,6 +211,7 @@ function MonsterService:Start()
 		return
 	end
 
+	remoteService = ServiceRegistry.get("RemoteService")
 	self:_spawnConfiguredZones()
 
 	removingConn = Players.PlayerRemoving:Connect(function(player: Player)
@@ -218,7 +262,6 @@ function MonsterService:_spawnConfiguredZones()
 					packSize = math.min(packSize, math.max(0, cfg.maxPerZone - bossCount))
 				end
 
-				-- วางฝูงแต่ละ archetype กระจายรอบโซนอย่างเป็นระเบียบ
 				local sectorAngle = ((archIndex - 1) / math.max(1, #zone.archetypes)) * math.pi * 2
 				local packCenterX = zone.center[1] + math.cos(sectorAngle) * (zone.radius * 0.55)
 				local packCenterZ = zone.center[3] + math.sin(sectorAngle) * (zone.radius * 0.55)
@@ -260,6 +303,10 @@ function MonsterService:_spawnOne(
 	local model = template:Clone()
 	model.Name = id
 	local rootPart = model.PrimaryPart :: BasePart
+	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
+	humanoid.WalkSpeed = MonstersConfig.GLOBAL.MOVE_SPEED
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	rootPart.CFrame = CFrame.new(x, y, z)
 
 	model:SetAttribute("MonsterId", id)
@@ -269,6 +316,8 @@ function MonsterService:_spawnOne(
 
 	local gui = rootPart:FindFirstChild("StatusGui")
 	local label = if gui ~= nil then gui:FindFirstChild("InfoLabel") :: TextLabel? else nil
+	local hpBarBg = if gui ~= nil then gui:FindFirstChild("HpBarBg") else nil
+	local hpBarFill = if hpBarBg ~= nil then hpBarBg:FindFirstChild("HpBarFill") :: Frame? else nil
 
 	local record: MonsterRecord = {
 		id = id,
@@ -296,11 +345,14 @@ function MonsterService:_spawnOne(
 		modifiers = StatModifiersModule.new(MONSTER_MODIFIER_BOUNDS),
 		model = model,
 		rootPart = rootPart,
+		humanoid = humanoid,
 		label = label,
+		hpBarFill = hpBarFill,
 	}
 
 	updateMonsterVisual(record, os.clock())
 	model.Parent = monstersFolder
+	setServerNetworkOwner(rootPart)
 
 	monstersById[id] = record
 	table.insert(monsterList, record)
@@ -352,27 +404,20 @@ function MonsterService:_hasAllyInBuffRadius(caster: MonsterRecord): boolean
 	return false
 end
 
-function MonsterService:_moveMonsterToward(record: MonsterRecord, targetX: number, targetZ: number, dt: number)
-	local dx = targetX - record.x
-	local dz = targetZ - record.z
-	local dist = math.sqrt(dx * dx + dz * dz)
-	if dist < 1e-3 then
+function MonsterService:_faceTarget(record: MonsterRecord, targetX: number, targetZ: number)
+	local pos = record.rootPart.Position
+	local dx = targetX - pos.X
+	local dz = targetZ - pos.Z
+	if dx * dx + dz * dz < 1e-4 then
 		return
 	end
-
-	local maxStep = MonstersConfig.GLOBAL.MOVE_SPEED * dt
-	local step = math.min(dist, maxStep)
-	record.x += (dx / dist) * step
-	record.z += (dz / dist) * step
-
-	local pos = Vector3.new(record.x, record.y, record.z)
-	local lookPos = Vector3.new(targetX, record.y, targetZ)
-	record.rootPart.CFrame = CFrame.lookAt(pos, lookPos)
+	record.rootPart.CFrame = CFrame.lookAt(pos, Vector3.new(targetX, pos.Y, targetZ))
 end
 
 function MonsterService:_attackPlayer(record: MonsterRecord, targetPlayer: Player, now: number)
 	local playerState = statsService:GetState(targetPlayer)
-	if playerState == nil or playerState.currentHp <= 0 then
+	local playerDerived = statsService:GetDerivedStats(targetPlayer)
+	if playerState == nil or playerDerived == nil or playerState.currentHp <= 0 then
 		return
 	end
 
@@ -383,9 +428,19 @@ function MonsterService:_attackPlayer(record: MonsterRecord, targetPlayer: Playe
 		accuracy = MonstersConfig.GLOBAL.DEFAULT_ACCURACY,
 		critScore = MonstersConfig.GLOBAL.DEFAULT_CRIT_SCORE,
 	}, {
-		dp = MonstersConfig.PLAYER_COMBAT.BASE_DP,
-		evasion = MonstersConfig.PLAYER_COMBAT.BASE_EVASION,
+		dp = playerDerived.dp,
+		evasion = playerDerived.evasion,
 	})
+
+	if remoteService ~= nil then
+		remoteService:BroadcastHitResult({
+			attackerId = record.id,
+			targetId = tostring(targetPlayer.UserId),
+			damage = result.damage,
+			crit = result.crit,
+			miss = not result.hit,
+		})
+	end
 
 	if result.hit and result.damage > 0 then
 		statsService:DamagePlayer(targetPlayer, result.damage)
@@ -403,15 +458,20 @@ function MonsterService:_respawn(record: MonsterRecord, now: number)
 	record.nextBuffAt = 0
 	record.respawnAt = 0
 	record.modifiers:Clear()
+	record.rootPart.AssemblyLinearVelocity = Vector3.zero
 	record.rootPart.CFrame = CFrame.new(record.x, record.y, record.z)
+	record.humanoid.WalkSpeed = MonstersConfig.GLOBAL.MOVE_SPEED
+	record.humanoid:MoveTo(record.rootPart.Position)
 	updateMonsterVisual(record, now)
 	record.model.Parent = monstersFolder
+	setServerNetworkOwner(record.rootPart)
 end
 
-function MonsterService:_tick(dt: number)
-	local now = os.clock()
+function MonsterService:_tick(_dt: number)
+	local t0 = os.clock()
+	local now = t0
 
-	-- เก็บตำแหน่งผู้เล่นที่มีชีวิตครั้งเดียวต่อ tick (ลด overhead แทนที่จะ query ซ้ำต่อมอนสเตอร์)
+	-- เก็บตำแหน่งผู้เล่นที่มีชีวิตครั้งเดียวต่อ tick
 	local candidates: { MonsterAI.TargetCandidate } = {}
 	local playersById: { [string]: Player } = {}
 	for _, player in Players:GetPlayers() do
@@ -438,6 +498,12 @@ function MonsterService:_tick(dt: number)
 			end
 			continue
 		end
+
+		-- อ่านตำแหน่งจริงจาก rootPart ที่ฟิสิกส์ Humanoid เคลื่อนที่ให้
+		local currentPos = record.rootPart.Position
+		record.x = currentPos.X
+		record.y = currentPos.Y
+		record.z = currentPos.Z
 
 		local expired = record.modifiers:PruneExpired(now)
 		local visualDirty = #expired > 0
@@ -475,7 +541,16 @@ function MonsterService:_tick(dt: number)
 		end
 
 		if decision.moveTarget ~= nil then
-			self:_moveMonsterToward(record, decision.moveTarget.x, decision.moveTarget.z, dt)
+			record.humanoid:MoveTo(Vector3.new(decision.moveTarget.x, currentPos.Y, decision.moveTarget.z))
+		else
+			record.humanoid:MoveTo(currentPos)
+			if decision.nextState == "Attack" and decision.targetId ~= nil then
+				local targetPlayer = playersById[decision.targetId]
+				local targetRoot = if targetPlayer ~= nil then getPlayerRoot(targetPlayer) else nil
+				if targetRoot ~= nil then
+					self:_faceTarget(record, targetRoot.Position.X, targetRoot.Position.Z)
+				end
+			end
 		end
 
 		if decision.castSupportBuff then
@@ -493,10 +568,17 @@ function MonsterService:_tick(dt: number)
 			updateMonsterVisual(record, now)
 		end
 	end
+
+	tickTimeSumMs += (os.clock() - t0) * 1000
+	tickSamples += 1
 end
 
--- ผู้เล่นส่ง Combat:BasicAttackIntent — Server ตรวจเป้า ระยะ คูลดาวน์ และคำนวณดาเมจผ่าน CombatService
-function MonsterService:HandlePlayerBasicAttack(player: Player, targetId: string): (boolean, string?)
+-- ใช้ร่วมกันทั้ง Basic Attack และสกิลในอนาคต (Server-only) — อ่าน stat ผู้เล่นจาก StatsService:GetDerivedStats
+function MonsterService:ApplyPlayerAttack(
+	player: Player,
+	targetId: string,
+	options: { skillMultiplier: number?, zoneCap: number? }?
+): (boolean, string?)
 	local record = monstersById[targetId]
 	if record == nil then
 		return false, "invalid_target"
@@ -506,39 +588,40 @@ function MonsterService:HandlePlayerBasicAttack(player: Player, targetId: string
 	end
 
 	local playerState = statsService:GetState(player)
-	local playerRoot = getPlayerRoot(player)
-	if playerState == nil or playerRoot == nil or playerState.currentHp <= 0 then
+	local playerDerived = statsService:GetDerivedStats(player)
+	if playerState == nil or playerDerived == nil or playerState.currentHp <= 0 then
 		return false, "player_dead"
 	end
 
 	local now = os.clock()
-	local combatCfg = MonstersConfig.PLAYER_COMBAT
-	local lastAt = lastPlayerAttackAt[player]
-	if lastAt ~= nil and (now - lastAt) < combatCfg.BASIC_ATTACK_COOLDOWN then
-		return false, "cooldown"
-	end
-
-	local dx = record.x - playerRoot.Position.X
-	local dz = record.z - playerRoot.Position.Z
-	local maxRange = combatCfg.BASIC_ATTACK_RANGE
-	if dx * dx + dz * dz > maxRange * maxRange then
-		return false, "out_of_range"
-	end
-
-	lastPlayerAttackAt[player] = now
-
-	local result = combatService:ResolveBasicAttack({
-		ap = combatCfg.BASE_AP,
-		accuracy = combatCfg.BASE_ACCURACY,
-		critScore = combatCfg.BASE_CRIT_SCORE,
+	local result = combatService:ResolveAttack({
+		ap = playerDerived.ap,
+		accuracy = playerDerived.accuracy,
+		critScore = playerDerived.critScore,
+		bonusCritDamage = playerDerived.critDamageBonus,
 	}, {
 		dp = record.def,
 		evasion = MonstersConfig.GLOBAL.DEFAULT_EVASION,
-	})
+	}, options)
+
+	if remoteService ~= nil then
+		remoteService:BroadcastHitResult({
+			attackerId = tostring(player.UserId),
+			targetId = record.id,
+			damage = result.damage,
+			crit = result.crit,
+			miss = not result.hit,
+		})
+	end
+
+	-- โดนตีขณะ Idle → aggro ผู้ตีทันทีแม้ผู้ตีอยู่นอก AggroRange
+	record.targetId = tostring(player.UserId)
+	if record.state == "Idle" then
+		record.state = "Chase"
+	end
 
 	if result.hit and result.damage > 0 then
 		record.hp = math.max(0, record.hp - result.damage)
-		record.targetId = tostring(player.UserId)
 
 		if record.hp <= 0 then
 			record.state = "Dead"
@@ -559,9 +642,45 @@ function MonsterService:HandlePlayerBasicAttack(player: Player, targetId: string
 		else
 			updateMonsterVisual(record, now)
 		end
+	else
+		updateMonsterVisual(record, now)
 	end
 
 	return true, nil
+end
+
+-- ผู้เล่นส่ง Combat:BasicAttackIntent — Server ตรวจเป้า ระยะ คูลดาวน์ แล้วส่งต่อ ApplyPlayerAttack
+function MonsterService:HandlePlayerBasicAttack(player: Player, targetId: string): (boolean, string?)
+	local record = monstersById[targetId]
+	if record == nil then
+		return false, "invalid_target"
+	end
+	if record.state == "Dead" or record.hp <= 0 then
+		return false, "target_dead"
+	end
+
+	local playerState = statsService:GetState(player)
+	local playerRoot = getPlayerRoot(player)
+	if playerState == nil or playerRoot == nil or playerState.currentHp <= 0 then
+		return false, "player_dead"
+	end
+
+	local now = os.clock()
+	local lastAt = lastPlayerAttackAt[player]
+	if lastAt ~= nil and (now - lastAt) < Balance.Character.BASIC_ATTACK_COOLDOWN then
+		return false, "cooldown"
+	end
+
+	local currentPos = record.rootPart.Position
+	local dx = currentPos.X - playerRoot.Position.X
+	local dz = currentPos.Z - playerRoot.Position.Z
+	local maxRange = Balance.Character.BASIC_ATTACK_RANGE
+	if dx * dx + dz * dz > maxRange * maxRange then
+		return false, "out_of_range"
+	end
+
+	lastPlayerAttackAt[player] = now
+	return self:ApplyPlayerAttack(player, targetId)
 end
 
 function MonsterService:GetMonsterSnapshot(targetId: string): { [string]: any }?
@@ -570,6 +689,7 @@ function MonsterService:GetMonsterSnapshot(targetId: string): { [string]: any }?
 		return nil
 	end
 	local now = os.clock()
+	local pos = record.rootPart.Position
 	return {
 		id = record.id,
 		zoneId = record.zoneId,
@@ -581,8 +701,8 @@ function MonsterService:GetMonsterSnapshot(targetId: string): { [string]: any }?
 		baseAtk = record.baseAtk,
 		def = record.def,
 		state = record.state,
-		x = record.x,
-		z = record.z,
+		x = pos.X,
+		z = pos.Z,
 		homeX = record.homeX,
 		homeZ = record.homeZ,
 		atkBuffed = record.modifiers:Get(SUPPORT_BUFF_ID) ~= nil,
@@ -591,6 +711,13 @@ end
 
 function MonsterService:GetMonsterCount(): number
 	return #monsterList
+end
+
+function MonsterService:GetAverageTickMs(): number
+	if tickSamples == 0 then
+		return 0
+	end
+	return tickTimeSumMs / tickSamples
 end
 
 return MonsterService

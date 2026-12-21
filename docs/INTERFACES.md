@@ -156,6 +156,7 @@ StatsService:RemoveModifier(player: Player, id: string): boolean
 	currentHp: number, currentMp: number, currentStamina: number,
 	exhausted: boolean, sprinting: boolean, crouching: boolean, attacking: boolean,
 	moveSpeed: number,
+	ap: number, dp: number, accuracy: number, evasion: number, critScore: number, karma: number,
 	healthLevel: number, breathLevel: number, strengthLevel: number,
 }
 ```
@@ -163,7 +164,7 @@ StatsService:RemoveModifier(player: Player, id: string): boolean
 - `AddExp` เลื่อนหลายเลเวลได้ในครั้งเดียว · เลเวลขึ้นแล้วจะเพิ่ม current ตามส่วนต่าง max (ไม่ฮีลเต็มหลอด) · mark dirty ให้ DataService
 - Stamina tick 10 Hz ผ่าน `Scheduler.every` (fixed dt 0.1) — Sprint หัก 65/s, regen 120/s (idle) / 40/s (attacking), delay 0.8 วิ, Exhausted ต้องฟื้นเกิน 20% ก่อนวิ่ง/แดช
 - ความเร็วเดิน/วิ่ง/นั่งย่อฝั่ง Server: ตั้ง `Humanoid.WalkSpeed` = `CROUCH_SPEED` (8) เมื่อนั่งย่อ, `SPRINT_SPEED` (24) เมื่อวิ่ง, หรือ `WALK_SPEED` (16) เมื่อเดิน ผ่าน `StatModifiers` (`moveSpeed`, clamp `8..32`) เฉพาะตอนค่าเปลี่ยน · `SetCrouching(true)` หยุดวิ่งทันที, `SetSprinting(true)` ปฏิเสธเมื่อนั่งย่อ · รองรับ `Died`/`CharacterAdded` (ตาย/เกิดใหม่กลับเป็นยืน)
-- Runtime modifiers (`AddModifier` / `RemoveModifier`): เก็บเฉพาะ runtime (ไม่ save ลง `PlayerData`), แทนที่ตาม `id`, หมดอายุด้วย `expiresAt` (`os.clock()`), รองรับ `moveSpeed`, `maxHp`, `maxMp`, `maxStamina`, `maxWeight` (stat กลุ่ม max ผ่าน `_recalculate` เพื่อปรับ current ตามส่วนต่าง)
+- Runtime modifiers (`AddModifier` / `RemoveModifier`): เก็บเฉพาะ runtime (ไม่ save ลง `PlayerData`), แทนที่ตาม `id`, หมดอายุด้วย `expiresAt` (`os.clock()`), รองรับ `moveSpeed`, `maxHp`, `maxMp`, `maxStamina`, `maxWeight`, `ap`, `dp`, `accuracy`, `evasion`, `critScore`, `critDamageBonus` (ผ่าน `_recalculate`)
 - `StatsService` ไม่มี passive HP/MP regen (ลบสคริปต์ Health พื้นฐานของ Roblox ด้วย) — `DamagePlayer` หัก `currentHp` และซิงก์ `Humanoid.Health`, ตายเมื่อ 0 และฟื้นเต็มตอนเกิดใหม่ (`CharacterAdded`)
 
 **CombatService** (`src/server/Services/CombatService.luau`)
@@ -191,12 +192,15 @@ type AttackResult = {
 
 ```lua
 MonsterService:HandlePlayerBasicAttack(player: Player, targetId: string): (boolean, string?)
+MonsterService:ApplyPlayerAttack(player: Player, targetId: string, options?): (boolean, string?)
 MonsterService:GetMonsterSnapshot(targetId: string): { [string]: any }?
 MonsterService:GetMonsterCount(): number
+MonsterService:GetAverageTickMs(): number
 ```
 
-- Spawn มอนสเตอร์เป็นฝูงจาก `Config/Monsters.SPAWN_ZONES` (4 archetype: `Melee`, `Ranged`, `Support`, `MiniBoss`) จำกัดสูงสุด `MAX_MONSTERS_PER_SERVER = 200` · แชร์ template `Model` ต่อ archetype (clone)
-- AI tick เดียวผ่าน `Scheduler.every(0.2, ...)` · state machine `Idle → Chase → Attack → Return → Dead → Respawn` (`MonsterAI.luau`) · บัฟของ Support ใช้ `StatModifiers` (`support_atk_buff`, ATK +20% 8s)
+- Spawn มอนสเตอร์เป็นฝูงจาก `Config/Monsters.SPAWN_ZONES` (4 archetype: `Melee`, `Ranged`, `Support`, `MiniBoss`) จำกัดสูงสุด `MAX_MONSTERS_PER_SERVER = 200` · แชร์ template `Model` ต่อ archetype (clone) พร้อม `Humanoid:MoveTo()` + `SetNetworkOwner(nil)` และแถบ HP (`BillboardGui`)
+- AI tick เดียวผ่าน `Scheduler.every(0.2, ...)` อ่านตำแหน่งจริงจาก `HumanoidRootPart` · state machine `Idle → Chase → Attack → Return → Dead → Respawn` (`MonsterAI.luau`) · บัฟของ Support ใช้ `StatModifiers` (`support_atk_buff`, ATK +20% 8s)
+- ดาเมจทุกทางใช้ค่าต่อสู้จริงจาก `StatsService:GetDerivedStats` + `CombatService` และส่ง `Combat:HitResult` ผ่าน `RemoteService:BroadcastHitResult` · มอนโดนตีขณะ Idle จะ aggro ทันทีแม้นอก AggroRange · ผู้เล่นตายมอนเลิก aggro กลับบ้าน
 - ให้ EXP ผ่าน `StatsService:AddExp` แก่ผู้เล่นที่ตีครั้งสุดท้าย (killing blow) · มอนสเตอร์ replicate ผ่าน `workspace.Monsters` + Attributes (`MonsterId`, `Archetype`, `Level`, `Hp`, `MaxHp`, `State`, `Atk`, `AtkBuffed`)
 
 **RemoteService** (`src/server/Services/RemoteService.luau`)
@@ -228,8 +232,8 @@ MonsterService:GetMonsterCount(): number
 
 | Module | หน้าที่ |
 |---|---|
-| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
-| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 3` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `EncodeDodgeApproved(direction, style)`, `DecodeDodgeApproved`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
+| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
+| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 4` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `EncodeDodgeApproved(direction, style)`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
 | `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
 - Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
@@ -248,7 +252,7 @@ MonsterService:GetMonsterCount(): number
 |---|---|---|
 | `StatsController` | ฟัง `Stats:Snapshot` → ตรวจด้วย `RemoteProtocol.DecodeSnapshot` → เก็บ snapshot ล่าสุด (payload เสีย = ignore) | `GetSnapshot(): Snapshot?` |
 | `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint, Q = นั่งย่อแบบกดสลับ, กดทิศเบิ้ล WW/SS/DD/AA ภายใน 0.3s = ส่ง DodgeIntent พร้อมทิศ enum เมื่ออยู่บนพื้น และเคลื่อนที่ด้วย `LinearVelocity` เฉพาะเมื่อได้รับ `Movement:DodgeApproved` พร้อมชนิดท่า `"Step"\|"Roll"` จาก Server, ไม่รับ dodge ซ้อนระหว่างรออนุมัติ/กำลังหลบ, เก็บ constraint และรีเซ็ตนั่งย่อเมื่อตาย/ลบตัวละคร/Stop) | `SetSprinting(sprinting: boolean)`, `SetCrouching(crouching: boolean)`, `ToggleCrouch()`, `RequestDodge(direction)`, `GetLastDodgeStyle()` |
-| `CombatController` | รับคลิกซ้าย (`MouseButton1`) เลือกมอนสเตอร์ที่คลิกหรือใกล้สุดในระยะพื้นฐาน แล้วส่ง `Combat:BasicAttackIntent` (`{ v, targetId }`) — ห้ามส่งดาเมจ | `FindNearestMonsterId()`, `RequestBasicAttack(targetId)` |
+| `CombatController` | รับคลิกซ้าย (`MouseButton1`) เลือกมอนสเตอร์ที่คลิกหรือใกล้สุดในระยะ `Balance.Character.BASIC_ATTACK_RANGE` ส่ง `Combat:BasicAttackIntent` และฟัง `Combat:HitResult` แสดงตัวเลขดาเมจลอย (`BillboardGui` แยกสี ปกติ/คริ/MISS) | `FindNearestMonsterId()`, `RequestBasicAttack(targetId)` |
 
 > `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · UI แถบ Stamina, WalkSpeed ตอน sprint, แรงผลัก/ท่า Dodge และ MobilitySkill ยังไม่ทำ
 
@@ -258,7 +262,7 @@ MonsterService:GetMonsterCount(): number
 
 ### 3.1 กฎการประกาศ
 - Remote ทุกตัวต้องถูกสร้างจาก **ที่เดียว**: `src/shared/Net/Remotes.luau` (**implemented** — `Remotes.CreateAll()` เรียกโดย `RemoteService:Init`) — ห้ามสร้าง `RemoteEvent`/`RemoteFunction` ด้วยมือใน Studio หรือใน Service
-- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "BasicAttackIntent" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
+- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "BasicAttackIntent" | "HitResult" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
 - ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Movement:SprintIntent`, `Inventory:EquipItem`, `Marketplace:CreateListing`
 - Payload ต้องเป็น **flat table ที่ระบุ field ชัดเจน** ห้ามส่ง Object/Instance ข้าม remote
 
@@ -287,8 +291,9 @@ MonsterService:GetMonsterCount(): number
 | `CrouchIntent` | `Movement:CrouchIntent` | RE | C→S | `{ v = 3, crouching = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `crouching` — `v == 3`, `crouching` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `crouching == false`) → `StatsService:SetCrouching(player, crouching)` |
 | `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 3, direction = "Forward" \| "Back" \| "Left" \| "Right" }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v`, `direction` — `v == 3`, `direction` เป็น enum 4 ทิศ · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` (สำเร็จ → Server เลือก `style` เองแล้วส่ง `DodgeApproved`) |
 | `DodgeApproved` | `Movement:DodgeApproved` | RE | S→C | `{ v = 3, direction = "Forward" \| "Back" \| "Left" \| "Right", style = "Step" \| "Roll" }` | ส่งเฉพาะเมื่อ `ConsumeStamina("Dodge")` สำเร็จ · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeDodgeApproved` ก่อนเคลื่อนที่ด้วย `LinearVelocity` (`"Roll"` เมื่อนั่งย่อ, `"Step"` เมื่อยืน — payload เสีย = ignore) |
-| `BasicAttackIntent` | `Combat:BasicAttackIntent` | RE | C→S | `{ v = 3, targetId = string }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `targetId` — `v == 3`, `targetId` เป็น string 1..64 ตัวอักษร · loaded · rate limit → `MonsterService:HandlePlayerBasicAttack` (ตรวจเป้ามีจริง, ยังไม่ตาย, ระยะ, คูลดาวน์) |
-| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 3, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
+| `BasicAttackIntent` | `Combat:BasicAttackIntent` | RE | C→S | `{ v = 4, targetId = string }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `targetId` — `v == 4`, `targetId` เป็น string 1..64 ตัวอักษร · loaded · rate limit → `MonsterService:HandlePlayerBasicAttack` (ตรวจเป้ามีจริง, ยังไม่ตาย, ระยะ, คูลดาวน์) |
+| `HitResult` | `Combat:HitResult` | RE | S→C | `{ v = 4, attackerId, targetId, damage, crit, miss }` | broadcast เมื่อเกิดการโจมตี (`FireAllClients` ใน core v1) | Client ตรวจด้วย `RemoteProtocol.DecodeHitResult` ก่อนแสดงตัวเลขดาเมจลอย (payload เสีย = ignore) |
+| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 4, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
 
 > client ส่งได้เฉพาะ intent — ไม่มีตัวเลขใด ๆ จาก client ใน payload เหล่านี้ · reject = ไม่ตอบกลับ + log ฝั่ง Server เท่านั้น
 > ตรวจตามลำดับ: validate payload → loaded (`GetState ~= nil`) → rate limit → เรียก `StatsService`

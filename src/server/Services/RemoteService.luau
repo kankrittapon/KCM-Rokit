@@ -233,6 +233,15 @@ function RemoteService:_onBasicAttackIntent(player: Player, payload: any)
 	end
 end
 
+-- ส่งผลการโจมตีให้ผู้เล่นทุกคน (core v1) เพื่อแสดงตัวเลขดาเมจลอยฝั่ง Client
+function RemoteService:BroadcastHitResult(data: RemoteProtocol.HitResultData)
+	local map = remotes
+	if map == nil then
+		return
+	end
+	map.HitResult:FireAllClients(RemoteProtocol.EncodeHitResult(data))
+end
+
 -- ส่ง snapshot เฉพาะเมื่อค่าเปลี่ยน — tick 10 Hz จึงไม่เกิน 10 ครั้ง/วินาที
 function RemoteService:_broadcastSnapshots()
 	local map = remotes :: Remotes.RemoteMap

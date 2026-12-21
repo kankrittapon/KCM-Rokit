@@ -48,6 +48,7 @@ local function loadRemoteService()
 	local crouchingState: { [any]: boolean } = {}
 	local loadedPlayers: { [any]: boolean } = {}
 	local dodgeApprovedCalls: { { player: any, payload: any } } = {}
+	local hitResultPayloads: { any } = {}
 	local allowConsume = true
 
 	local statsServiceStub = {
@@ -128,6 +129,7 @@ local function loadRemoteService()
 			DodgeIntent = "Movement:DodgeIntent",
 			DodgeApproved = "Movement:DodgeApproved",
 			BasicAttackIntent = "Combat:BasicAttackIntent",
+			HitResult = "Combat:HitResult",
 			StatsSnapshot = "Stats:Snapshot",
 		},
 		CreateAll = function()
@@ -136,6 +138,11 @@ local function loadRemoteService()
 				CrouchIntent = { OnServerEvent = crouchSignal },
 				DodgeIntent = { OnServerEvent = dodgeSignal },
 				BasicAttackIntent = { OnServerEvent = basicAttackSignal },
+				HitResult = {
+					FireAllClients = function(_, payload: any)
+						table.insert(hitResultPayloads, payload)
+					end,
+				},
 				DodgeApproved = {
 					FireClient = function(_, player: any, payload: any)
 						table.insert(dodgeApprovedCalls, { player = player, payload = payload })
@@ -208,6 +215,7 @@ local function loadRemoteService()
 		dodgeSignal = dodgeSignal,
 		basicAttackSignal = basicAttackSignal,
 		dodgeApprovedCalls = dodgeApprovedCalls,
+		hitResultPayloads = hitResultPayloads,
 		setAllowConsume = function(value: boolean)
 			allowConsume = value
 		end,
@@ -280,6 +288,18 @@ function suite.run()
 	-- 7) BasicAttackIntent: เป้าไม่มีจริง → reject + log warn
 	ctx.basicAttackSignal:Fire(player, RemoteProtocol.BuildBasicAttackIntent("missing"))
 	check(#ctx.warns == 4 and ctx.warns[4].fields.reason == "invalid_target")
+
+	-- 8) BroadcastHitResult ส่งผ่าน HitResult:FireAllClients
+	ctx.service:BroadcastHitResult({
+		attackerId = "42",
+		targetId = "m1",
+		damage = 25,
+		crit = false,
+		miss = false,
+	})
+	check(#ctx.hitResultPayloads == 1)
+	local decodedHit = RemoteProtocol.DecodeHitResult(ctx.hitResultPayloads[1])
+	check(decodedHit ~= nil and decodedHit.targetId == "m1" and decodedHit.damage == 25)
 end
 
 return suite

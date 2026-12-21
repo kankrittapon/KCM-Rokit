@@ -38,6 +38,12 @@ local MODIFIER_BOUNDS: { [string]: StatModifiersModule.Bounds } = {
 	maxMp = { min = 1 },
 	maxStamina = { min = 1 },
 	maxWeight = { min = 1 },
+	ap = { min = 0 },
+	dp = { min = 0 },
+	accuracy = { min = 0 },
+	evasion = { min = 0 },
+	critScore = { min = 0 },
+	critDamageBonus = { min = 0 },
 }
 
 local DERIVED_MODIFIER_STATS: { [string]: boolean } = {
@@ -45,6 +51,12 @@ local DERIVED_MODIFIER_STATS: { [string]: boolean } = {
 	maxMp = true,
 	maxStamina = true,
 	maxWeight = true,
+	ap = true,
+	dp = true,
+	accuracy = true,
+	evasion = true,
+	critScore = true,
+	critDamageBonus = true,
 }
 
 type SecondaryKey = "health" | "breath" | "strength"
@@ -82,6 +94,12 @@ export type RuntimeSnapshot = {
 	crouching: boolean,
 	attacking: boolean,
 	moveSpeed: number,
+	ap: number,
+	dp: number,
+	accuracy: number,
+	evasion: number,
+	critScore: number,
+	karma: number,
 	healthLevel: number,
 	breathLevel: number,
 	strengthLevel: number,
@@ -139,6 +157,12 @@ function StatsService:_computeDerived(state: RuntimeState, now: number): StatsCa
 	derived.maxMp = state.modifiers:Evaluate("maxMp", base.maxMp, now)
 	derived.maxStamina = state.modifiers:Evaluate("maxStamina", base.maxStamina, now)
 	derived.maxWeight = state.modifiers:Evaluate("maxWeight", base.maxWeight, now)
+	derived.ap = state.modifiers:Evaluate("ap", base.ap, now)
+	derived.dp = state.modifiers:Evaluate("dp", base.dp, now)
+	derived.accuracy = state.modifiers:Evaluate("accuracy", base.accuracy, now)
+	derived.evasion = state.modifiers:Evaluate("evasion", base.evasion, now)
+	derived.critScore = state.modifiers:Evaluate("critScore", base.critScore, now)
+	derived.critDamageBonus = state.modifiers:Evaluate("critDamageBonus", base.critDamageBonus, now)
 	return derived
 end
 
@@ -218,6 +242,7 @@ function StatsService:_bindHumanoid(state: RuntimeState, humanoid: Humanoid)
 		if states[state.player] ~= state then
 			return
 		end
+		state.currentHp = 0
 		state.crouching = false
 		if state.sprinting then
 			state.sprinting = false
@@ -352,6 +377,12 @@ function StatsService:GetState(player: Player): RuntimeSnapshot?
 		crouching = state.crouching,
 		attacking = state.attacking,
 		moveSpeed = state.moveSpeed,
+		ap = state.derived.ap,
+		dp = state.derived.dp,
+		accuracy = state.derived.accuracy,
+		evasion = state.derived.evasion,
+		critScore = state.derived.critScore,
+		karma = state.data.karma,
 		healthLevel = state.derived.healthLevel,
 		breathLevel = state.derived.breathLevel,
 		strengthLevel = state.derived.strengthLevel,

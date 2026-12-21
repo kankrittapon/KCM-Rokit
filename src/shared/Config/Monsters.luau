@@ -59,17 +59,6 @@ local Monsters = {
 		DEFAULT_CRIT_SCORE = 0,
 	},
 
-	-- ค่าชั่วคราวสำหรับผู้เล่นขณะยังไม่มีระบบอุปกรณ์/สกิล (PLACEHOLDER)
-	PLAYER_COMBAT = {
-		BASIC_ATTACK_RANGE = 10,
-		BASIC_ATTACK_COOLDOWN = 0.6,
-		BASE_AP = 25,
-		BASE_DP = 10,
-		BASE_ACCURACY = 100,
-		BASE_EVASION = 0,
-		BASE_CRIT_SCORE = 25,
-	},
-
 	ARCHETYPES = {
 		Melee = {
 			hpMul = 1.0,

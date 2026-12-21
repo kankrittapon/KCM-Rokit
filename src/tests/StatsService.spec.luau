@@ -289,6 +289,22 @@ function suite.run()
 	local revertedHp = statsService:GetState(player)
 	check(revertedHp.maxHp == beforeHp.maxHp and revertedHp.currentHp == beforeHp.currentHp)
 
+	-- 6b) บัฟ AP +100% ผ่าน StatModifiers → Derived และ Snapshot สะท้อนค่าต่อสู้ + karma ครบ
+	local baseSnap = statsService:GetState(player)
+	check(
+		baseSnap.ap == Balance.Character.BASE_AP
+			and baseSnap.dp == Balance.Character.BASE_DP
+			and baseSnap.accuracy == Balance.Character.BASE_ACCURACY
+			and baseSnap.evasion == Balance.Character.BASE_EVASION
+			and baseSnap.critScore == Balance.Character.BASE_CRIT_SCORE
+			and baseSnap.karma == Balance.Character.BASE_KARMA
+	)
+	check(statsService:AddModifier(player, { id = "ap_double", stat = "ap", kind = "mul", value = 2.0 }))
+	check(statsService:GetDerivedStats(player).ap == Balance.Character.BASE_AP * 2)
+	check(statsService:GetState(player).ap == Balance.Character.BASE_AP * 2)
+	check(statsService:RemoveModifier(player, "ap_double"))
+	check(statsService:GetDerivedStats(player).ap == Balance.Character.BASE_AP)
+
 	-- 7) นั่งย่อ (crouching): WalkSpeed = 8, หยุดวิ่งทันที, วิ่งไม่ได้ขณะนั่ง, ลุกกลับเป็น 16, ตาย/เกิดใหม่กลับเป็นยืน
 	check(statsService:SetSprinting(player, false))
 	check(statsService:SetCrouching(player, true))
@@ -318,6 +334,7 @@ function suite.run()
 
 	hum1Raw.Died:Fire()
 	check(not statsService:IsCrouching(player))
+	check(statsService:GetState(player).currentHp == 0)
 	check(statsService:AddModifier(player, { id = "respawn_buff", stat = "moveSpeed", kind = "mul", value = 1.25 }))
 	local hum2, hum2Raw = makeHumanoid(16)
 	local char2 = makeCharacter(hum2)

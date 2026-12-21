@@ -77,7 +77,11 @@ function ProfileMigrate.new(balance: any, playerData: any, migrations: { [number
 		data.level = math.clamp(sanitizeInteger(data.level, 1), 1, balance.MAX_LEVEL)
 		data.exp = math.max(0, sanitizeInteger(data.exp, 0))
 		data.gold = math.max(0, sanitizeInteger(data.gold, 0))
-		data.karma = sanitizeInteger(data.karma, 0)
+		local baseKarma = if type(balance.Character) == "table"
+				and type(balance.Character.BASE_KARMA) == "number"
+			then balance.Character.BASE_KARMA
+			else 0
+		data.karma = sanitizeInteger(data.karma, baseKarma)
 
 		if type(data.stats) ~= "table" then
 			data.stats = {}

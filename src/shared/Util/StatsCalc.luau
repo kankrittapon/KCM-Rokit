@@ -28,6 +28,12 @@ export type Derived = {
 	maxMp: number,
 	maxStamina: number,
 	maxWeight: number,
+	ap: number,
+	dp: number,
+	accuracy: number,
+	evasion: number,
+	critScore: number,
+	critDamageBonus: number,
 }
 
 export type StatsCalc = {
@@ -77,6 +83,12 @@ function StatsCalc.new(balance: any): StatsCalc
 			maxMp = primary.mp + bonusMp,
 			maxStamina = primary.stamina + bonusStamina,
 			maxWeight = balance.Stats.SECONDARY.BASE_WEIGHT + bonusWeight,
+			ap = balance.Character.BASE_AP,
+			dp = balance.Character.BASE_DP,
+			accuracy = balance.Character.BASE_ACCURACY,
+			evasion = balance.Character.BASE_EVASION,
+			critScore = balance.Character.BASE_CRIT_SCORE,
+			critDamageBonus = balance.Character.BASE_CRIT_DAMAGE_BONUS,
 		}
 	end
 

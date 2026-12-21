@@ -103,6 +103,17 @@ local MOVE_SPEED_MAX = 32 -- เพดานหลังบัฟ (กันบ�
 local DODGE_DISTANCE = 5 -- studs (~1 ช่วงลำตัวคน)
 local DODGE_DURATION = 0.25 -- วินาที
 
+-- Base Character Stats (docs/BALANCE.md §2.1.6) — ค่าต่อสู้พื้นฐานเป็น PLACEHOLDER ปรับได้
+local BASE_AP = 25
+local BASE_DP = 10
+local BASE_ACCURACY = 100
+local BASE_EVASION = 0
+local BASE_CRIT_SCORE = 25
+local BASE_CRIT_DAMAGE_BONUS = 0
+local BASIC_ATTACK_RANGE = 10
+local BASIC_ATTACK_COOLDOWN = 0.6
+local BASE_KARMA = 0
+
 -- Combat (docs/BALANCE.md §2.2)
 local TARGET_DP_MITIGATION = 0.65
 local BASE_DAMAGE_MIN = 1
@@ -198,6 +209,24 @@ local Balance = {
 		MOVE_SPEED_MAX = MOVE_SPEED_MAX,
 		DODGE_DISTANCE = DODGE_DISTANCE,
 		DODGE_DURATION = DODGE_DURATION,
+	},
+
+	-- ค่าพื้นฐานตัวละครรวมศูนย์ (ค่าต่อสู้เป็น PLACEHOLDER จนกว่าจะมีระบบอุปกรณ์/สกิล)
+	Character = {
+		BASE_HP = HP_BASE,
+		BASE_MP = MP_BASE,
+		BASE_STAMINA = STAMINA_BASE,
+		BASE_WEIGHT = BASE_WEIGHT,
+		BASE_MOVE_SPEED = WALK_SPEED,
+		BASE_AP = BASE_AP,
+		BASE_DP = BASE_DP,
+		BASE_ACCURACY = BASE_ACCURACY,
+		BASE_EVASION = BASE_EVASION,
+		BASE_CRIT_SCORE = BASE_CRIT_SCORE,
+		BASE_CRIT_DAMAGE_BONUS = BASE_CRIT_DAMAGE_BONUS,
+		BASIC_ATTACK_RANGE = BASIC_ATTACK_RANGE,
+		BASIC_ATTACK_COOLDOWN = BASIC_ATTACK_COOLDOWN,
+		BASE_KARMA = BASE_KARMA,
 	},
 
 	Combat = {

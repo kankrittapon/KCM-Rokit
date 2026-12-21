@@ -18,6 +18,7 @@ export type RemoteKey =
 	| "DodgeIntent"
 	| "DodgeApproved"
 	| "BasicAttackIntent"
+	| "HitResult"
 	| "StatsSnapshot"
 export type RemoteMap = { [RemoteKey]: RemoteEvent }
 
@@ -28,12 +29,20 @@ local Names: { [RemoteKey]: string } = {
 	DodgeIntent = "Movement:DodgeIntent",
 	DodgeApproved = "Movement:DodgeApproved",
 	BasicAttackIntent = "Combat:BasicAttackIntent",
+	HitResult = "Combat:HitResult",
 	StatsSnapshot = "Stats:Snapshot",
 }
 
 -- ลำดับการสร้าง ( deterministic )
-local KEY_ORDER: { RemoteKey } =
-	{ "SprintIntent", "CrouchIntent", "DodgeIntent", "DodgeApproved", "BasicAttackIntent", "StatsSnapshot" }
+local KEY_ORDER: { RemoteKey } = {
+	"SprintIntent",
+	"CrouchIntent",
+	"DodgeIntent",
+	"DodgeApproved",
+	"BasicAttackIntent",
+	"HitResult",
+	"StatsSnapshot",
+}
 
 local Remotes = {}
 

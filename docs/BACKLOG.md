@@ -1,0 +1,47 @@
+# BACKLOG.md — รายการฟีเจอร์และค่าสมดุลที่พักไว้หลัง Core Combat
+
+> รวมสิ่งที่ยังไม่ลงมือทำในเฟสวางโครง Core และค่า `TBD` ที่กระจายอยู่ในเอกสาร เพื่อไม่ให้หลุดขอบเขตงานปัจจุบัน
+
+## Combat
+
+- กำหนดค่า `ZoneCap` / AP ขั้นต่ำต่อโซนสำหรับ Damage Cap ([BALANCE.md §2.2.4](BALANCE.md))
+- กำหนด `AP Bracket bonus` เมื่อ AP สูงกว่า DP มาก ([BALANCE.md §2.2.6](BALANCE.md))
+- ระบบสกิลผู้เล่น, `SkillMultiplier` ต่อสกิล และค่าใช้ Stamina ของสกิลเคลื่อนที่แบบเจาะจง ([BALANCE.md §2.1.4, §2.2.6](BALANCE.md))
+- กติกาการปัดเศษดาเมจเพื่อแสดงผล ([BALANCE.md §2.2.6](BALANCE.md))
+- i-frame / สถานะอมตะระหว่าง Dodge และ Roll (รอระบบ Combat เต็มรูปแบบ)
+- ระบบแบ่ง EXP แบบ Party / Contribution แทนการให้ผู้ตีครั้งสุดท้าย (killing blow)
+- ปรับจูนตัวเลข `PLACEHOLDER` ของมอนสเตอร์และ `Balance.Character` หลังมีอุปกรณ์และสกิลจริง ([BALANCE.md §2.1.6, §3](BALANCE.md))
+
+## Monster
+
+- เปลี่ยนโมเดลมอนสเตอร์จาก placeholder เป็น Shared Rigging + Ragdoll + Animation จริง (Structure.md §3)
+- เพิ่ม Projectile จริงและระบบหลบกระสุนสำหรับมอนสเตอร์ Ranged (ปัจจุบันเป็น instant hit)
+- ขยายโซนเกิดมอนสเตอร์จริงครบเมืองหลวงและ 4 หมู่บ้านบริวาร เลเวล 1–20 ([BALANCE.md §1.1](BALANCE.md))
+- กติกา EXP Falloff เมื่อมอนสเตอร์เลเวลต่ำกว่าผู้เล่น ([BALANCE.md §1](BALANCE.md))
+
+## Character
+
+- อัตราการเพิ่มเลเวลค่าเสริม (Health จากอาหาร / Breath จากระยะทาง / Strength จากน้ำหนัก×ระยะทาง) ([BALANCE.md §2.1.2, §2.2.6](BALANCE.md))
+- ระบบอุปกรณ์สวมใส่ (Equipment) ที่เพิ่ม AP / DP / Accuracy / Evasion / CritScore ผ่าน `StatModifiers`
+- โทษการตาย (Death Penalty — เช่น เสีย EXP หรือดรอปของ) ([BALANCE.md §10](BALANCE.md))
+- ระบบม้า (Mount) และ Fast Travel สำหรับเดินทางข้ามโซน
+- ระบบ Anti-Cheat ตรวจจับความเร็ว ตำแหน่ง และระยะโจมตีผิดปกติกลางใน `AntiCheatService` (AGENT.md §8)
+- ระบบ Auto-Potion, สัตว์เลี้ยง (3 ตัว Tier 1–4) และแฟรี่ (1 ตัว สกิล 1–5) ([BALANCE.md §7–§9](BALANCE.md))
+- ระบบ Channel 10 ช่อง, Safe Transition และ State Sync ข้ามเซิร์ฟเวอร์ ([BALANCE.md §11](BALANCE.md))
+
+## Karma / PK
+
+- ช่วงค่า Karma, เกณฑ์ผู้เล่นหัวแดง และผลกระทบจากการเป็นหัวแดง ([BALANCE.md §10](BALANCE.md))
+- กติกา Free PK Channel และการป้องกัน Safe Zone ในเมืองหลวง ([BALANCE.md §10–§11](BALANCE.md))
+
+## UI / VFX
+
+- HUD หลักของผู้เล่น (แถบ HP / MP / Stamina / EXP / สถานะนั่งย่อ / บัฟ)
+- Animation และ VFX ท่าวิ่ง นั่งย่อ (รวมปรับ hitbox/HipHeight เมื่อมี animation), Dodge (`Step`/`Roll`) และการโจมตี
+- ปรับแต่งดีไซน์แถบ HP มอนสเตอร์และตัวเลขดาเมจลอยจาก placeholder เป็น UI จริง
+
+## Economy / Loot
+
+- ตารางดรอปไอเทม (Common / Rare / Mini-Boss) และระบบ Pity / Fail Stack ([BALANCE.md §4](BALANCE.md))
+- ระบบคลังและกระเป๋า 4 ประเภท (Town / Character / Family / Enchant) พร้อมช่องและน้ำหนัก ([BALANCE.md §6](BALANCE.md))
+- ระบบเงินตรา `EconomyService`, Ledger และตลาดกลาง `MarketplaceService` แบบ Escrow ([BALANCE.md §5](BALANCE.md))
