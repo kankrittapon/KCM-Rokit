@@ -31,13 +31,16 @@ local Balance = {
 	expFromMonster = expFromMonster,
 	expToNext = expToNext,
 
+	-- TBD: progression.baseHp / baseMp / baseStamina / baseCarryWeight (base status ของตัวละคร)
 	-- TBD: progression.hpPerLevel / mpPerLevel / staminaPerLevel
-	-- TBD: progression.attackPerLevel (กำลัง) / breathPerLevel (ลมหายใจ) / healthPerLevel (สุขภาพ)
-	--      (3 ค่านี้รอยืนยันความหมายก่อนกำหนดสูตร)
+	-- TBD: progression.healthPerLevel (สุขภาพ -> เพิ่ม HP + MP)
+	-- TBD: progression.breathPerLevel (ลมหายใจ -> เพิ่ม Stamina)
+	-- TBD: progression.strengthPerLevel (กำลัง -> เพิ่ม Carry Weight)
+	-- TBD: stats.conversion (สุขภาพ -> HP/MP, ลมหายใจ -> Stamina, กำลัง -> Carry Weight)
 	-- TBD: progression.expFalloffWhenMonsterLowerLevel
 	-- TBD: combat.damageFormula (ค่าดาเมจมาจากการอัปสกิล + Gear Score เท่านั้น — BALANCE §2.1)
 	-- TBD: combat.gearScoreFormula
-	-- TBD: stamina.sprintCostPerSecond / skillCosts / regenRule
+	-- TBD: stamina.regenPerSecond (LOCKED: ฟื้นเองเมื่อไม่ได้ใช้), sprintCostPerSecond, skillCosts
 	-- TBD: economy.marketplaceFeePct
 	-- TBD: inventory.characterSlots
 	-- TBD: pets.tierRates

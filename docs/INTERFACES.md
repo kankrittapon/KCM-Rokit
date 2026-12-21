@@ -73,9 +73,9 @@ log.error("message", fields?)
 |---|---|---|---|
 | `DataService` | Profile persistence, session lock, schema migration | AGENT §6 | planned |
 | `PlayerService` | join/leave, lifecycle ของตัวละคร | AGENT §6 | planned |
-| `StatsService` | ค่าสถานะ (HP/MP/Stamina/กำลัง/ลมหายใจ/สุขภาพ), Gear Score, สกิลอัปเกรด | AGENT §2.2 | planned |
+| `StatsService` | ค่าสถานะ: base status + ค่าเสริม (สุขภาพ/ลมหายใจ/กำลัง), Gear Score, สกิลอัปเกรด | AGENT §2.2 | planned |
 | `EconomyService` | เงินตรา, ledger, transaction | AGENT §7 | planned |
-| `InventoryService` | 4 ประเภทที่เก็บของ + น้ำหนัก/ช่อง | AGENT §2.4 | planned |
+| `InventoryService` | 4 ประเภทที่เก็บของ + น้ำหนัก/ช่อง (น้ำหนักสูงสุดมาจาก Carry Weight = base + กำลัง) | AGENT §2.4 | planned |
 | `MarketplaceService` | ตลาดกลาง + escrow | AGENT §7 | planned |
 | `GuildService` | กิลด์, ยศ, สิทธิ์, faction | Structure §4 | planned |
 | `ChannelService` | 10 channel, safe transition | AGENT §2.3 | planned |
@@ -150,7 +150,7 @@ export type PlayerData = {
 	lastSeenAt: number,
 	level: number,
 	exp: number,
-	stats: { [string]: number }, -- HP, MP, Stamina, กำลัง, ลมหายใจ, สุขภาพ (ดู BALANCE §2.1)
+	stats: { [string]: number }, -- base + ค่าเสริม (สุขภาพ/ลมหายใจ/กำลัง) — ดู BALANCE §2.1
 	karma: number,
 	gold: number,              -- integer เท่านั้น (AGENT §7)
 	inventory: { any },
