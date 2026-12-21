@@ -101,6 +101,15 @@ local function loadRemoteService()
 		get = function(name: string)
 			if name == "StatsService" then
 				return statsServiceStub
+			elseif name == "MonsterService" then
+				return {
+					HandlePlayerBasicAttack = function(_, _player: any, targetId: string)
+						if targetId == "missing" then
+							return false, "invalid_target"
+						end
+						return true, nil
+					end,
+				}
 			end
 			error("unknown service: " .. name)
 		end,
@@ -109,6 +118,7 @@ local function loadRemoteService()
 	local sprintSignal = makeSignal()
 	local crouchSignal = makeSignal()
 	local dodgeSignal = makeSignal()
+	local basicAttackSignal = makeSignal()
 	local playerRemovingSignal = makeSignal()
 
 	local remotesStub = {
@@ -117,6 +127,7 @@ local function loadRemoteService()
 			CrouchIntent = "Movement:CrouchIntent",
 			DodgeIntent = "Movement:DodgeIntent",
 			DodgeApproved = "Movement:DodgeApproved",
+			BasicAttackIntent = "Combat:BasicAttackIntent",
 			StatsSnapshot = "Stats:Snapshot",
 		},
 		CreateAll = function()
@@ -124,6 +135,7 @@ local function loadRemoteService()
 				SprintIntent = { OnServerEvent = sprintSignal },
 				CrouchIntent = { OnServerEvent = crouchSignal },
 				DodgeIntent = { OnServerEvent = dodgeSignal },
+				BasicAttackIntent = { OnServerEvent = basicAttackSignal },
 				DodgeApproved = {
 					FireClient = function(_, player: any, payload: any)
 						table.insert(dodgeApprovedCalls, { player = player, payload = payload })
@@ -194,6 +206,7 @@ local function loadRemoteService()
 		sprintSignal = sprintSignal,
 		crouchSignal = crouchSignal,
 		dodgeSignal = dodgeSignal,
+		basicAttackSignal = basicAttackSignal,
 		dodgeApprovedCalls = dodgeApprovedCalls,
 		setAllowConsume = function(value: boolean)
 			allowConsume = value
@@ -263,6 +276,10 @@ function suite.run()
 	-- 6) payload ทิศผิด / แอบส่ง style จาก Client → reject + log warn
 	ctx.dodgeSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, direction = "Forward", style = "Roll" })
 	check(#ctx.warns == 3 and ctx.warns[3].fields.reason == "unexpected_field")
+
+	-- 7) BasicAttackIntent: เป้าไม่มีจริง → reject + log warn
+	ctx.basicAttackSignal:Fire(player, RemoteProtocol.BuildBasicAttackIntent("missing"))
+	check(#ctx.warns == 4 and ctx.warns[4].fields.reason == "invalid_target")
 end
 
 return suite

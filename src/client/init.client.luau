@@ -11,6 +11,7 @@ local Controllers = script:WaitForChild("Controllers")
 local controllers = {
 	require(Controllers:WaitForChild("StatsController") :: ModuleScript),
 	require(Controllers:WaitForChild("MovementController") :: ModuleScript),
+	require(Controllers:WaitForChild("CombatController") :: ModuleScript),
 }
 
 for _, controller in controllers do

@@ -138,6 +138,7 @@ local NET_SNAPSHOT_INTERVAL_SECONDS = 0.1 -- StatsSnapshot สูงสุด 10
 local RATE_LIMIT_SPRINT_INTENT = { capacity = 10, refillPerSecond = 5 }
 local RATE_LIMIT_CROUCH_INTENT = { capacity = 10, refillPerSecond = 5 }
 local RATE_LIMIT_DODGE_INTENT = { capacity = 2, refillPerSecond = 1 }
+local RATE_LIMIT_BASIC_ATTACK_INTENT = { capacity = 4, refillPerSecond = 2 }
 
 local Balance = {
 	MAX_LEVEL = MAX_LEVEL,
@@ -218,6 +219,7 @@ local Balance = {
 			SPRINT_INTENT = RATE_LIMIT_SPRINT_INTENT,
 			CROUCH_INTENT = RATE_LIMIT_CROUCH_INTENT,
 			DODGE_INTENT = RATE_LIMIT_DODGE_INTENT,
+			BASIC_ATTACK_INTENT = RATE_LIMIT_BASIC_ATTACK_INTENT,
 		},
 	},
 

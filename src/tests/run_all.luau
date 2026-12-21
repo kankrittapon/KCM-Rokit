@@ -11,6 +11,8 @@ local suites = {
 	{ name = "StatModifiers", suite = require("./StatModifiers.spec") },
 	{ name = "DodgeMath", suite = require("./DodgeMath.spec") },
 	{ name = "DoubleTapDetector", suite = require("./DoubleTapDetector.spec") },
+	{ name = "MonsterStats", suite = require("./MonsterStats.spec") },
+	{ name = "MonsterAI", suite = require("./MonsterAI.spec") },
 	{ name = "CombatCalc", suite = require("./CombatCalc.spec") },
 	{ name = "RateLimiter", suite = require("./RateLimiter.spec") },
 	{ name = "RemoteProtocol", suite = require("./RemoteProtocol.spec") },

@@ -240,18 +240,24 @@ end
 
 ---
 
-## 3. มอนสเตอร์ (Monsters)
+## 3. มอนสเตอร์ (Monsters) — PLACEHOLDER (ค่าชั่วคราวใน `src/shared/Config/Monsters.luau`)
+
+> ตัวเลขในหัวข้อนี้เป็นค่าชั่วคราว (`PLACEHOLDER`) เพื่อสร้างโครง 4 archetype — ปรับได้ใน `src/shared/Config/Monsters.luau` โดยไม่ต้องแก้โค้ด
 
 | รายการ | ค่า | สถานะ | หมายเหตุ |
 |---|---|---|---|
 | จำนวนชนิดมอนสเตอร์ต่อโซน | 3–4 ชนิด | LOCKED | Structure.md §2 |
 | ประเภท (Archetype) | Melee, Ranged, Support/Control, Mini-Boss | LOCKED | Structure.md §2 |
-| ขนาดฝูง (Flock/Pack) | — | TBD | ต้องมีค่าต่อ archetype |
-| เวลาเกิดใหม่ (Respawn) | — | TBD | ปกติ / มินิบอส |
-| จำนวนมินิบอสต่อโซน | — | TBD | |
-| HP / ATK / DEF ต่อเลเวล | — | TBD | |
-| AggroRange / LeashRange | — | TBD | |
-| จำนวนมอนสเตอร์สูงสุดที่เกิดพร้อมกันต่อ server | — | TBD | ต้องสอดคล้อง AGENT §9 |
+| ขนาดฝูง (Flock/Pack) | Melee 3–5 · Ranged 2–3 · Support 1–2 · Mini-Boss 1 | PLACEHOLDER | `Monsters.ARCHETYPES[type].packMin/packMax` |
+| เวลาเกิดใหม่ (Respawn) | ปกติ 15s · Mini-Boss 300s | PLACEHOLDER | `respawnSeconds` |
+| จำนวนมินิบอสต่อโซน | 1 | PLACEHOLDER | `maxPerZone = 1` |
+| HP / ATK / DEF ต่อเลเวล L (ก่อนคูณ archetype) | `HP = 120 + 30*(L-1)` · `ATK = 12 + 3*(L-1)` · `DEF = 5 + 2*(L-1)` | PLACEHOLDER | `Monsters.STAT_CURVE` |
+| ตัวคูณ archetype (HP / ATK / DEF) | Melee 1.0/1.0/1.0 · Ranged 0.7/1.1/0.6 · Support 0.8/0.6/0.8 · Mini-Boss 8.0/2.0/1.5 | PLACEHOLDER | `Monsters.ARCHETYPES` |
+| ระยะตี / คูลดาวน์ / พฤติกรรม | Melee 6 (1.5s) · Ranged 30 / รักษาระยะ ≥ 15 (1.5s) · Support บัฟ ATK +20% 8s รัศมี 25 ทุก 10s (1.5s) · Mini-Boss 8 (2.0s) | PLACEHOLDER | `Monsters.ARCHETYPES` |
+| ตัวคูณ EXP ต่อ archetype | Melee/Ranged/Support ×1.0 · Mini-Boss ×5.0 (คูณ `expFromMonster(L)`) | PLACEHOLDER | `expMultiplier` |
+| AggroRange / LeashRange | Aggro 40 studs · Leash 80 studs (กลับบ้าน + ฟื้น HP เต็ม) | PLACEHOLDER | `Monsters.GLOBAL` |
+| จำนวนมอนสเตอร์สูงสุดที่เกิดพร้อมกันต่อ server | 200 | PLACEHOLDER | `MAX_MONSTERS_PER_SERVER` (สอดคล้อง AGENT §9) |
+| ค่าต่อสู้ผู้เล่นชั่วคราว (Basic Attack) | ระยะ 10 studs · คูลดาวน์ 0.6s · Base AP 25 / DP 10 / Acc 100 / CritScore 25 | PLACEHOLDER | `Monsters.PLAYER_COMBAT` (ใช้ชั่วคราวก่อนมีระบบอุปกรณ์) |
 
 ---
 
@@ -378,6 +384,7 @@ end
 | `Movement:SprintIntent` | RE · C→S | token bucket capacity 10, refill 5 token/วินาที |
 | `Movement:CrouchIntent` | RE · C→S | token bucket capacity 10, refill 5 token/วินาที |
 | `Movement:DodgeIntent` | RE · C→S | token bucket capacity 2, refill 1 token/วินาที |
+| `Combat:BasicAttackIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
 | `Stats:Snapshot` | RE · S→C | ส่งทุก **0.1 วินาที (10 Hz)** เฉพาะเมื่อค่าเปลี่ยน · `FireClient` เฉพาะเจ้าของ |
 
 > token bucket: เริ่มเต็ม capacity, คำขอที่ถูกปฏิเสธไม่หัก token · ค่าทั้งหมดอยู่ใน `src/shared/Config/Balance.luau` (`Balance.Net`) · Rate limit เป็นเพียงด่านกัน spam — การตัดสินผลเกม (Stamina พอ/ไม่พอ, Exhausted) ยังเป็นของ `StatsService`

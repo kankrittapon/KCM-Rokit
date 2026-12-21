@@ -158,6 +158,20 @@ function StatsService:_recalculate(state: RuntimeState, now: number?)
 
 	state.stamina.max = newDerived.maxStamina
 	state.stamina.current = math.clamp(state.stamina.current + staminaDelta, 0, newDerived.maxStamina)
+	self:_syncHealth(state)
+end
+
+function StatsService:_syncHealth(state: RuntimeState)
+	local humanoid = state.humanoid
+	if humanoid == nil or humanoid.Parent == nil then
+		return
+	end
+	if humanoid.MaxHealth ~= state.derived.maxHp then
+		humanoid.MaxHealth = state.derived.maxHp
+	end
+	if humanoid.Health ~= state.currentHp then
+		humanoid.Health = state.currentHp
+	end
 end
 
 function StatsService:_markDirty(player: Player)
@@ -211,6 +225,7 @@ function StatsService:_bindHumanoid(state: RuntimeState, humanoid: Humanoid)
 		end
 		self:_syncWalkSpeed(state)
 	end)
+	self:_syncHealth(state)
 	self:_syncWalkSpeed(state)
 end
 
@@ -221,9 +236,20 @@ function StatsService:_onCharacterAdded(state: RuntimeState, character: Model)
 	end
 	state.humanoid = nil
 	state.appliedWalkSpeed = nil
-	-- ตาย/เกิดใหม่ → กลับเป็นยืนเสมอ
+	-- ตาย/เกิดใหม่ → กลับเป็นยืนและฟื้น HP/MP เต็ม (ไม่มี passive regen ระหว่างเล่น — AGENT §1 ข้อ 4)
 	state.crouching = false
 	state.sprinting = false
+	state.currentHp = state.derived.maxHp
+	state.currentMp = state.derived.maxMp
+
+	-- ลบสคริปต์ Health regen พื้นฐานของ Roblox เพื่อยึดกฎห้าม passive HP regen
+	local findChild = (character :: any).FindFirstChild
+	if type(findChild) == "function" then
+		local defaultHealthScript = character:FindFirstChild("Health")
+		if defaultHealthScript ~= nil and defaultHealthScript:IsA("Script") then
+			defaultHealthScript:Destroy()
+		end
+	end
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid ~= nil then
@@ -523,6 +549,23 @@ function StatsService:SetAttacking(player: Player, attacking: boolean): boolean
 		return false
 	end
 	state.attacking = attacking
+	return true
+end
+
+-- หัก HP ผู้เล่นฝั่ง Server (ไม่มี passive regen — ตายเมื่อเหลือ 0 และฟื้นเต็มตอนเกิดใหม่)
+function StatsService:DamagePlayer(player: Player, amount: number): boolean
+	assert(
+		type(amount) == "number" and amount >= 0 and amount == amount and amount ~= math.huge,
+		"StatsService.DamagePlayer: amount must be a finite number >= 0"
+	)
+
+	local state = states[player]
+	if state == nil or state.currentHp <= 0 then
+		return false
+	end
+
+	state.currentHp = math.max(0, state.currentHp - amount)
+	self:_syncHealth(state)
 	return true
 end
 

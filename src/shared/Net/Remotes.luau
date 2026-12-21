@@ -12,7 +12,13 @@ local RunService = game:GetService("RunService")
 
 local FOLDER_NAME = "Remotes"
 
-export type RemoteKey = "SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "StatsSnapshot"
+export type RemoteKey =
+	"SprintIntent"
+	| "CrouchIntent"
+	| "DodgeIntent"
+	| "DodgeApproved"
+	| "BasicAttackIntent"
+	| "StatsSnapshot"
 export type RemoteMap = { [RemoteKey]: RemoteEvent }
 
 -- ชื่อ Remote ใช้รูปแบบ <Domain>:<Action> (AGENT §4)
@@ -21,11 +27,13 @@ local Names: { [RemoteKey]: string } = {
 	CrouchIntent = "Movement:CrouchIntent",
 	DodgeIntent = "Movement:DodgeIntent",
 	DodgeApproved = "Movement:DodgeApproved",
+	BasicAttackIntent = "Combat:BasicAttackIntent",
 	StatsSnapshot = "Stats:Snapshot",
 }
 
 -- ลำดับการสร้าง ( deterministic )
-local KEY_ORDER: { RemoteKey } = { "SprintIntent", "CrouchIntent", "DodgeIntent", "DodgeApproved", "StatsSnapshot" }
+local KEY_ORDER: { RemoteKey } =
+	{ "SprintIntent", "CrouchIntent", "DodgeIntent", "DodgeApproved", "BasicAttackIntent", "StatsSnapshot" }
 
 local Remotes = {}
 

@@ -35,6 +35,12 @@ export type DodgeIntentValidation = {
 	reason: string?,
 }
 
+export type BasicAttackIntentValidation = {
+	ok: boolean,
+	targetId: string?,
+	reason: string?,
+}
+
 export type DodgeApprovedData = {
 	direction: DodgeDirection,
 	style: DodgeStyle,
@@ -84,6 +90,8 @@ local SNAPSHOT_SCHEMA: { [string]: string } = {
 local SPRINT_KEYS = { v = true, sprinting = true }
 local CROUCH_KEYS = { v = true, crouching = true }
 local DODGE_KEYS = { v = true, direction = true }
+local BASIC_ATTACK_KEYS = { v = true, targetId = true }
+local MAX_TARGET_ID_LENGTH = 64
 local DODGE_APPROVED_KEYS = { v = true, direction = true, style = true }
 local DODGE_STYLES: { [string]: boolean } = {
 	Step = true,
@@ -173,6 +181,28 @@ function RemoteProtocol.ValidateDodgeIntent(payload: any): DodgeIntentValidation
 	return { ok = true, direction = payload.direction :: DodgeDirection }
 end
 
+-- BasicAttackIntent: ต้องเป็น { v = PAYLOAD_VERSION, targetId = non-empty string } เท่านั้น
+function RemoteProtocol.ValidateBasicAttackIntent(payload: any): BasicAttackIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+
+	local keysOk, keysReason = hasOnlyKeys(payload, BASIC_ATTACK_KEYS)
+	if not keysOk then
+		return { ok = false, reason = keysReason or "unexpected_field" }
+	end
+
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "unsupported_version" }
+	end
+
+	if type(payload.targetId) ~= "string" or #payload.targetId == 0 or #payload.targetId > MAX_TARGET_ID_LENGTH then
+		return { ok = false, reason = "invalid_target_id" }
+	end
+
+	return { ok = true, targetId = payload.targetId }
+end
+
 -- Client: สร้าง payload (ใช้ฟังก์ชันนี้แทนการเขียนตารางเอง)
 function RemoteProtocol.BuildSprintIntent(sprinting: boolean): { v: number, sprinting: boolean }
 	assert(type(sprinting) == "boolean", "RemoteProtocol.BuildSprintIntent: sprinting must be boolean")
@@ -187,6 +217,14 @@ end
 function RemoteProtocol.BuildDodgeIntent(direction: DodgeDirection): { v: number, direction: DodgeDirection }
 	assert(DodgeMath.IsDirection(direction), "RemoteProtocol.BuildDodgeIntent: invalid direction")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, direction = direction }
+end
+
+function RemoteProtocol.BuildBasicAttackIntent(targetId: string): { v: number, targetId: string }
+	assert(
+		type(targetId) == "string" and #targetId > 0 and #targetId <= MAX_TARGET_ID_LENGTH,
+		"RemoteProtocol.BuildBasicAttackIntent: targetId must be a non-empty string"
+	)
+	return { v = RemoteProtocol.PAYLOAD_VERSION, targetId = targetId }
 end
 
 -- Server: ส่งคำอนุมัติการหลบให้ Client เจ้าของ พร้อมชนิดท่า ("Step" | "Roll") ที่ Server เลือกเอง

@@ -89,6 +89,16 @@ function suite.run()
 	badDodge = RemoteProtocol.ValidateDodgeIntent("dodge")
 	check(not badDodge.ok and badDodge.reason == "payload_not_table")
 
+	-- BasicAttackIntent: { v = 3, targetId = non-empty string } เท่านั้น (ห้ามส่ง damage จาก Client)
+	local atkVal = RemoteProtocol.ValidateBasicAttackIntent(RemoteProtocol.BuildBasicAttackIntent("zone_Melee_1"))
+	check(atkVal.ok and atkVal.targetId == "zone_Melee_1")
+	local badAtk = RemoteProtocol.ValidateBasicAttackIntent({ v = v, targetId = "" })
+	check(not badAtk.ok and badAtk.reason == "invalid_target_id")
+	badAtk = RemoteProtocol.ValidateBasicAttackIntent({ v = v, targetId = "m1", damage = 999 })
+	check(not badAtk.ok and badAtk.reason == "unexpected_field")
+	badAtk = RemoteProtocol.ValidateBasicAttackIntent({ v = 2, targetId = "m1" })
+	check(not badAtk.ok and badAtk.reason == "unsupported_version")
+
 	-- Build / Encode / Decode round-trip
 	validation = RemoteProtocol.ValidateSprintIntent(RemoteProtocol.BuildSprintIntent(true))
 	check(validation.ok and validation.sprinting == true)

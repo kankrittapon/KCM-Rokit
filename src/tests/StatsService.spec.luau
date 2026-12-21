@@ -58,6 +58,8 @@ local function makeHumanoid(initialWalkSpeed: number)
 	local died = makeSignal()
 	local raw = {
 		WalkSpeed = initialWalkSpeed,
+		MaxHealth = 100,
+		Health = 100,
 		Parent = {} :: any,
 		Died = died,
 		writes = 0,
@@ -309,7 +311,11 @@ function suite.run()
 	check(not statsService:GetState(player).sprinting and statsService:IsCrouching(player))
 	check(hum1Raw.WalkSpeed == Balance.Movement.CROUCH_SPEED)
 
-	-- ตายตอนนั่ง → กลับเป็นยืน, เกิดใหม่ได้ WalkSpeed ที่ถูกต้อง (รวมบัฟที่ยังค้างอยู่)
+	-- ตายตอนนั่ง → กลับเป็นยืน, เกิดใหม่ได้ WalkSpeed ที่ถูกต้อง (รวมบัฟที่ยังค้างอยู่) และ HP ฟื้นเต็ม
+	check(statsService:DamagePlayer(player, 200))
+	check(statsService:GetState(player).currentHp == hum1Raw.Health)
+	check(hum1Raw.Health == statsService:GetState(player).maxHp - 200)
+
 	hum1Raw.Died:Fire()
 	check(not statsService:IsCrouching(player))
 	check(statsService:AddModifier(player, { id = "respawn_buff", stat = "moveSpeed", kind = "mul", value = 1.25 }))
@@ -319,6 +325,7 @@ function suite.run()
 	charAddedSignal:Fire(char2)
 	check(not statsService:IsCrouching(player))
 	check(hum2Raw.WalkSpeed == 20 and hum2Raw.writes == 1)
+	check(hum2Raw.Health == statsService:GetState(player).maxHp)
 
 	-- 8) DetachPlayer ต้อง disconnect CharacterAdded และ Died
 	check(charAddedSignal:ListenerCount() == 1)

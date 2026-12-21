@@ -30,11 +30,13 @@ local RemoteService = {
 }
 
 local statsService: any = nil
+local monsterService: any = nil
 local remotes: Remotes.RemoteMap? = nil
 local connections: { RBXScriptConnection } = {}
 local sprintLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local crouchLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local dodgeLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
+local basicAttackLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local lastSnapshots: { [Player]: RemoteProtocol.Snapshot } = {}
 local cancelSnapshotTick: (() -> ())? = nil
 
@@ -44,6 +46,7 @@ end
 
 function RemoteService:Init()
 	statsService = ServiceRegistry.get("StatsService")
+	monsterService = ServiceRegistry.get("MonsterService")
 	remotes = Remotes.CreateAll()
 end
 
@@ -74,6 +77,12 @@ function RemoteService:Start()
 	)
 	table.insert(
 		connections,
+		map.BasicAttackIntent.OnServerEvent:Connect(function(player: Player, payload: any)
+			self:_onBasicAttackIntent(player, payload)
+		end)
+	)
+	table.insert(
+		connections,
 		Players.PlayerRemoving:Connect(function(player: Player)
 			self:_clearPlayer(player)
 		end)
@@ -99,6 +108,7 @@ function RemoteService:Stop()
 	sprintLimiter:Clear()
 	crouchLimiter:Clear()
 	dodgeLimiter:Clear()
+	basicAttackLimiter:Clear()
 end
 
 function RemoteService:_clearPlayer(player: Player)
@@ -107,6 +117,7 @@ function RemoteService:_clearPlayer(player: Player)
 	sprintLimiter:Remove(key)
 	crouchLimiter:Remove(key)
 	dodgeLimiter:Remove(key)
+	basicAttackLimiter:Remove(key)
 end
 
 -- reject เงียบ ๆ ต่อ Client + log ฝั่ง Server เท่านั้น (ไม่ error กลับไปหา Client)
@@ -193,6 +204,32 @@ function RemoteService:_onDodgeIntent(player: Player, payload: any)
 			player,
 			RemoteProtocol.EncodeDodgeApproved(validation.direction :: RemoteProtocol.DodgeDirection, style)
 		)
+	end
+end
+
+function RemoteService:_onBasicAttackIntent(player: Player, payload: any)
+	local remoteName = Remotes.Names.BasicAttackIntent
+
+	local validation = RemoteProtocol.ValidateBasicAttackIntent(payload)
+	if not validation.ok then
+		self:_reject(player, remoteName, validation.reason or "invalid_payload")
+		return
+	end
+
+	if statsService:GetState(player) == nil then
+		self:_reject(player, remoteName, "not_loaded")
+		return
+	end
+
+	local limit = Balance.Net.RATE_LIMITS.BASIC_ATTACK_INTENT
+	if not basicAttackLimiter:Check(userKey(player), limit, os.clock()) then
+		self:_reject(player, remoteName, "rate_limited")
+		return
+	end
+
+	local ok, reason = monsterService:HandlePlayerBasicAttack(player, validation.targetId :: string)
+	if not ok and reason ~= nil and reason ~= "cooldown" then
+		self:_reject(player, remoteName, reason)
 	end
 end
 
