@@ -136,6 +136,7 @@ StatsService:AddExp(player: Player, amount: number): ExpResult?   -- amount เ�
 StatsService:SetSecondaryLevel(player: Player, stat: "health" | "breath" | "strength", level: number): boolean
 StatsService:AddSecondaryLevel(player: Player, stat: string, amount: number?): number?  -- คืนเลเวลใหม่ หรือ nil ถ้าตัน
 StatsService:CanSprint(player: Player): boolean
+StatsService:CanJump(player: Player): boolean
 StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 StatsService:SetAttacking(player: Player, attacking: boolean): boolean
 StatsService:ConsumeStamina(player: Player, action: "Dodge" | "Jump" | "MobilitySkill", mobilityCost: number?): boolean
@@ -155,6 +156,7 @@ StatsService:ConsumeStamina(player: Player, action: "Dodge" | "Jump" | "Mobility
 
 - `AddExp` เลื่อนหลายเลเวลได้ในครั้งเดียว · เลเวลขึ้นแล้วจะเพิ่ม current ตามส่วนต่าง max (ไม่ฮีลเต็มหลอด) · mark dirty ให้ DataService
 - Stamina tick 10 Hz ผ่าน `Scheduler.every` (fixed dt 0.1) — Sprint หัก 65/s, regen 120/s (idle) / 40/s (attacking), delay 0.8 วิ, Exhausted ต้องฟื้นเกิน 20% ก่อนวิ่ง/แดช
+- บังคับ Stamina ของการกระโดดฝั่ง Server: เมื่อ `not StaminaModel:CanJump(state.stamina)` (`current < Balance.Stamina.COST_JUMP`) ตั้ง `Humanoid.JumpHeight = 0` และคืนค่า `JumpHeight` เดิมเมื่อ Stamina พอ — ตั้งค่าเฉพาะตอนสถานะเปลี่ยนใน tick ของ `StatsService` และรองรับ `CharacterAdded`
 - `StatsService` ยังไม่รับผิดชอบ HP/MP regen (ไม่มี passive regen) — AutoPotionService จะเรียกใช้ในอนาคต
 
 **CombatService** (`src/server/Services/CombatService.luau`)
@@ -194,7 +196,7 @@ type AttackResult = {
 |---|---|---|
 | `Progression.luau` | `Progression.new(Balance)` | `AddExp(level, exp, gain)`, `TotalExpToLevel(targetLevel)` |
 | `StatsCalc.luau` | `StatsCalc.new(Balance)` | `Compute(level, { health, breath, strength })` → max HP/MP/Stamina/Weight + bonus |
-| `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
+| `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `CanJump`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
 | `ProfileMigrate.luau` | `ProfileMigrate.new(Balance, PlayerData, migrations)` | `Migrate(raw, now)` — migration chain + sanitize (กัน NaN/±inf/ชนิดผิด/นอกช่วง); `DataService:_migrate` เรียกตัวนี้ |
 
@@ -221,9 +223,9 @@ type AttackResult = {
 | Controller | หน้าที่ | API |
 |---|---|---|
 | `StatsController` | ฟัง `Stats:Snapshot` → ตรวจด้วย `RemoteProtocol.DecodeSnapshot` → เก็บ snapshot ล่าสุด (payload เสีย = ignore) | `GetSnapshot(): Snapshot?` |
-| `MovementController` | ส่ง intent ผ่าน `BuildSprintIntent` / `BuildEmptyIntent` — ส่งได้แค่ boolean / intent ว่าง ไม่มีตัวเลข | `SetSprinting(sprinting: boolean)`, `RequestJump()`, `RequestDodge()` |
+| `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint เฉพาะตอนเปลี่ยนสถานะ, Q = Dodge, `Humanoid.StateChanged == Jumping` = Jump, ข้าม `InputBegan` เมื่อ `gameProcessedEvent == true`, หยุดวิ่งเมื่อปล่อย Shift/ตาย/เสีย focus, รองรับ `CharacterAdded`) และส่ง intent ผ่าน `BuildSprintIntent` / `BuildEmptyIntent` — ไม่มีตัวเลข | `SetSprinting(sprinting: boolean)`, `RequestJump()`, `RequestDodge()` |
 
-> `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · การผูกปุ่ม/input และ UI ยังไม่ทำใน core v1
+> `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · UI แถบ Stamina, WalkSpeed ตอน sprint, แรงผลัก/ท่า Dodge และ MobilitySkill ยังไม่ทำ
 
 ---
 

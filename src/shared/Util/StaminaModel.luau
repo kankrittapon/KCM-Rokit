@@ -18,6 +18,7 @@ export type StaminaAction = "Dodge" | "Jump" | "MobilitySkill"
 export type StaminaModel = {
 	New: (self: StaminaModel, maxStamina: number) -> State,
 	CanSprint: (self: StaminaModel, state: State) -> boolean,
+	CanJump: (self: StaminaModel, state: State) -> boolean,
 	MarkSprintStop: (self: StaminaModel, state: State) -> (),
 	DrainSprint: (self: StaminaModel, state: State, dt: number) -> number,
 	Consume: (self: StaminaModel, state: State, action: StaminaAction, mobilityCost: number?) -> boolean,
@@ -44,6 +45,11 @@ function StaminaModel.new(balance: any): StaminaModel
 
 	function instance:CanSprint(state: State): boolean
 		return not state.exhausted and state.current > 0
+	end
+
+	-- กระโดดได้เมื่อ Stamina ปัจจุบัน >= COST_JUMP (สอดคล้องกับ Consume("Jump"))
+	function instance:CanJump(state: State): boolean
+		return state.current >= config.COST_JUMP
 	end
 
 	function instance:MarkSprintStop(state: State)

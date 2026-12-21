@@ -79,6 +79,24 @@ function suite.run()
 	check(not pcall(function()
 		StaminaModel:Consume(state6, "MobilitySkill", 251)
 	end))
+
+	-- CanJump: ตัดสินจาก Stamina ปัจจุบัน >= COST_JUMP (50)
+	local state7 = StaminaModel:New(1000)
+	check(StaminaModel:CanJump(state7))
+	state7.current = Balance.Stamina.COST_JUMP
+	check(StaminaModel:CanJump(state7))
+	state7.current = Balance.Stamina.COST_JUMP - 0.1
+	check(not StaminaModel:CanJump(state7))
+	state7.current = 0
+	state7.exhausted = true
+	check(not StaminaModel:CanJump(state7))
+
+	-- ฟื้นกลับมาถึง COST_JUMP แล้วกระโดดได้ แม้ยังติด exhausted (exhausted กันเฉพาะวิ่ง/แดช/สกิลเคลื่อนที่)
+	state7.regenDelay = 0
+	StaminaModel:Tick(state7, 0.5, false) -- +60 >= 50 แต่ < 200 (20%)
+	check(state7.exhausted and StaminaModel:CanJump(state7))
+	check(StaminaModel:Consume(state7, "Jump"))
+	check(state7.current == 10 and not StaminaModel:CanJump(state7))
 end
 
 return suite

@@ -39,6 +39,10 @@ type RuntimeState = {
 	stamina: StaminaModelModule.State,
 	sprinting: boolean,
 	attacking: boolean,
+	characterConnection: RBXScriptConnection?,
+	humanoid: Humanoid?,
+	defaultJumpHeight: number?,
+	canJumpApplied: boolean?,
 }
 
 export type RuntimeSnapshot = {
@@ -87,6 +91,12 @@ function StatsService:Stop()
 		cancelTick()
 		cancelTick = nil
 	end
+	for _, state in pairs(states) do
+		if state.characterConnection ~= nil then
+			state.characterConnection:Disconnect()
+			state.characterConnection = nil
+		end
+	end
 	table.clear(states)
 end
 
@@ -115,7 +125,69 @@ function StatsService:_markDirty(player: Player)
 	ServiceRegistry.get("DataService"):MarkDirty(player)
 end
 
+function StatsService:_bindHumanoid(state: RuntimeState, humanoid: Humanoid)
+	state.humanoid = humanoid
+	state.defaultJumpHeight = humanoid.JumpHeight
+	if StaminaModel:CanJump(state.stamina) then
+		state.canJumpApplied = true
+	else
+		humanoid.JumpHeight = 0
+		state.canJumpApplied = false
+	end
+end
+
+function StatsService:_onCharacterAdded(state: RuntimeState, character: Model)
+	state.humanoid = nil
+	state.defaultJumpHeight = nil
+	state.canJumpApplied = nil
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid ~= nil then
+		self:_bindHumanoid(state, humanoid)
+		return
+	end
+
+	task.spawn(function()
+		local found = character:WaitForChild("Humanoid", 10)
+		if states[state.player] ~= state or state.player.Character ~= character then
+			return
+		end
+		if found ~= nil and found:IsA("Humanoid") then
+			self:_bindHumanoid(state, found)
+		end
+	end)
+end
+
+-- ตั้ง Humanoid.JumpHeight เฉพาะตอนสถานะกระโดดได้/ไม่ได้เปลี่ยน (ไม่ set ซ้ำทุก tick)
+function StatsService:_syncJumpAbility(state: RuntimeState)
+	local humanoid = state.humanoid
+	local defaultJumpHeight = state.defaultJumpHeight
+	if humanoid == nil or defaultJumpHeight == nil then
+		return
+	end
+
+	if humanoid.Parent == nil then
+		state.humanoid = nil
+		state.defaultJumpHeight = nil
+		state.canJumpApplied = nil
+		return
+	end
+
+	local canJump = StaminaModel:CanJump(state.stamina)
+	if state.canJumpApplied == canJump then
+		return
+	end
+
+	state.canJumpApplied = canJump
+	humanoid.JumpHeight = if canJump then defaultJumpHeight else 0
+end
+
 function StatsService:AttachPlayer(player: Player, data: PlayerData.PlayerData)
+	local existing = states[player]
+	if existing ~= nil and existing.characterConnection ~= nil then
+		existing.characterConnection:Disconnect()
+	end
+
 	local derived = StatsCalc:Compute(data.level, data.stats)
 	local state: RuntimeState = {
 		player = player,
@@ -126,12 +198,30 @@ function StatsService:AttachPlayer(player: Player, data: PlayerData.PlayerData)
 		stamina = StaminaModel:New(derived.maxStamina),
 		sprinting = false,
 		attacking = false,
+		characterConnection = nil,
+		humanoid = nil,
+		defaultJumpHeight = nil,
+		canJumpApplied = nil,
 	}
 	states[player] = state
+
+	state.characterConnection = player.CharacterAdded:Connect(function(character: Model)
+		self:_onCharacterAdded(state, character)
+	end)
+	if player.Character ~= nil then
+		self:_onCharacterAdded(state, player.Character)
+	end
 end
 
 function StatsService:DetachPlayer(player: Player)
-	states[player] = nil
+	local state = states[player]
+	if state ~= nil then
+		if state.characterConnection ~= nil then
+			state.characterConnection:Disconnect()
+			state.characterConnection = nil
+		end
+		states[player] = nil
+	end
 end
 
 function StatsService:GetDerivedStats(player: Player): StatsCalcModule.Derived?
@@ -256,6 +346,14 @@ function StatsService:CanSprint(player: Player): boolean
 	return StaminaModel:CanSprint(state.stamina)
 end
 
+function StatsService:CanJump(player: Player): boolean
+	local state = states[player]
+	if state == nil then
+		return false
+	end
+	return StaminaModel:CanJump(state.stamina)
+end
+
 -- Client แจ้ง intent วิ่ง/หยุดวิ่ง — Server เป็นผู้ตัดสินและหัก Stamina ใน _tick
 function StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 	local state = states[player]
@@ -298,7 +396,11 @@ function StatsService:ConsumeStamina(
 	if state == nil then
 		return false
 	end
-	return StaminaModel:Consume(state.stamina, action, mobilityCost)
+	local consumed = StaminaModel:Consume(state.stamina, action, mobilityCost)
+	if consumed then
+		self:_syncJumpAbility(state)
+	end
+	return consumed
 end
 
 function StatsService:_tick(dt: number)
@@ -311,6 +413,7 @@ function StatsService:_tick(dt: number)
 		else
 			StaminaModel:Tick(state.stamina, dt, state.attacking)
 		end
+		self:_syncJumpAbility(state)
 	end
 end
 
