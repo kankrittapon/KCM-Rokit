@@ -10,6 +10,9 @@
 ]]
 
 local RunService = game:GetService("RunService")
+local Logger = require(script.Parent:WaitForChild("Logger") :: ModuleScript)
+
+local log = Logger.scope("Scheduler")
 
 export type Entry = {
 	interval: number,
@@ -53,7 +56,11 @@ function Scheduler.start()
 				entry.accumulator += dt
 				if entry.accumulator >= entry.interval then
 					entry.accumulator = 0
-					entry.callback(dt)
+					-- กัน callback เดียวพังแล้วลาก entry อื่น ๆ ใน Heartbeat เดียวกันพังตาม
+					local ok, err = pcall(entry.callback, dt)
+					if not ok then
+						log.error("scheduled callback failed", { err = tostring(err) })
+					end
 				end
 			end
 		end

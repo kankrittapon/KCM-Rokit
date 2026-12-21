@@ -20,6 +20,7 @@ local Logger = require(Core:WaitForChild("Logger") :: ModuleScript)
 local Scheduler = require(Core:WaitForChild("Scheduler") :: ModuleScript)
 local Balance = require(Shared:WaitForChild("Config"):WaitForChild("Balance") :: ModuleScript)
 local PlayerData = require(Shared:WaitForChild("Types"):WaitForChild("PlayerData") :: ModuleScript)
+local ProfileMigrateModule = require(Shared:WaitForChild("Util"):WaitForChild("ProfileMigrate") :: ModuleScript)
 
 local log = Logger.scope("DataService")
 
@@ -46,6 +47,7 @@ type Session = {
 
 -- Migration idempotent: key = schemaVersion เดิม -> คืนข้อมูลเวอร์ชันใหม่
 local MIGRATIONS: { [number]: (any) -> any } = {}
+local profileMigrator = ProfileMigrateModule.new(Balance, PlayerData, MIGRATIONS)
 
 local DataService = {
 	Name = "DataService",
@@ -57,15 +59,6 @@ local useDataStore = false
 local cancelAutosave: (() -> ())? = nil
 local autosaving = false
 local closeBound = false
-
-local function cloneTable(value: any): any
-	-- copy แบบตื้นพอสำหรับ stats/default fields; ข้อมูลจริงถูก serialize ตอน UpdateAsync
-	if type(value) ~= "table" then
-		return value
-	end
-
-	return table.clone(value)
-end
 
 function DataService:Init()
 	useDataStore = (not RunService:IsStudio()) or USE_DATASTORE_IN_STUDIO
@@ -135,56 +128,9 @@ function DataService:Stop()
 	end
 end
 
+-- ตรรกะ migration/sanitize อยู่ใน Shared/Util/ProfileMigrate (pure — มี unit test ด้วย Lune)
 function DataService:_migrate(raw: any): PlayerData.PlayerData
-	assert(type(raw) == "table", "DataService: profile is not a table")
-
-	local version = if type(raw.schemaVersion) == "number" then math.floor(raw.schemaVersion) else 1
-	if version > PlayerData.SCHEMA_VERSION then
-		error(string.format("unsupported future schemaVersion %d", version))
-	end
-
-	local data = raw
-	while version < PlayerData.SCHEMA_VERSION do
-		local migrate = MIGRATIONS[version]
-		if migrate ~= nil then
-			data = migrate(data)
-		end
-		version += 1
-		data.schemaVersion = version
-	end
-
-	local defaults = PlayerData.CreateDefault(os.time())
-	for key, default in pairs(defaults) do
-		if data[key] == nil then
-			data[key] = cloneTable(default)
-		end
-	end
-
-	-- sanitize ค่าหลักไม่ให้หลุดช่วง (ข้อมูลเก่าหรือข้อมูลเสีย)
-	data.level = math.clamp(if type(data.level) == "number" then math.floor(data.level) else 1, 1, Balance.MAX_LEVEL)
-	data.exp = math.max(0, if type(data.exp) == "number" then math.floor(data.exp) else 0)
-	data.gold = math.max(0, if type(data.gold) == "number" then math.floor(data.gold) else 0)
-	data.karma = if type(data.karma) == "number" then math.floor(data.karma) else 0
-
-	if type(data.stats) ~= "table" then
-		data.stats = {}
-	end
-	for _, key in { "health", "breath", "strength" } do
-		local value = data.stats[key]
-		if type(value) ~= "number" or value ~= value then
-			value = defaults.stats[key]
-		end
-		data.stats[key] = math.clamp(math.floor(value), 1, Balance.Stats.SECONDARY.MAX_LEVEL)
-	end
-
-	for _, key in { "inventory", "storage", "family", "enchant", "pets", "fairy" } do
-		if type(data[key]) ~= "table" then
-			data[key] = {}
-		end
-	end
-
-	data.schemaVersion = PlayerData.SCHEMA_VERSION
-	return data
+	return profileMigrator:Migrate(raw, os.time())
 end
 
 function DataService:_acquireLock(userId: number, token: string): any?

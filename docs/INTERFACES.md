@@ -3,7 +3,7 @@
 > ไฟล์นี้คือ **สัญญาที่ทุก Agent ต้องถือปฏิบัติ** ตามกฎ *Do Not Break Interfaces* ใน `AGENT.md §11`
 > การเปลี่ยนชื่อฟังก์ชัน, พารามิเตอร์, payload หรือ schema ในไฟล์นี้ **ต้องอัปเดตไฟล์นี้ใน commit เดียวกันเสมอ**
 
-**สถานะของเอกสาร:** v0.2 (Core Services มีโค้ดแล้ว — DataService, StatsService, PlayerService, CombatService)
+**สถานะของเอกสาร:** v0.3 (Core Services + Remote/Controller layer: DataService, StatsService, PlayerService, CombatService, RemoteService, controllers ใน `src/client/Controllers/`)
 **อัปเดตล่าสุด:** 2026-12-21
 
 ---
@@ -75,6 +75,7 @@ log.error("message", fields?)
 | `PlayerService` | join/leave, lifecycle ของตัวละคร | AGENT §6 | ✅ implemented |
 | `StatsService` | Primary stats (HP/MP/Stamina base + growth), Secondary stats (Health/Breath/Strength), Stamina regen/cost, การเพิ่ม EXP/เลเวล | AGENT §2.2 · BALANCE §2.1 | ✅ implemented |
 | `CombatService` | Base Damage, Crit, Hit Chance, Damage Cap (ZoneCap), Gear Score | Structure §2–§3 · BALANCE §2.2 | ✅ implemented (pure calculation — ยังไม่มี remote/handler) |
+| `RemoteService` | รับ intent จาก Client (Movement) + ส่ง `Stats:Snapshot` — validation, loaded check, rate limit ผ่าน `Remotes`/`RemoteProtocol`/`RateLimiter` | INTERFACES §3.4 · AGENT §5, §8 | ✅ implemented |
 | `EconomyService` | เงินตรา, ledger, transaction | AGENT §7 | planned |
 | `InventoryService` | 4 ประเภทที่เก็บของ + น้ำหนัก/ช่อง (น้ำหนักสูงสุดมาจาก Max Weight = BaseWeight + StrengthLv × 15) | AGENT §2.4 · BALANCE §2.1.3 | planned |
 | `MarketplaceService` | ตลาดกลาง + escrow | AGENT §7 | planned |
@@ -109,7 +110,7 @@ DataService:SaveAll(releaseLocks: boolean?)                 -- autosave ใช�
 - Session lock: `UpdateAsync` + token + TTL 90 วิ · autosave ทุก 60 วิ · retry 3 ครั้ง · เก็บ backup 1 ชุดใน record เดียวกัน
 - Studio (`RunService:IsStudio()`) ใช้ in-memory profile โดยค่าเริ่มต้น — ตั้ง `USE_DATASTORE_IN_STUDIO = true` ใน DataService เพื่อทดสอบ DataStore
 - ยังไม่เพิ่ม dependency ProfileStore/ProfileService (ต้องขออนุมัติก่อน) — DataService ห่อ DataStore เองไว้เผื่อเปลี่ยน adapter ภายหลัง
-- Migration: `MIGRATIONS[oldVersion]` ใน DataService + bump `PlayerData.SCHEMA_VERSION`
+- Migration: `MIGRATIONS[oldVersion]` ใน DataService + bump `PlayerData.SCHEMA_VERSION` · ตรรกะ migrate/sanitize อยู่ใน `src/shared/Util/ProfileMigrate.luau` (pure — มี spec ใน `src/tests/Migration.spec.luau`)
 
 **PlayerService** (`src/server/Services/PlayerService.luau`)
 
@@ -120,6 +121,7 @@ PlayerService:GetProfile(player: Player): PlayerData?        -- คืน profil
 - `PlayerAdded` → `DataService:LoadProfile` → `StatsService:AttachPlayer`
 - `PlayerRemoving` → `StatsService:DetachPlayer` → `DataService:ReleaseProfile`
 - โหลดไม่สำเร็จ → kick ผู้เล่นพร้อมข้อความ (ไม่ปล่อยเข้าเกมด้วยข้อมูลว่าง)
+- `loadingPlayers` กัน `PlayerAdded` ซ้ำระหว่าง yield และ `leavingPlayers` ถูกล้างทุกเส้นทาง (ไม่ค้างใน memory) — ผู้เล่นออกระหว่างโหลดจะถูก release profile ทันทีที่โหลดเสร็จ
 
 **StatsService** (`src/server/Services/StatsService.luau`)
 
@@ -174,6 +176,16 @@ type AttackResult = {
 - `zoneCap` ไม่ส่ง = ไม่หัก Damage Cap · ZoneCap ต่อโซน = TBD (ผู้ใช้กำหนดภายหลัง)
 - `AttackResult.damage` เป็นทศนิยมได้ (การปัดเศษ = TBD)
 
+**RemoteService** (`src/server/Services/RemoteService.luau`)
+
+- boot: `Init` เรียก `Remotes.CreateAll()` สร้าง `ReplicatedStorage/Remotes` + RemoteEvent ทุกตัว (จุดเดียวในเกม)
+- handler ทุกตัวตรวจตามลำดับ: **validate payload → ผู้เล่น loaded (`StatsService:GetState ~= nil`) → rate limit (token bucket ต่อผู้เล่นต่อ remote) → เรียก `StatsService`**
+- reject เงียบ ๆ ต่อ Client + log `warn` ผ่าน `Logger.scope("RemoteService")` (`userId`, `remote`, `reason`) — `AntiCheatService` ยังเป็น planned
+- `StatsService:SetSprinting` คืน `false` (Stamina ไม่พอ/Exhausted) และ `ConsumeStamina` คืน `false` = ผลปกติของเกม ไม่ log ว่า reject
+- `Stats:Snapshot`: `Scheduler.every(Balance.Net.SNAPSHOT_INTERVAL_SECONDS, ...)` → เทียบกับ snapshot ที่ส่งล่าสุดด้วย `RemoteProtocol.SnapshotChanged` → ส่งเฉพาะเมื่อเปลี่ยน (ไม่เกิน 10 ครั้ง/วินาที) ด้วย `FireClient` เฉพาะเจ้าของ
+- `Players.PlayerRemoving` → ล้าง snapshot cache + bucket rate limit ของผู้เล่นนั้น
+- ไม่มี API ให้ Service อื่นเรียก (ภายในทำงานเองทั้งหมด)
+
 **Shared Util (pure logic — test ได้ด้วย Lune)** — `src/shared/Util/`
 
 | Module | Factory | หน้าที่ |
@@ -182,6 +194,15 @@ type AttackResult = {
 | `StatsCalc.luau` | `StatsCalc.new(Balance)` | `Compute(level, { health, breath, strength })` → max HP/MP/Stamina/Weight + bonus |
 | `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
+| `ProfileMigrate.luau` | `ProfileMigrate.new(Balance, PlayerData, migrations)` | `Migrate(raw, now)` — migration chain + sanitize (กัน NaN/±inf/ชนิดผิด/นอกช่วง); `DataService:_migrate` เรียกตัวนี้ |
+
+**Shared Net (`src/shared/Net/`)** — pure modules (test ได้ด้วย Lune) + `Remotes` ที่แตะ Roblox instance
+
+| Module | หน้าที่ |
+|---|---|
+| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`JumpIntent`/`DodgeIntent`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
+| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 1` · `ValidateSprintIntent(payload)`, `ValidateEmptyIntent(payload)`, `BuildSprintIntent(sprinting)`, `BuildEmptyIntent()`, `EncodeSnapshot(snapshot)`, `DecodeSnapshot(payload)`, `SnapshotChanged(previous, current)` |
+| `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
 - Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
 
@@ -189,17 +210,27 @@ type AttackResult = {
 
 ## 2. Controller Contract (ฝั่ง Client)
 
-อยู่ที่ `src/client/Controllers/<ชื่อ>Controller.luau` โครงสร้างเดียวกับ Service แต่ **ห้ามตัดสินใจเรื่องสถานะเกมเอง** — เป็นเพียงตัวแสดงผล/ส่ง input
+อยู่ที่ `src/client/Controllers/<ชื่อ>Controller.luau` โครงสร้างเดียวกับ Service (`Name`, `Init()`, `Start()`, `Stop()`) แต่ **ห้ามตัดสินใจเรื่องสถานะเกมเอง** — เป็นเพียงตัวแสดงผล/ส่ง intent
 
-> รายละเอียดจะถูกกำหนดเมื่อเริ่มงานฝั่ง Client (ยังไม่ใช่ขอบเขตของ v0.1)
+- Bootstrap: `src/client/init.client.luau` require controller ทุกตัว → `Init()` ทุกตัว → `Start()` ทุกตัว
+- Controller คุยกับ Server ผ่าน Remote ใน `src/shared/Net/Remotes.luau` เท่านั้น — ห้ามสร้าง Remote เอง
+- **มีโค้ดแล้ว (core v1):**
+
+| Controller | หน้าที่ | API |
+|---|---|---|
+| `StatsController` | ฟัง `Stats:Snapshot` → ตรวจด้วย `RemoteProtocol.DecodeSnapshot` → เก็บ snapshot ล่าสุด (payload เสีย = ignore) | `GetSnapshot(): Snapshot?` |
+| `MovementController` | ส่ง intent ผ่าน `BuildSprintIntent` / `BuildEmptyIntent` — ส่งได้แค่ boolean / intent ว่าง ไม่มีตัวเลข | `SetSprinting(sprinting: boolean)`, `RequestJump()`, `RequestDodge()` |
+
+> `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · การผูกปุ่ม/input และ UI ยังไม่ทำใน core v1
 
 ---
 
 ## 3. Remote Contract
 
 ### 3.1 กฎการประกาศ
-- Remote ทุกตัวต้องถูกสร้างจาก **ที่เดียว**: `src/shared/Net/Remotes.luau` (planned) — ห้ามสร้าง `RemoteEvent`/`RemoteFunction` ด้วยมือใน Studio หรือใน Service
-- ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Inventory:EquipItem`, `Marketplace:CreateListing`
+- Remote ทุกตัวต้องถูกสร้างจาก **ที่เดียว**: `src/shared/Net/Remotes.luau` (**implemented** — `Remotes.CreateAll()` เรียกโดย `RemoteService:Init`) — ห้ามสร้าง `RemoteEvent`/`RemoteFunction` ด้วยมือใน Studio หรือใน Service
+- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "JumpIntent" | "DodgeIntent" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
+- ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Movement:SprintIntent`, `Inventory:EquipItem`, `Marketplace:CreateListing`
 - Payload ต้องเป็น **flat table ที่ระบุ field ชัดเจน** ห้ามส่ง Object/Instance ข้าม remote
 
 ### 3.2 Envelope มาตรฐาน
@@ -219,7 +250,19 @@ type AttackResult = {
 4. payload ≤ **1 KB** ต่อ call (ยกเว้นระบุไว้เป็นข้อยกเว้น)
 5. `RemoteFunction` ใช้เฉพาะเมื่อ client ต้องรอผลลัพธ์จริง ๆ เท่านั้น — ที่เหลือใช้ `RemoteEvent` + response event
 
-### 3.4 Remote ที่วางแผนไว้ (planned — ยังไม่มีโค้ด)
+### 3.4 Remote ที่มีโค้ดแล้ว (core v1 — RemoteService)
+
+| Remote | instance (`Remotes.Names`) | ชนิด | ทิศทาง | Payload (envelope) | Rate limit (BALANCE §12) | Validation ฝั่ง Server |
+|---|---|---|---|---|---|---|
+| `SprintIntent` | `Movement:SprintIntent` | RE | C→S | `{ v = 1, sprinting = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `sprinting` — `v == 1`, `sprinting` เป็น boolean · loaded · rate limit → `StatsService:SetSprinting(player, sprinting)` |
+| `JumpIntent` | `Movement:JumpIntent` | RE | C→S | `{ v = 1 }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v` — `v == 1` · loaded · rate limit → `StatsService:ConsumeStamina(player, "Jump")` |
+| `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 1 }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v` — `v == 1` · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` |
+| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 1, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, attacking, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
+
+> client ส่งได้เฉพาะ intent — ไม่มีตัวเลขใด ๆ จาก client ใน payload เหล่านี้ · reject = ไม่ตอบกลับ + log ฝั่ง Server เท่านั้น
+> ตรวจตามลำดับ: validate payload → loaded (`GetState ~= nil`) → rate limit → เรียก `StatsService`
+
+### 3.5 Remote ที่วางแผนไว้ (planned — ยังไม่มีโค้ด)
 
 | Remote | ชนิด | ทิศทาง | Payload (envelope) | Rate limit | Validation ที่ต้องมี |
 |---|---|---|---|---|---|
@@ -229,7 +272,6 @@ type AttackResult = {
 | `Marketplace:Buy` | RF | C→S | `{ v, listingId, qty }` | TBD | listing ยังมี, เงินพอ, ไม่ซื้อของตัวเอง (ตาม BALANCE) |
 | `AutoPotion:SetThreshold` | RE | C→S | `{ v, hpPct, mpPct }` | TBD | 0–100, เป็น integer |
 | `Channel:Switch` | RF | C→S | `{ v, channelId }` | TBD | channel ปลายทางมี, cooldown, ไม่อยู่ใน combat (ตาม BALANCE) |
-| `Movement:SetSprinting` | RE | C→S | `{ v, sprinting }` | TBD | Stamina เพียงพอ, สถานะตัวละคร, server เป็นผู้หัก Stamina (client แจ้ง intent เท่านั้น) |
 
 ---
 

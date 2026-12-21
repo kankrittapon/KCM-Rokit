@@ -3,7 +3,7 @@
 > เอกสารนี้เป็น **สัญญาด้านวิศวกรรม (Engineering Contract)** สำหรับ AI Agent, CLI และ IDE ทุกตัว (OpenCode, Anti-Gravity, Cursor, FreeBuff) ที่ร่วมพัฒนาโปรเจกต์ MMORPG บนแพลตฟอร์ม Roblox
 > ใช้คู่กับ **`Structure.md`** ซึ่งเป็น design doc ของโลก โซน มอนสเตอร์ และระบบเกม
 
-**เวอร์ชัน:** v2.1 · **อัปเดต:** 2026-12-21 · **สถานะโค้ด:** Core Services มีโค้ดแล้ว (`DataService`, `StatsService`, `PlayerService`, `CombatService`) + shared Util (`Progression`, `StatsCalc`, `StaminaModel`, `CombatCalc`) — ระบบอื่นยังเป็น planned
+**เวอร์ชัน:** v2.2 · **อัปเดต:** 2026-12-21 · **สถานะโค้ด:** Core Services + Remote/Controller layer มีโค้ดแล้ว (`DataService`, `StatsService`, `PlayerService`, `CombatService`, `RemoteService`) + shared Util/Net (`Progression`, `StatsCalc`, `StaminaModel`, `CombatCalc`, `ProfileMigrate`, `Remotes`, `RemoteProtocol`, `RateLimiter`) + Controllers (`StatsController`, `MovementController`) — ระบบอื่นยังเป็น planned
 
 ---
 
@@ -249,12 +249,12 @@ C:\Roblox_Dev\
 > รายละเอียด payload ทั้งหมดอยู่ใน **`docs/INTERFACES.md §3`**
 
 - **ทุก `RemoteEvent` และ `RemoteFunction` ต้องมี Rate Limit (Debounce) และ Sanity Check** (ระยะทาง, คูลดาวน์, สถานะตัวละคร, จำนวนเงิน/ไอเทม)
-- **declaration point เดียว:** remote ทุกตัวถูกสร้างจาก `src/shared/Net/Remotes.luau` (planned) — ห้ามสร้าง Remote ใน Service หรือใน Studio
+- **declaration point เดียว:** remote ทุกตัวถูกสร้างจาก `src/shared/Net/Remotes.luau` (**implemented** — `Remotes.CreateAll()` โดย `RemoteService:Init`) — ห้ามสร้าง Remote ใน Service หรือใน Studio
 - **Envelope:** ทุก payload ต้องมี `v` (schema version) — ดู INTERFACES §3.2
 - **Payload limit:** ≤ 1 KB ต่อ call (ยกเว้นระบุใน INTERFACES); ห้ามส่ง inventory ทั้งก้อนทุกเฟรม — ใช้ delta event
 - **State เล็ก ๆ** (HP%, cooldown) ใช้ Attributes หรือ ValueObject; **state ใหญ่** ใช้ RemoteEvent + delta
 - **RemoteFunction** ใช้เฉพาะเมื่อ client ต้องรอผลจริง ๆ เท่านั้น — ที่เหลือใช้ RemoteEvent + response event
-- **rate limit registry** อยู่ที่ `AntiCheatService` (planned) — ค่าอยู่ใน `docs/BALANCE.md §12`
+- **rate limit registry:** ค่าอยู่ใน `docs/BALANCE.md §12` (`Balance.Net.RATE_LIMITS`) · core v1 ใช้ `src/shared/Net/RateLimiter.luau` (token bucket ต่อผู้เล่นต่อ remote) ผ่าน `RemoteService` — เมื่อทำ `AntiCheatService` (planned) ให้ย้าย registry/validation กลางไปที่นั่นโดยไม่เปลี่ยน payload
 - **Validation ฝั่ง server ต้องทำก่อนอ่านค่าจาก client เสมอ** — ตรวจชนิดข้อมูล ช่วงค่า และ ownership (INTERFACES §3.3)
 - ห้ามยิง event ไปทั้งเซิร์ฟเวอร์ถ้าเป้าหมายคือผู้เล่นคนเดียว (`FireClient` / `FireAllClients` ให้ถูกต้อง)
 
@@ -439,4 +439,4 @@ C:\Roblox_Dev\
 
 ---
 
-*เอกสารนี้เป็นฉบับ v2.1 — ปรับปรุงสถานะโค้ด (Core Services) และกฎ persistence/testing ให้ตรงกับ repo
+*เอกสารนี้เป็นฉบับ v2.2 — ปรับปรุงสถานะโค้ด (Core Services + Remote/Controller layer) และกฎ networking/persistence/testing ให้ตรงกับ repo

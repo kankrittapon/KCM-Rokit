@@ -1,10 +1,22 @@
 --!strict
 --[[
-	Client bootstrap — จุดเริ่มต้นเดียวของฝั่ง Client (AGENT.md §3)
+	Client bootstrap — จุดเริ่มต้นเดียวของฝั่ง Client (AGENT.md §3, docs/INTERFACES.md §2)
 
-	Controller ทั้งหมดจะถูก require และเริ่มจากที่นี่ (docs/INTERFACES.md §2)
-	ห้ามตัดสินใจสถานะเกมฝั่ง Client (AGENT.md §1 ข้อ 1)
+	Controller ทั้งหมดถูก require และเริ่มจากที่นี่: Init ทุกตัว -> Start ทุกตัว
+	ห้ามตัดสินใจสถานะเกมฝั่ง Client (AGENT.md §1 ข้อ 1) — Controller แค่ส่ง intent + แสดงผล/เก็บ cache
 ]]
 
--- ยังไม่มี Controller ในเฟสนี้ (planned — ดู docs/INTERFACES.md §2)
-return
+local Controllers = script:WaitForChild("Controllers")
+
+local controllers = {
+	require(Controllers:WaitForChild("StatsController") :: ModuleScript),
+	require(Controllers:WaitForChild("MovementController") :: ModuleScript),
+}
+
+for _, controller in controllers do
+	controller:Init()
+end
+
+for _, controller in controllers do
+	controller:Start()
+end

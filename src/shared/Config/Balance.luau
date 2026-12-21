@@ -124,6 +124,13 @@ local function critMultiplier(bonusCritDamage: number): number
 	return CRIT_MULTIPLIER_BASE + bonusCritDamage
 end
 
+-- Networking / Remote (docs/BALANCE.md §12) — ค่า operational ของ core v1 (คำนวณโดย Agent — ปรับได้)
+-- Rate limit เป็น token bucket ต่อผู้เล่นต่อ remote: capacity = จำนวน token สูงสุด, refillPerSecond = เติมต่อวินาที
+local NET_SNAPSHOT_INTERVAL_SECONDS = 0.1 -- StatsSnapshot สูงสุด 10 ครั้ง/วินาที และส่งเฉพาะเมื่อค่าเปลี่ยน
+local RATE_LIMIT_SPRINT_INTENT = { capacity = 10, refillPerSecond = 5 }
+local RATE_LIMIT_JUMP_INTENT = { capacity = 4, refillPerSecond = 2 }
+local RATE_LIMIT_DODGE_INTENT = { capacity = 2, refillPerSecond = 1 }
+
 local Balance = {
 	MAX_LEVEL = MAX_LEVEL,
 	FIRST_CITY_MAX_LEVEL = FIRST_CITY_MAX_LEVEL,
@@ -186,6 +193,15 @@ local Balance = {
 		effectiveAp = effectiveAp,
 		baseDamage = baseDamage,
 		critMultiplier = critMultiplier,
+	},
+
+	Net = {
+		SNAPSHOT_INTERVAL_SECONDS = NET_SNAPSHOT_INTERVAL_SECONDS,
+		RATE_LIMITS = {
+			SPRINT_INTENT = RATE_LIMIT_SPRINT_INTENT,
+			JUMP_INTENT = RATE_LIMIT_JUMP_INTENT,
+			DODGE_INTENT = RATE_LIMIT_DODGE_INTENT,
+		},
 	},
 
 	-- TBD: progression.expFalloffWhenMonsterLowerLevel

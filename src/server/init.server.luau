@@ -16,11 +16,12 @@ local Logger = require(Core:WaitForChild("Logger") :: ModuleScript)
 local log = Logger.scope("Bootstrap")
 
 local function registerServices()
-	-- ลำดับสำคัญ: DataService -> StatsService -> PlayerService -> CombatService
+	-- ลำดับสำคัญ: DataService -> StatsService -> PlayerService -> CombatService -> RemoteService
 	ServiceRegistry.register(require(Services:WaitForChild("DataService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("StatsService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("PlayerService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("CombatService") :: ModuleScript))
+	ServiceRegistry.register(require(Services:WaitForChild("RemoteService") :: ModuleScript))
 end
 
 registerServices()

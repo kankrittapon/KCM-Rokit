@@ -27,6 +27,7 @@ local statsService: any = nil
 local addedConnection: RBXScriptConnection? = nil
 local removingConnection: RBXScriptConnection? = nil
 local loadedPlayers: { [Player]: boolean } = {}
+local loadingPlayers: { [Player]: boolean } = {}
 local leavingPlayers: { [Player]: boolean } = {}
 
 function PlayerService:Init()
@@ -67,17 +68,21 @@ function PlayerService:Stop()
 		dataService:ReleaseProfile(player)
 	end
 	table.clear(loadedPlayers)
+	table.clear(loadingPlayers)
 	table.clear(leavingPlayers)
 end
 
 function PlayerService:_onPlayerAdded(player: Player)
-	if loadedPlayers[player] then
+	if loadedPlayers[player] or loadingPlayers[player] then
 		return
 	end
 
+	loadingPlayers[player] = true
 	leavingPlayers[player] = nil
 	local data = dataService:LoadProfile(player)
 	if data == nil then
+		loadingPlayers[player] = nil
+		leavingPlayers[player] = nil
 		log.warn("failed to load profile; kicking player", { userId = player.UserId })
 		player:Kick(
 			"ไม่สามารถโหลดข้อมูลผู้เล่นได้ กรุณาลองเข้าใหม่อีกครั้ง"
@@ -87,22 +92,31 @@ function PlayerService:_onPlayerAdded(player: Player)
 
 	-- ผู้เล่นอาจออกระหว่าง yield ตอนโหลด
 	if leavingPlayers[player] or not player:IsDescendantOf(Players) then
+		loadingPlayers[player] = nil
 		leavingPlayers[player] = nil
 		dataService:ReleaseProfile(player)
 		return
 	end
 
+	loadingPlayers[player] = nil
 	statsService:AttachPlayer(player, data)
 	loadedPlayers[player] = true
 	log.info("player loaded", { userId = player.UserId, level = data.level })
 end
 
 function PlayerService:_onPlayerRemoving(player: Player)
-	leavingPlayers[player] = true
 	if not loadedPlayers[player] then
+		-- กำลังโหลดค้างอยู่ (yield ใน _onPlayerAdded): ใส่ธงไว้ให้ _onPlayerAdded เห็นแล้วปล่อย lock เอง
+		-- ถ้าไม่เคยเริ่มโหลด: ไม่ต้องเก็บธงค้างใน memory
+		if loadingPlayers[player] then
+			leavingPlayers[player] = true
+		else
+			leavingPlayers[player] = nil
+		end
 		return
 	end
 
+	leavingPlayers[player] = nil
 	loadedPlayers[player] = nil
 	statsService:DetachPlayer(player)
 	dataService:ReleaseProfile(player)

@@ -4,7 +4,7 @@
 > **ห้าม Agent เดาค่าเอง** — ค่าไหนเป็น `TBD` แปลว่ายังไม่ตัดสินใจ ให้ **ถามก่อน** แล้วค่อยเติม
 > เมื่อเติมค่าจริงแล้ว: เปลี่ยนสถานะเป็น `LOCKED` และอัปเดต `src/shared/Config/` ใน commit เดียวกัน
 
-**สถานะเอกสาร:** v0.6 · **อัปเดตล่าสุด:** 2026-12-21
+**สถานะเอกสาร:** v0.7 · **อัปเดตล่าสุด:** 2026-12-21
 
 ---
 
@@ -355,7 +355,20 @@ end
 
 ---
 
-## 12. Rate Limit ของ Remote (อ้างอิง INTERFACES §3.4)
+## 12. Rate Limit ของ Remote & Snapshot (อ้างอิง INTERFACES §3.4) — LOCKED (core v1)
+
+**Remote ที่มีโค้ดแล้ว (ค่า operational — คำนวณโดย Agent · ปรับได้)**
+
+| Remote | ชนิด / ทิศทาง | Rate limit / ค่า |
+|---|---|---|
+| `Movement:SprintIntent` | RE · C→S | token bucket capacity 10, refill 5 token/วินาที |
+| `Movement:JumpIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
+| `Movement:DodgeIntent` | RE · C→S | token bucket capacity 2, refill 1 token/วินาที |
+| `Stats:Snapshot` | RE · S→C | ส่งทุก **0.1 วินาที (10 Hz)** เฉพาะเมื่อค่าเปลี่ยน · `FireClient` เฉพาะเจ้าของ |
+
+> token bucket: เริ่มเต็ม capacity, คำขอที่ถูกปฏิเสธไม่หัก token · ค่าทั้งหมดอยู่ใน `src/shared/Config/Balance.luau` (`Balance.Net`) · Rate limit เป็นเพียงด่านกัน spam — การตัดสินผลเกม (Stamina พอ/ไม่พอ, Exhausted) ยังเป็นของ `StatsService`
+
+**Remote ที่ยังเป็น planned**
 
 | Remote | ค่า |
 |---|---|
@@ -378,6 +391,7 @@ end
 - [x] Balance: หลักการสายฟรีเล่นได้ (LOCKED — AGENT §1 ข้อ 8)
 - [x] Combat: Crit Rate, Hit Chance, Gear Score, Base Damage, Crit Multiplier, Damage Cap (LOCKED — §2.1.3, §2.2)
 - [x] Stamina: regen, delay, Exhausted, ค่าใช้วิ่ง/dash/jump/สกิลเคลื่อนที่ (LOCKED — §2.1.4)
+- [x] Remote: `Movement:SprintIntent` / `Movement:JumpIntent` / `Movement:DodgeIntent` + `Stats:Snapshot` — validation, rate limit, snapshot interval (LOCKED core v1 — §12)
 - [ ] Stats/Combat คงเหลือ: อัตราเพิ่มเลเวลค่าเสริม, ZoneCap/AP ขั้นต่ำต่อโซน (ผู้ใช้กำหนดภายหลัง), AP Bracket bonus, SkillMultiplier ต่อสกิล, การปัดเศษดาเมจ (§2.2.6)
 - [ ] Stamina: ค่าใช้สกิลเคลื่อนที่แบบเจาะจงต่อสกิล (ช่วง 100–250 ตามระยะทาง)
 - [ ] Monsters: pack size, respawn, สถานะต่อเลเวล
