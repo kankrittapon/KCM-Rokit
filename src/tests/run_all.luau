@@ -12,6 +12,7 @@ local suites = {
 	{ name = "RateLimiter", suite = require("./RateLimiter.spec") },
 	{ name = "RemoteProtocol", suite = require("./RemoteProtocol.spec") },
 	{ name = "Migration", suite = require("./Migration.spec") },
+	{ name = "DataService", suite = require("./DataService.spec") },
 }
 
 local passed = 0

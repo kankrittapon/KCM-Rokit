@@ -102,12 +102,14 @@ log.error("message", fields?)
 DataService:LoadProfile(player: Player): PlayerData?        -- nil = โหลดไม่ได้ (lock timeout/ข้อมูลเสีย) → PlayerService kick
 DataService:GetProfile(player: Player): PlayerData?
 DataService:MarkDirty(player: Player)
-DataService:SaveProfile(player: Player): boolean            -- save โดยคง session lock
 DataService:ReleaseProfile(player: Player): boolean         -- save รอบสุดท้าย + ปล่อย lock
 DataService:SaveAll(releaseLocks: boolean?)                 -- autosave ใช้ false; shutdown/BindToClose ใช้ true
 ```
 
 - Session lock: `UpdateAsync` + token + TTL 90 วิ · autosave ทุก 60 วิ · retry 3 ครั้ง · เก็บ backup 1 ชุดใน record เดียวกัน
+- `_flush` รอ write เดิมจบก่อน (`while session.writing do task.wait() end`) — ผู้เล่นออกระหว่าง autosave จะได้ปล่อย lock ทันที ไม่ค้าง 60 วิ
+- `LoadProfile` ที่เจอ session เดิมจะ reset `releasing = false` — rejoin หลังปล่อย lock ล้มเหลวต้องไม่ถูก autosave ลบ session ทิ้ง
+- เทสต์ save/lock race (store ปลอม): `src/tests/DataService.spec.luau`
 - Studio (`RunService:IsStudio()`) ใช้ in-memory profile โดยค่าเริ่มต้น — ตั้ง `USE_DATASTORE_IN_STUDIO = true` ใน DataService เพื่อทดสอบ DataStore
 - ยังไม่เพิ่ม dependency ProfileStore/ProfileService (ต้องขออนุมัติก่อน) — DataService ห่อ DataStore เองไว้เผื่อเปลี่ยน adapter ภายหลัง
 - Migration: `MIGRATIONS[oldVersion]` ใน DataService + bump `PlayerData.SCHEMA_VERSION` · ตรรกะ migrate/sanitize อยู่ใน `src/shared/Util/ProfileMigrate.luau` (pure — มี spec ใน `src/tests/Migration.spec.luau`)
