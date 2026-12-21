@@ -91,7 +91,6 @@ local STAMINA_REGEN_DELAY_SECONDS = 0.8 -- หลังหยุดวิ่ง 
 local EXHAUSTED_RECOVERY_THRESHOLD_PCT = 20 -- ต้องฟื้นเกิน % ของ Max Stamina ก่อนวิ่ง/แดชได้อีก
 local STAMINA_COST_SPRINT_PER_SECOND = 65
 local STAMINA_COST_DODGE = 150
-local STAMINA_COST_JUMP = 50
 local STAMINA_COST_MOBILITY_SKILL_MIN = 100
 local STAMINA_COST_MOBILITY_SKILL_MAX = 250
 
@@ -128,7 +127,6 @@ end
 -- Rate limit เป็น token bucket ต่อผู้เล่นต่อ remote: capacity = จำนวน token สูงสุด, refillPerSecond = เติมต่อวินาที
 local NET_SNAPSHOT_INTERVAL_SECONDS = 0.1 -- StatsSnapshot สูงสุด 10 ครั้ง/วินาที และส่งเฉพาะเมื่อค่าเปลี่ยน
 local RATE_LIMIT_SPRINT_INTENT = { capacity = 10, refillPerSecond = 5 }
-local RATE_LIMIT_JUMP_INTENT = { capacity = 4, refillPerSecond = 2 }
 local RATE_LIMIT_DODGE_INTENT = { capacity = 2, refillPerSecond = 1 }
 
 local Balance = {
@@ -177,7 +175,6 @@ local Balance = {
 		EXHAUSTED_RECOVERY_THRESHOLD_PCT = EXHAUSTED_RECOVERY_THRESHOLD_PCT,
 		COST_SPRINT_PER_SECOND = STAMINA_COST_SPRINT_PER_SECOND,
 		COST_DODGE = STAMINA_COST_DODGE,
-		COST_JUMP = STAMINA_COST_JUMP,
 		COST_MOBILITY_SKILL_MIN = STAMINA_COST_MOBILITY_SKILL_MIN,
 		COST_MOBILITY_SKILL_MAX = STAMINA_COST_MOBILITY_SKILL_MAX,
 	},
@@ -199,7 +196,6 @@ local Balance = {
 		SNAPSHOT_INTERVAL_SECONDS = NET_SNAPSHOT_INTERVAL_SECONDS,
 		RATE_LIMITS = {
 			SPRINT_INTENT = RATE_LIMIT_SPRINT_INTENT,
-			JUMP_INTENT = RATE_LIMIT_JUMP_INTENT,
 			DODGE_INTENT = RATE_LIMIT_DODGE_INTENT,
 		},
 	},

@@ -28,7 +28,6 @@ local MovementController = {
 local started = false
 local sprintIntent = false
 local sprintRemote: RemoteEvent? = nil
-local jumpRemote: RemoteEvent? = nil
 local dodgeRemote: RemoteEvent? = nil
 local connections: { RBXScriptConnection } = {}
 local characterConnections: { RBXScriptConnection } = {}
@@ -47,15 +46,6 @@ local function requireRemote(remote: RemoteEvent?, methodName: string): RemoteEv
 end
 
 local function bindHumanoid(humanoid: Humanoid)
-	-- กระโดด: ยิง RequestJump เฉพาะตอน Humanoid เข้าสถานะ Jumping จริง ไม่ผูกจากปุ่มโดยตรง
-	table.insert(
-		characterConnections,
-		humanoid.StateChanged:Connect(function(_oldState: Enum.HumanoidStateType, newState: Enum.HumanoidStateType)
-			if newState == Enum.HumanoidStateType.Jumping then
-				MovementController:RequestJump()
-			end
-		end)
-	)
 	table.insert(
 		characterConnections,
 		humanoid.Died:Connect(function()
@@ -89,7 +79,6 @@ function MovementController:Init()
 	started = false
 	sprintIntent = false
 	sprintRemote = nil
-	jumpRemote = nil
 	dodgeRemote = nil
 	activeCharacter = nil
 end
@@ -102,7 +91,6 @@ function MovementController:Start()
 	started = true
 	sprintIntent = false
 	sprintRemote = Remotes.Get("SprintIntent")
-	jumpRemote = Remotes.Get("JumpIntent")
 	dodgeRemote = Remotes.Get("DodgeIntent")
 
 	table.insert(
@@ -165,7 +153,6 @@ function MovementController:Stop()
 	activeCharacter = nil
 	sprintIntent = false
 	sprintRemote = nil
-	jumpRemote = nil
 	dodgeRemote = nil
 end
 
@@ -177,11 +164,6 @@ function MovementController:SetSprinting(sprinting: boolean)
 	end
 	sprintIntent = sprinting
 	remote:FireServer(RemoteProtocol.BuildSprintIntent(sprinting))
-end
-
--- แจ้ง intent กระโดด — Server ตรวจ rate limit + หัก Stamina (50)
-function MovementController:RequestJump()
-	requireRemote(jumpRemote, "MovementController.RequestJump"):FireServer(RemoteProtocol.BuildEmptyIntent())
 end
 
 -- แจ้ง intent หลบ/กลิ้ง — Server ตรวจ rate limit + หัก Stamina (150)

@@ -46,22 +46,22 @@ function suite.run()
 	StaminaModel:Tick(state2, 0.8, false)
 	check(state2.current == 350)
 
-	-- Jump 50 + delay 0.8 + regen idle 120/s (0.5 วิแรก eaten by delay ที่เหลือ 0.3)
+	-- Dodge 150 + delay 0.8 + regen idle 120/s (0.5 วิแรก eaten by delay ที่เหลือ 0.3)
 	local state3 = StaminaModel:New(1000)
 	state3.current = 500
-	check(StaminaModel:Consume(state3, "Jump"))
-	check(state3.current == 450 and state3.regenDelay == 0.8)
+	check(StaminaModel:Consume(state3, "Dodge"))
+	check(state3.current == 350 and state3.regenDelay == 0.8)
 	StaminaModel:Tick(state3, 0.5, false)
-	check(state3.current == 450)
+	check(state3.current == 350)
 	StaminaModel:Tick(state3, 0.8, false)
-	check(state3.current == 510) -- ฟื้น 0.5 วิ × 120
+	check(state3.current == 410) -- ฟื้น 0.5 วิ × 120
 
 	-- ขณะออกท่าโจมตีปกติ regen 40/s
 	local state4 = StaminaModel:New(1000)
 	state4.current = 500
-	check(StaminaModel:Consume(state4, "Jump"))
+	check(StaminaModel:Consume(state4, "Dodge"))
 	StaminaModel:Tick(state4, 1.8, true)
-	check(state4.current == 490) -- ฟื้น 1 วิ × 40
+	check(state4.current == 390) -- ฟื้น 1 วิ × 40
 
 	-- Stamina ไม่พอสำหรับ Dodge → ปฏิเสธ
 	local state5 = StaminaModel:New(1000)
@@ -80,23 +80,12 @@ function suite.run()
 		StaminaModel:Consume(state6, "MobilitySkill", 251)
 	end))
 
-	-- CanJump: ตัดสินจาก Stamina ปัจจุบัน >= COST_JUMP (50)
+	-- การกระโดดไม่ใช้ Stamina: action ที่ไม่รู้จัก ("Jump") ต้องถูกปฏิเสธด้วย error
 	local state7 = StaminaModel:New(1000)
-	check(StaminaModel:CanJump(state7))
-	state7.current = Balance.Stamina.COST_JUMP
-	check(StaminaModel:CanJump(state7))
-	state7.current = Balance.Stamina.COST_JUMP - 0.1
-	check(not StaminaModel:CanJump(state7))
-	state7.current = 0
-	state7.exhausted = true
-	check(not StaminaModel:CanJump(state7))
-
-	-- ฟื้นกลับมาถึง COST_JUMP แล้วกระโดดได้ แม้ยังติด exhausted (exhausted กันเฉพาะวิ่ง/แดช/สกิลเคลื่อนที่)
-	state7.regenDelay = 0
-	StaminaModel:Tick(state7, 0.5, false) -- +60 >= 50 แต่ < 200 (20%)
-	check(state7.exhausted and StaminaModel:CanJump(state7))
-	check(StaminaModel:Consume(state7, "Jump"))
-	check(state7.current == 10 and not StaminaModel:CanJump(state7))
+	check(not pcall(function()
+		StaminaModel:Consume(state7, "Jump" :: any)
+	end))
+	check(state7.current == 1000)
 end
 
 return suite

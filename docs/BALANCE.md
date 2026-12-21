@@ -154,7 +154,6 @@ HitChance(%) = math.clamp(85 + (Accuracy - Evasion) * 0.25, 50, 100) -- base 85,
 |---|---|
 | วิ่งเร็ว (Sprint) | 65 / วินาที |
 | หลบ / กลิ้ง (Dodge / Dash) | 150 / ครั้ง |
-| กระโดด (Jump) | 50 / ครั้ง |
 | สกิลเคลื่อนที่ / สกิลพุ่งชน | 100–250 / ครั้ง (ตามระยะทาง) |
 | สกิลโจมตีทั่วไป | ใช้ MP เป็นหลัก — ไม่หัก Stamina (ยกเว้นสกิลที่ระบุว่า Physical Mobility) |
 
@@ -362,7 +361,6 @@ end
 | Remote | ชนิด / ทิศทาง | Rate limit / ค่า |
 |---|---|---|
 | `Movement:SprintIntent` | RE · C→S | token bucket capacity 10, refill 5 token/วินาที |
-| `Movement:JumpIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
 | `Movement:DodgeIntent` | RE · C→S | token bucket capacity 2, refill 1 token/วินาที |
 | `Stats:Snapshot` | RE · S→C | ส่งทุก **0.1 วินาที (10 Hz)** เฉพาะเมื่อค่าเปลี่ยน · `FireClient` เฉพาะเจ้าของ |
 
@@ -390,8 +388,8 @@ end
 - [x] Stats: สุขภาพเพิ่ม Max HP + Max MP (LOCKED — §2.1.3)
 - [x] Balance: หลักการสายฟรีเล่นได้ (LOCKED — AGENT §1 ข้อ 8)
 - [x] Combat: Crit Rate, Hit Chance, Gear Score, Base Damage, Crit Multiplier, Damage Cap (LOCKED — §2.1.3, §2.2)
-- [x] Stamina: regen, delay, Exhausted, ค่าใช้วิ่ง/dash/jump/สกิลเคลื่อนที่ (LOCKED — §2.1.4)
-- [x] Remote: `Movement:SprintIntent` / `Movement:JumpIntent` / `Movement:DodgeIntent` + `Stats:Snapshot` — validation, rate limit, snapshot interval (LOCKED core v1 — §12)
+- [x] Stamina: regen, delay, Exhausted, ค่าใช้วิ่ง/dash/สกิลเคลื่อนที่ (LOCKED — §2.1.4)
+- [x] Remote: `Movement:SprintIntent` / `Movement:DodgeIntent` + `Stats:Snapshot` — validation, rate limit, snapshot interval (LOCKED core v1 — §12)
 - [ ] Stats/Combat คงเหลือ: อัตราเพิ่มเลเวลค่าเสริม, ZoneCap/AP ขั้นต่ำต่อโซน (ผู้ใช้กำหนดภายหลัง), AP Bracket bonus, SkillMultiplier ต่อสกิล, การปัดเศษดาเมจ (§2.2.6)
 - [ ] Stamina: ค่าใช้สกิลเคลื่อนที่แบบเจาะจงต่อสกิล (ช่วง 100–250 ตามระยะทาง)
 - [ ] Monsters: pack size, respawn, สถานะต่อเลเวล

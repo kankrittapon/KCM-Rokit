@@ -113,7 +113,7 @@
   - Crit Rate = `min(80, CritScore / (CritScore + 250) × 100)` · Crit Multiplier = `1.50 + BonusCritDamage`
   - Hit Chance = `clamp(85 + (Accuracy - Evasion) × 0.25, 50, 100)`
 - **Damage Cap (ZoneCap / Diminishing Returns):** ถ้า `AP > ZoneCap` → `EffectiveAP = ZoneCap + (AP - ZoneCap) × 0.30` แล้วใช้ `EffectiveAP` ในสูตร Base Damage — `ZoneCap` ต่อโซน = TBD (`docs/BALANCE.md §2.2.4`)
-- **Stamina (สตามิน่า):** ใช้วิ่ง (Sprint 65/s), Dodge/Dash (150/ครั้ง), Jump (50/ครั้ง), สกิลเคลื่อนที่ (100–250/ครั้งตามระยะทาง) · regen 120/s (ยืน/เดิน), 40/s (ขณะโจมตีปกติ), delay 0.8 วิ หลังหยุดใช้ · Exhausted ถ้าเหลือ 0 → วิ่ง/แดชไม่ได้จนกว่าจะเกิน 20% ของ Max Stamina · **Server ต้องเป็นผู้หัก/ฟื้น Stamina และตรวจสอบ** (ดู §8) — รายละเอียด `docs/BALANCE.md §2.1.4`
+- **Stamina (สตามิน่า):** ใช้วิ่ง (Sprint 65/s), Dodge/Dash (150/ครั้ง), สกิลเคลื่อนที่ (100–250/ครั้งตามระยะทาง) · regen 120/s (ยืน/เดิน), 40/s (ขณะโจมตีปกติ), delay 0.8 วิ หลังหยุดใช้ · Exhausted ถ้าเหลือ 0 → วิ่ง/แดชไม่ได้จนกว่าจะเกิน 20% ของ Max Stamina · **Server ต้องเป็นผู้หัก/ฟื้น Stamina และตรวจสอบ** (ดู §8) — รายละเอียด `docs/BALANCE.md §2.1.4`
 - **Monster Archetypes:** Melee, Ranged, Support/Control, Mini-Boss — โซนละ 3–4 ชนิด
 - **Spawn Grouping:** มอนสเตอร์ต้องเกิดเป็นกลุ่ม (Flock/Pack) เพื่อรองรับการฟาร์มแบบ AoE
 - **Shared Rigging & Ragdoll:** ใช้ Rig ร่วมกันระหว่างมอนสเตอร์ชนิดเดียวกัน + Ragdoll — ห้ามสร้าง Rig/แอนิเมชันซ้ำต่อตัว

@@ -50,10 +50,8 @@ local function makeSignal()
 end
 
 local function makeHumanoid()
-	local stateChanged = makeSignal()
 	local died = makeSignal()
 	return {
-		StateChanged = stateChanged,
 		Died = died,
 		IsA = function(_, className: string)
 			return className == "Humanoid"
@@ -82,12 +80,6 @@ local EnumStub = {
 	KeyCode = {
 		LeftShift = "LeftShift",
 		Q = "Q",
-		Space = "Space",
-	},
-	HumanoidStateType = {
-		Running = "Running",
-		Jumping = "Jumping",
-		Freefall = "Freefall",
 	},
 }
 
@@ -97,14 +89,12 @@ local function loadMovementController()
 	check(chunk ~= nil, tostring(compileErr))
 
 	local sprintPayloads: { any } = {}
-	local jumpPayloads: { any } = {}
 	local dodgePayloads: { any } = {}
 
 	local remotesStub = {
 		Get = function(key: string)
 			local bucket = if key == "SprintIntent"
 				then sprintPayloads
-				elseif key == "JumpIntent" then jumpPayloads
 				elseif key == "DodgeIntent" then dodgePayloads
 				else error("unexpected remote key: " .. key)
 			return {
@@ -171,7 +161,6 @@ local function loadMovementController()
 	return {
 		controller = controller,
 		sprintPayloads = sprintPayloads,
-		jumpPayloads = jumpPayloads,
 		dodgePayloads = dodgePayloads,
 		inputBegan = inputBegan,
 		inputEnded = inputEnded,
@@ -224,26 +213,14 @@ function suite.run()
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Q }, false)
 	check(#harness.dodgePayloads == 1 and harness.dodgePayloads[1].v == RemoteProtocol.PAYLOAD_VERSION)
 
-	-- 7) Jump: ไม่ยิงจากปุ่ม Space แต่ยิงเมื่อ Humanoid เข้าสถานะ Jumping จริง
-	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.Space }, false)
-	harness.hum1.StateChanged:Fire(EnumStub.HumanoidStateType.Running, EnumStub.HumanoidStateType.Freefall)
-	check(#harness.jumpPayloads == 0)
-	harness.hum1.StateChanged:Fire(EnumStub.HumanoidStateType.Running, EnumStub.HumanoidStateType.Jumping)
-	check(#harness.jumpPayloads == 1 and harness.jumpPayloads[1].v == RemoteProtocol.PAYLOAD_VERSION)
-
-	-- 8) CharacterAdded: ยกเลิก listener ตัวเก่าและผูกกับตัวละครใหม่
+	-- 7) CharacterAdded: ยกเลิก listener ตัวเก่าและผูกกับตัวละครใหม่
 	local hum2 = makeHumanoid()
 	local char2 = makeCharacter(hum2)
 	harness.localPlayer.Character = char2
 	harness.characterAdded:Fire(char2)
 
-	check(harness.hum1.StateChanged:ListenerCount() == 0)
 	check(harness.hum1.Died:ListenerCount() == 0)
-	check(hum2.StateChanged:ListenerCount() == 1)
 	check(hum2.Died:ListenerCount() == 1)
-
-	hum2.StateChanged:Fire(EnumStub.HumanoidStateType.Running, EnumStub.HumanoidStateType.Jumping)
-	check(#harness.jumpPayloads == 2)
 
 	harness.inputBegan:Fire({ KeyCode = EnumStub.KeyCode.LeftShift }, false)
 	hum2.Died:Fire()
@@ -253,7 +230,7 @@ function suite.run()
 	check(harness.inputBegan:ListenerCount() == 0)
 	check(harness.inputEnded:ListenerCount() == 0)
 	check(harness.windowFocusReleased:ListenerCount() == 0)
-	check(hum2.StateChanged:ListenerCount() == 0)
+	check(hum2.Died:ListenerCount() == 0)
 end
 
 return suite

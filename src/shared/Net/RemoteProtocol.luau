@@ -3,7 +3,7 @@
 	RemoteProtocol — envelope, validator และ snapshot codec แบบบริสุทธิ์ (docs/INTERFACES.md §3)
 
 	- ไม่พึ่ง Roblox API — test ได้ด้วย Lune (src/tests/RemoteProtocol.spec.luau)
-	- Client ส่งได้แค่ intent: SprintIntent = { v, sprinting: boolean }, Jump/Dodge = { v }
+	- Client ส่งได้แค่ intent: SprintIntent = { v, sprinting: boolean }, DodgeIntent = { v }
 	- ทุก payload ต้องมี v = PAYLOAD_VERSION และห้ามมี field เกินจากที่กำหนด
 	- Server ส่ง snapshot กลับเป็น { v, ...SNAPSHOT_FIELDS }
 ]]
@@ -98,7 +98,7 @@ function RemoteProtocol.ValidateSprintIntent(payload: any): SprintIntentValidati
 	return { ok = true, sprinting = payload.sprinting }
 end
 
--- JumpIntent / DodgeIntent: ต้องเป็น { v = 1 } เท่านั้น (ไม่มี field อื่น)
+-- DodgeIntent: ต้องเป็น { v = 1 } เท่านั้น (ไม่มี field อื่น)
 function RemoteProtocol.ValidateEmptyIntent(payload: any): EmptyIntentValidation
 	if type(payload) ~= "table" then
 		return { ok = false, reason = "payload_not_table" }

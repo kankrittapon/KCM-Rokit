@@ -61,7 +61,6 @@ function suite.run()
 
 	-- ค่าคงที่ใน Balance ต้องอยู่ในรูปที่ใช้ได้
 	check(dodge.capacity == 2 and dodge.refillPerSecond == 1)
-	check(Balance.Net.RATE_LIMITS.JUMP_INTENT.capacity == 4)
 	check(Balance.Net.SNAPSHOT_INTERVAL_SECONDS == 0.1)
 
 	-- input ผิดต้อง error

@@ -98,21 +98,18 @@ local function loadRemoteService()
 	}
 
 	local sprintSignal = makeSignal()
-	local jumpSignal = makeSignal()
 	local dodgeSignal = makeSignal()
 	local playerRemovingSignal = makeSignal()
 
 	local remotesStub = {
 		Names = {
 			SprintIntent = "Movement:SprintIntent",
-			JumpIntent = "Movement:JumpIntent",
 			DodgeIntent = "Movement:DodgeIntent",
 			StatsSnapshot = "Stats:Snapshot",
 		},
 		CreateAll = function()
 			return {
 				SprintIntent = { OnServerEvent = sprintSignal },
-				JumpIntent = { OnServerEvent = jumpSignal },
 				DodgeIntent = { OnServerEvent = dodgeSignal },
 				StatsSnapshot = { FireClient = function() end },
 			}

@@ -136,10 +136,9 @@ StatsService:AddExp(player: Player, amount: number): ExpResult?   -- amount เ�
 StatsService:SetSecondaryLevel(player: Player, stat: "health" | "breath" | "strength", level: number): boolean
 StatsService:AddSecondaryLevel(player: Player, stat: string, amount: number?): number?  -- คืนเลเวลใหม่ หรือ nil ถ้าตัน
 StatsService:CanSprint(player: Player): boolean
-StatsService:CanJump(player: Player): boolean
 StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 StatsService:SetAttacking(player: Player, attacking: boolean): boolean
-StatsService:ConsumeStamina(player: Player, action: "Dodge" | "Jump" | "MobilitySkill", mobilityCost: number?): boolean
+StatsService:ConsumeStamina(player: Player, action: "Dodge" | "MobilitySkill", mobilityCost: number?): boolean
 ```
 
 `RuntimeSnapshot` (คืนจาก `GetState`):
@@ -156,7 +155,6 @@ StatsService:ConsumeStamina(player: Player, action: "Dodge" | "Jump" | "Mobility
 
 - `AddExp` เลื่อนหลายเลเวลได้ในครั้งเดียว · เลเวลขึ้นแล้วจะเพิ่ม current ตามส่วนต่าง max (ไม่ฮีลเต็มหลอด) · mark dirty ให้ DataService
 - Stamina tick 10 Hz ผ่าน `Scheduler.every` (fixed dt 0.1) — Sprint หัก 65/s, regen 120/s (idle) / 40/s (attacking), delay 0.8 วิ, Exhausted ต้องฟื้นเกิน 20% ก่อนวิ่ง/แดช
-- บังคับ Stamina ของการกระโดดฝั่ง Server: เมื่อ `not StaminaModel:CanJump(state.stamina)` (`current < Balance.Stamina.COST_JUMP`) ตั้ง `Humanoid.JumpHeight = 0` และคืนค่า `JumpHeight` เดิมเมื่อ Stamina พอ — ตั้งค่าเฉพาะตอนสถานะเปลี่ยนใน tick ของ `StatsService` และรองรับ `CharacterAdded`
 - `StatsService` ยังไม่รับผิดชอบ HP/MP regen (ไม่มี passive regen) — AutoPotionService จะเรียกใช้ในอนาคต
 
 **CombatService** (`src/server/Services/CombatService.luau`)
@@ -196,7 +194,7 @@ type AttackResult = {
 |---|---|---|
 | `Progression.luau` | `Progression.new(Balance)` | `AddExp(level, exp, gain)`, `TotalExpToLevel(targetLevel)` |
 | `StatsCalc.luau` | `StatsCalc.new(Balance)` | `Compute(level, { health, breath, strength })` → max HP/MP/Stamina/Weight + bonus |
-| `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `CanJump`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
+| `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
 | `ProfileMigrate.luau` | `ProfileMigrate.new(Balance, PlayerData, migrations)` | `Migrate(raw, now)` — migration chain + sanitize (กัน NaN/±inf/ชนิดผิด/นอกช่วง); `DataService:_migrate` เรียกตัวนี้ |
 
@@ -204,7 +202,7 @@ type AttackResult = {
 
 | Module | หน้าที่ |
 |---|---|
-| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`JumpIntent`/`DodgeIntent`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
+| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`DodgeIntent`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
 | `RemoteProtocol.luau` | `PAYLOAD_VERSION = 1` · `ValidateSprintIntent(payload)`, `ValidateEmptyIntent(payload)`, `BuildSprintIntent(sprinting)`, `BuildEmptyIntent()`, `EncodeSnapshot(snapshot)`, `DecodeSnapshot(payload)`, `SnapshotChanged(previous, current)` |
 | `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
@@ -223,7 +221,7 @@ type AttackResult = {
 | Controller | หน้าที่ | API |
 |---|---|---|
 | `StatsController` | ฟัง `Stats:Snapshot` → ตรวจด้วย `RemoteProtocol.DecodeSnapshot` → เก็บ snapshot ล่าสุด (payload เสีย = ignore) | `GetSnapshot(): Snapshot?` |
-| `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint เฉพาะตอนเปลี่ยนสถานะ, Q = Dodge, `Humanoid.StateChanged == Jumping` = Jump, ข้าม `InputBegan` เมื่อ `gameProcessedEvent == true`, หยุดวิ่งเมื่อปล่อย Shift/ตาย/เสีย focus, รองรับ `CharacterAdded`) และส่ง intent ผ่าน `BuildSprintIntent` / `BuildEmptyIntent` — ไม่มีตัวเลข | `SetSprinting(sprinting: boolean)`, `RequestJump()`, `RequestDodge()` |
+| `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint เฉพาะตอนเปลี่ยนสถานะ, Q = Dodge, ข้าม `InputBegan` เมื่อ `gameProcessedEvent == true`, หยุดวิ่งเมื่อปล่อย Shift/ตาย/เสีย focus, รองรับ `CharacterAdded`) และส่ง intent ผ่าน `BuildSprintIntent` / `BuildEmptyIntent` — ไม่มีตัวเลข | `SetSprinting(sprinting: boolean)`, `RequestDodge()` |
 
 > `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · UI แถบ Stamina, WalkSpeed ตอน sprint, แรงผลัก/ท่า Dodge และ MobilitySkill ยังไม่ทำ
 
@@ -233,7 +231,7 @@ type AttackResult = {
 
 ### 3.1 กฎการประกาศ
 - Remote ทุกตัวต้องถูกสร้างจาก **ที่เดียว**: `src/shared/Net/Remotes.luau` (**implemented** — `Remotes.CreateAll()` เรียกโดย `RemoteService:Init`) — ห้ามสร้าง `RemoteEvent`/`RemoteFunction` ด้วยมือใน Studio หรือใน Service
-- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "JumpIntent" | "DodgeIntent" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
+- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "DodgeIntent" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
 - ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Movement:SprintIntent`, `Inventory:EquipItem`, `Marketplace:CreateListing`
 - Payload ต้องเป็น **flat table ที่ระบุ field ชัดเจน** ห้ามส่ง Object/Instance ข้าม remote
 
@@ -259,7 +257,6 @@ type AttackResult = {
 | Remote | instance (`Remotes.Names`) | ชนิด | ทิศทาง | Payload (envelope) | Rate limit (BALANCE §12) | Validation ฝั่ง Server |
 |---|---|---|---|---|---|---|
 | `SprintIntent` | `Movement:SprintIntent` | RE | C→S | `{ v = 1, sprinting = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `sprinting` — `v == 1`, `sprinting` เป็น boolean · loaded · rate limit → `StatsService:SetSprinting(player, sprinting)` |
-| `JumpIntent` | `Movement:JumpIntent` | RE | C→S | `{ v = 1 }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v` — `v == 1` · loaded · rate limit → `StatsService:ConsumeStamina(player, "Jump")` |
 | `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 1 }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v` — `v == 1` · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` |
 | `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 1, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, attacking, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
 

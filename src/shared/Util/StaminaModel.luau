@@ -13,12 +13,11 @@ export type State = {
 	regenDelay: number,
 }
 
-export type StaminaAction = "Dodge" | "Jump" | "MobilitySkill"
+export type StaminaAction = "Dodge" | "MobilitySkill"
 
 export type StaminaModel = {
 	New: (self: StaminaModel, maxStamina: number) -> State,
 	CanSprint: (self: StaminaModel, state: State) -> boolean,
-	CanJump: (self: StaminaModel, state: State) -> boolean,
 	MarkSprintStop: (self: StaminaModel, state: State) -> (),
 	DrainSprint: (self: StaminaModel, state: State, dt: number) -> number,
 	Consume: (self: StaminaModel, state: State, action: StaminaAction, mobilityCost: number?) -> boolean,
@@ -47,11 +46,6 @@ function StaminaModel.new(balance: any): StaminaModel
 		return not state.exhausted and state.current > 0
 	end
 
-	-- กระโดดได้เมื่อ Stamina ปัจจุบัน >= COST_JUMP (สอดคล้องกับ Consume("Jump"))
-	function instance:CanJump(state: State): boolean
-		return state.current >= config.COST_JUMP
-	end
-
 	function instance:MarkSprintStop(state: State)
 		state.regenDelay = config.REGEN_DELAY_SECONDS
 	end
@@ -75,13 +69,11 @@ function StaminaModel.new(balance: any): StaminaModel
 		return spent
 	end
 
-	-- ใช้ Stamina กับการกระทำที่ต้องจ่ายครั้งเดียว (Dodge / Jump / Mobility skill)
+	-- ใช้ Stamina กับการกระทำที่ต้องจ่ายครั้งเดียว (Dodge / Mobility skill)
 	function instance:Consume(state: State, action: StaminaAction, mobilityCost: number?): boolean
 		local cost: number
 		if action == "Dodge" then
 			cost = config.COST_DODGE
-		elseif action == "Jump" then
-			cost = config.COST_JUMP
 		elseif action == "MobilitySkill" then
 			assert(
 				type(mobilityCost) == "number"

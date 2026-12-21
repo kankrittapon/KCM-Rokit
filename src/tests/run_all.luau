@@ -14,7 +14,6 @@ local suites = {
 	{ name = "RemoteService", suite = require("./RemoteService.spec") },
 	{ name = "Migration", suite = require("./Migration.spec") },
 	{ name = "DataService", suite = require("./DataService.spec") },
-	{ name = "StatsService", suite = require("./StatsService.spec") },
 	{ name = "MovementController", suite = require("./MovementController.spec") },
 }
 

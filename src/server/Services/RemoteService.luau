@@ -25,8 +25,6 @@ local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemotePr
 
 local log = Logger.scope("RemoteService")
 
-type StaminaIntentAction = "Jump" | "Dodge"
-
 local RemoteService = {
 	Name = "RemoteService",
 }
@@ -35,7 +33,6 @@ local statsService: any = nil
 local remotes: Remotes.RemoteMap? = nil
 local connections: { RBXScriptConnection } = {}
 local sprintLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local jumpLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local dodgeLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local lastSnapshots: { [Player]: RemoteProtocol.Snapshot } = {}
 local cancelSnapshotTick: (() -> ())? = nil
@@ -64,14 +61,8 @@ function RemoteService:Start()
 	)
 	table.insert(
 		connections,
-		map.JumpIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onStaminaIntent(player, payload, Remotes.Names.JumpIntent, "Jump", jumpLimiter)
-		end)
-	)
-	table.insert(
-		connections,
 		map.DodgeIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onStaminaIntent(player, payload, Remotes.Names.DodgeIntent, "Dodge", dodgeLimiter)
+			self:_onDodgeIntent(player, payload)
 		end)
 	)
 	table.insert(
@@ -99,7 +90,6 @@ function RemoteService:Stop()
 
 	table.clear(lastSnapshots)
 	sprintLimiter:Clear()
-	jumpLimiter:Clear()
 	dodgeLimiter:Clear()
 end
 
@@ -107,7 +97,6 @@ function RemoteService:_clearPlayer(player: Player)
 	lastSnapshots[player] = nil
 	local key = userKey(player)
 	sprintLimiter:Remove(key)
-	jumpLimiter:Remove(key)
 	dodgeLimiter:Remove(key)
 end
 
@@ -141,13 +130,9 @@ function RemoteService:_onSprintIntent(player: Player, payload: any)
 	statsService:SetSprinting(player, validation.sprinting :: boolean)
 end
 
-function RemoteService:_onStaminaIntent(
-	player: Player,
-	payload: any,
-	remoteName: string,
-	action: StaminaIntentAction,
-	limiter: RateLimiterModule.RateLimiter
-)
+function RemoteService:_onDodgeIntent(player: Player, payload: any)
+	local remoteName = Remotes.Names.DodgeIntent
+
 	local validation = RemoteProtocol.ValidateEmptyIntent(payload)
 	if not validation.ok then
 		self:_reject(player, remoteName, validation.reason or "invalid_payload")
@@ -159,14 +144,14 @@ function RemoteService:_onStaminaIntent(
 		return
 	end
 
-	local limit = if action == "Jump" then Balance.Net.RATE_LIMITS.JUMP_INTENT else Balance.Net.RATE_LIMITS.DODGE_INTENT
-	if not limiter:Check(userKey(player), limit, os.clock()) then
+	local limit = Balance.Net.RATE_LIMITS.DODGE_INTENT
+	if not dodgeLimiter:Check(userKey(player), limit, os.clock()) then
 		self:_reject(player, remoteName, "rate_limited")
 		return
 	end
 
 	-- Stamina ไม่พอ/ติด Exhausted = ผลปกติของเกม (StatsService คืน false) — ไม่ต้อง log ว่า reject
-	statsService:ConsumeStamina(player, action)
+	statsService:ConsumeStamina(player, "Dodge")
 end
 
 -- ส่ง snapshot เฉพาะเมื่อค่าเปลี่ยน — tick 10 Hz จึงไม่เกิน 10 ครั้ง/วินาที

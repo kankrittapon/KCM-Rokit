@@ -60,14 +60,14 @@ function suite.run()
 	validation = RemoteProtocol.ValidateSprintIntent({ v = 1, sprinting = true, [1] = "x" })
 	check(not validation.ok and validation.reason == "unexpected_field")
 
-	-- Jump/Dodge intent: { v = 1 } เท่านั้น
+	-- Dodge intent: { v = 1 } เท่านั้น
 	local empty = RemoteProtocol.ValidateEmptyIntent({ v = 1 })
 	check(empty.ok and empty.reason == nil)
 	empty = RemoteProtocol.ValidateEmptyIntent({ v = 1, cost = 0 })
 	check(not empty.ok and empty.reason == "unexpected_field")
 	empty = RemoteProtocol.ValidateEmptyIntent({})
 	check(not empty.ok and empty.reason == "unsupported_version")
-	empty = RemoteProtocol.ValidateEmptyIntent("jump")
+	empty = RemoteProtocol.ValidateEmptyIntent("dodge")
 	check(not empty.ok and empty.reason == "payload_not_table")
 
 	-- Build → Validate ต้องผ่าน round-trip
