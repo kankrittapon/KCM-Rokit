@@ -11,6 +11,7 @@ local suites = {
 	{ name = "CombatCalc", suite = require("./CombatCalc.spec") },
 	{ name = "RateLimiter", suite = require("./RateLimiter.spec") },
 	{ name = "RemoteProtocol", suite = require("./RemoteProtocol.spec") },
+	{ name = "RemoteService", suite = require("./RemoteService.spec") },
 	{ name = "Migration", suite = require("./Migration.spec") },
 	{ name = "DataService", suite = require("./DataService.spec") },
 }

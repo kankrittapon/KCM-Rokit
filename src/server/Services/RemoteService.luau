@@ -132,7 +132,8 @@ function RemoteService:_onSprintIntent(player: Player, payload: any)
 	end
 
 	local limit = Balance.Net.RATE_LIMITS.SPRINT_INTENT
-	if not sprintLimiter:Check(userKey(player), limit, os.clock()) then
+	-- ข้าม rate limit ตอนหยุดวิ่ง (sprinting == false) กันผู้เล่นค้างสถานะวิ่งจน Stamina หมด
+	if validation.sprinting and not sprintLimiter:Check(userKey(player), limit, os.clock()) then
 		self:_reject(player, remoteName, "rate_limited")
 		return
 	end
