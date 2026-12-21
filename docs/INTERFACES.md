@@ -3,7 +3,7 @@
 > ไฟล์นี้คือ **สัญญาที่ทุก Agent ต้องถือปฏิบัติ** ตามกฎ *Do Not Break Interfaces* ใน `AGENT.md §11`
 > การเปลี่ยนชื่อฟังก์ชัน, พารามิเตอร์, payload หรือ schema ในไฟล์นี้ **ต้องอัปเดตไฟล์นี้ใน commit เดียวกันเสมอ**
 
-**สถานะของเอกสาร:** v0.1 (ฉบับร่าง — ยังไม่มีโค้ดธุรกิจ)
+**สถานะของเอกสาร:** v0.2 (Core Services มีโค้ดแล้ว — DataService, StatsService, PlayerService, CombatService)
 **อัปเดตล่าสุด:** 2026-12-21
 
 ---
@@ -67,13 +67,14 @@ log.warn("message", fields?)
 log.error("message", fields?)
 ```
 
-### 1.2 Service ที่วางแผนไว้ (ยังไม่มีโค้ด — ห้ามสร้างชื่ออื่นซ้ำ)
+### 1.2 Service — สถานะมีโค้ดแล้ว (ห้ามสร้างชื่ออื่นซ้ำ)
 
 | Service | หน้าที่หลัก | อ้างอิง | สถานะ |
 |---|---|---|---|
-| `DataService` | Profile persistence, session lock, schema migration | AGENT §6 | planned |
-| `PlayerService` | join/leave, lifecycle ของตัวละคร | AGENT §6 | planned |
-| `StatsService` | Primary stats (HP/MP/Stamina base + growth), Secondary stats (Health/Breath/Strength), Stamina regen/cost, Gear Score, สกิลอัปเกรด | AGENT §2.2 · BALANCE §2.1 | planned |
+| `DataService` | Profile persistence, session lock, schema migration | AGENT §6 | ✅ implemented (core v1 — session-locked DataStore, Studio = in-memory) |
+| `PlayerService` | join/leave, lifecycle ของตัวละคร | AGENT §6 | ✅ implemented |
+| `StatsService` | Primary stats (HP/MP/Stamina base + growth), Secondary stats (Health/Breath/Strength), Stamina regen/cost, การเพิ่ม EXP/เลเวล | AGENT §2.2 · BALANCE §2.1 | ✅ implemented |
+| `CombatService` | Base Damage, Crit, Hit Chance, Damage Cap (ZoneCap), Gear Score | Structure §2–§3 · BALANCE §2.2 | ✅ implemented (pure calculation — ยังไม่มี remote/handler) |
 | `EconomyService` | เงินตรา, ledger, transaction | AGENT §7 | planned |
 | `InventoryService` | 4 ประเภทที่เก็บของ + น้ำหนัก/ช่อง (น้ำหนักสูงสุดมาจาก Max Weight = BaseWeight + StrengthLv × 15) | AGENT §2.4 · BALANCE §2.1.3 | planned |
 | `MarketplaceService` | ตลาดกลาง + escrow | AGENT §7 | planned |
@@ -81,7 +82,6 @@ log.error("message", fields?)
 | `ChannelService` | 10 channel, safe transition | AGENT §2.3 | planned |
 | `StateSyncService` | ซิงก์สถานะข้าม server ผ่าน MessagingService | AGENT §6 | planned |
 | `SpawnService` | flock spawn, respawn, mini-boss | Structure §2 | planned |
-| `CombatService` | Base Damage, Crit, Hit Chance, Damage Cap (ZoneCap) | Structure §2–§3 · BALANCE §2.2 | planned |
 | `LootService` | drop table, Tier rate | Structure §2, §5 | planned |
 | `EnchantService` | กระเป๋าตีบวก + อัตราการตีบวก | AGENT §2.4 | planned |
 | `PetService` | 3 pets, Tier 1–4, บทบาท 3 แบบ | AGENT §2.5 | planned |
@@ -90,6 +90,100 @@ log.error("message", fields?)
 | `EventService` | อีเวนต์รายวัน/รายสัปดาห์ + ตารางบอส | Structure §4 | planned |
 | `AntiCheatService` | validation กลาง, rate limit registry | AGENT §8 | planned |
 | `AdminService` | admin tools (ทุก action ต้องถูก log) | Structure §4 | planned |
+
+### 1.3 API ของ Core Services ที่มีโค้ดแล้ว
+
+> ทุกเมธอดเรียกผ่าน `ServiceRegistry.get("<ชื่อ>")` — Service อื่นห้าม `require` Service ตรง ๆ ตอน top-level
+
+**DataService** (`src/server/Services/DataService.luau`)
+
+```lua
+DataService:LoadProfile(player: Player): PlayerData?        -- nil = โหลดไม่ได้ (lock timeout/ข้อมูลเสีย) → PlayerService kick
+DataService:GetProfile(player: Player): PlayerData?
+DataService:MarkDirty(player: Player)
+DataService:SaveProfile(player: Player): boolean            -- save โดยคง session lock
+DataService:ReleaseProfile(player: Player): boolean         -- save รอบสุดท้าย + ปล่อย lock
+DataService:SaveAll(releaseLocks: boolean?)                 -- autosave ใช้ false; shutdown/BindToClose ใช้ true
+```
+
+- Session lock: `UpdateAsync` + token + TTL 90 วิ · autosave ทุก 60 วิ · retry 3 ครั้ง · เก็บ backup 1 ชุดใน record เดียวกัน
+- Studio (`RunService:IsStudio()`) ใช้ in-memory profile โดยค่าเริ่มต้น — ตั้ง `USE_DATASTORE_IN_STUDIO = true` ใน DataService เพื่อทดสอบ DataStore
+- ยังไม่เพิ่ม dependency ProfileStore/ProfileService (ต้องขออนุมัติก่อน) — DataService ห่อ DataStore เองไว้เผื่อเปลี่ยน adapter ภายหลัง
+- Migration: `MIGRATIONS[oldVersion]` ใน DataService + bump `PlayerData.SCHEMA_VERSION`
+
+**PlayerService** (`src/server/Services/PlayerService.luau`)
+
+```lua
+PlayerService:GetProfile(player: Player): PlayerData?        -- คืน profile ที่โหลดแล้ว (nil ถ้ายังไม่โหลด/ออกแล้ว)
+```
+
+- `PlayerAdded` → `DataService:LoadProfile` → `StatsService:AttachPlayer`
+- `PlayerRemoving` → `StatsService:DetachPlayer` → `DataService:ReleaseProfile`
+- โหลดไม่สำเร็จ → kick ผู้เล่นพร้อมข้อความ (ไม่ปล่อยเข้าเกมด้วยข้อมูลว่าง)
+
+**StatsService** (`src/server/Services/StatsService.luau`)
+
+```lua
+StatsService:AttachPlayer(player: Player, data: PlayerData)
+StatsService:DetachPlayer(player: Player)
+StatsService:GetDerivedStats(player: Player): Derived?      -- ห้ามแก้ตารางที่คืนกลับ
+StatsService:GetState(player: Player): RuntimeSnapshot?
+StatsService:AddExp(player: Player, amount: number): ExpResult?   -- amount เป็น integer ≥ 0
+StatsService:SetSecondaryLevel(player: Player, stat: "health" | "breath" | "strength", level: number): boolean
+StatsService:AddSecondaryLevel(player: Player, stat: string, amount: number?): number?  -- คืนเลเวลใหม่ หรือ nil ถ้าตัน
+StatsService:CanSprint(player: Player): boolean
+StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
+StatsService:SetAttacking(player: Player, attacking: boolean): boolean
+StatsService:ConsumeStamina(player: Player, action: "Dodge" | "Jump" | "MobilitySkill", mobilityCost: number?): boolean
+```
+
+`RuntimeSnapshot` (คืนจาก `GetState`):
+
+```lua
+{
+	level: number, exp: number,
+	maxHp: number, maxMp: number, maxStamina: number, maxWeight: number,
+	currentHp: number, currentMp: number, currentStamina: number,
+	exhausted: boolean, sprinting: boolean, attacking: boolean,
+	healthLevel: number, breathLevel: number, strengthLevel: number,
+}
+```
+
+- `AddExp` เลื่อนหลายเลเวลได้ในครั้งเดียว · เลเวลขึ้นแล้วจะเพิ่ม current ตามส่วนต่าง max (ไม่ฮีลเต็มหลอด) · mark dirty ให้ DataService
+- Stamina tick 10 Hz ผ่าน `Scheduler.every` (fixed dt 0.1) — Sprint หัก 65/s, regen 120/s (idle) / 40/s (attacking), delay 0.8 วิ, Exhausted ต้องฟื้นเกิน 20% ก่อนวิ่ง/แดช
+- `StatsService` ยังไม่รับผิดชอบ HP/MP regen (ไม่มี passive regen) — AutoPotionService จะเรียกใช้ในอนาคต
+
+**CombatService** (`src/server/Services/CombatService.luau`)
+
+```lua
+CombatService:GearScore(ap: number, dp: number): number
+CombatService:ComputeDamage(ap, targetDp, skillMultiplier, zoneCap?): { effectiveAp: number, damage: number }
+CombatService:ResolveAttack(attacker: AttackerStats, target: TargetStats, options: AttackOptions?): AttackResult
+CombatService:ResolveBasicAttack(attacker: AttackerStats, target: TargetStats, zoneCap?): AttackResult
+
+type AttackerStats = { ap: number, accuracy: number, critScore: number, bonusCritDamage: number? }
+type TargetStats = { dp: number, evasion: number }
+type AttackOptions = { skillMultiplier: number?, zoneCap: number?, hitRoll: number?, critRoll: number? }
+type AttackResult = {
+	hit: boolean, crit: boolean, damage: number,
+	effectiveAp: number, hitChance: number, critRate: number,
+}
+```
+
+- `hitRoll` / `critRoll` เป็น optional สำหรับ test เท่านั้น — production ไม่ส่ง ค่าจะสุ่มฝั่ง Server (`math.random() * 100`)
+- `zoneCap` ไม่ส่ง = ไม่หัก Damage Cap · ZoneCap ต่อโซน = TBD (ผู้ใช้กำหนดภายหลัง)
+- `AttackResult.damage` เป็นทศนิยมได้ (การปัดเศษ = TBD)
+
+**Shared Util (pure logic — test ได้ด้วย Lune)** — `src/shared/Util/`
+
+| Module | Factory | หน้าที่ |
+|---|---|---|
+| `Progression.luau` | `Progression.new(Balance)` | `AddExp(level, exp, gain)`, `TotalExpToLevel(targetLevel)` |
+| `StatsCalc.luau` | `StatsCalc.new(Balance)` | `Compute(level, { health, breath, strength })` → max HP/MP/Stamina/Weight + bonus |
+| `StaminaModel.luau` | `StaminaModel.new(Balance)` | `New`, `CanSprint`, `DrainSprint`, `MarkSprintStop`, `Consume`, `Tick` |
+| `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
+
+- Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
 
 ---
 
@@ -141,16 +235,23 @@ log.error("message", fields?)
 
 ## 4. Data Schema (PlayerData profile)
 
-> Schema ทั้งหมดของ `DataService` ต้องประกาศ type ที่นี่ก่อนใช้งานจริง (planned — ยังไม่มีโค้ด)
+> Schema ของ `DataService` — **มีโค้ดแล้วใน `src/shared/Types/PlayerData.luau`** (`SCHEMA_VERSION = 1`)
+> ค่า HP / MP / Stamina ปัจจุบันและค่า max **ไม่เก็บใน profile** — คำนวณจาก `level` + `stats` ผ่าน `StatsService`/`StatsCalc`
 
 ```lua
+export type SecondaryStats = {
+	health: number,   -- Secondary Level 1..50 (กินอาหาร)
+	breath: number,   -- Secondary Level 1..50 (วิ่ง/เดิน)
+	strength: number, -- Secondary Level 1..50 (แบกของเดิน)
+}
+
 export type PlayerData = {
 	schemaVersion: number,     -- เริ่มที่ 1 — ต้อง bump ทุกครั้งที่แก้ schema
 	createdAt: number,
 	lastSeenAt: number,
-	level: number,
-	exp: number,
-	stats: { [string]: number }, -- primary (HP/MP/Stamina) + secondary (Health/Breath/Strength) — ดู BALANCE §2.1
+	level: number,             -- 1..70 (BALANCE §1)
+	exp: number,               -- 0..expToNext(level)-1 (Lv.70 = 0)
+	stats: SecondaryStats,     -- ค่าเสริมเท่านั้น (BALANCE §2.1.2)
 	karma: number,
 	gold: number,              -- integer เท่านั้น (AGENT §7)
 	inventory: { any },

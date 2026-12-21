@@ -1,6 +1,6 @@
 {
   "name": "MMORPG",
-  "globIgnorePaths": ["**/*.spec.luau", "**/__tests__/**"],
+  "globIgnorePaths": ["**/*.spec.luau", "**/__tests__/**", "src/tests/**"],
   "tree": {
     "$className": "DataModel",
 

@@ -1,0 +1,116 @@
+--!strict
+--[[
+	PlayerService — lifecycle ของผู้เล่น (docs/INTERFACES.md §1.2, AGENT §6)
+
+	- PlayerAdded: โหลด profile ผ่าน DataService -> AttachPlayer กับ StatsService
+	- PlayerRemoving: DetachPlayer -> บันทึก + ปล่อย session lock ผ่าน DataService
+	- ห้าม Service อื่นแตะ DataStore ตรง ๆ
+]]
+
+local Players = game:GetService("Players")
+
+local Core = script.Parent.Parent:WaitForChild("Core")
+local Logger = require(Core:WaitForChild("Logger") :: ModuleScript)
+local ServiceRegistry = require(Core:WaitForChild("ServiceRegistry") :: ModuleScript)
+local PlayerData = require(
+	game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Types"):WaitForChild("PlayerData") :: ModuleScript
+)
+
+local log = Logger.scope("PlayerService")
+
+local PlayerService = {
+	Name = "PlayerService",
+}
+
+local dataService: any = nil
+local statsService: any = nil
+local addedConnection: RBXScriptConnection? = nil
+local removingConnection: RBXScriptConnection? = nil
+local loadedPlayers: { [Player]: boolean } = {}
+local leavingPlayers: { [Player]: boolean } = {}
+
+function PlayerService:Init()
+	dataService = ServiceRegistry.get("DataService")
+	statsService = ServiceRegistry.get("StatsService")
+end
+
+function PlayerService:Start()
+	if addedConnection == nil then
+		addedConnection = Players.PlayerAdded:Connect(function(player: Player)
+			self:_onPlayerAdded(player)
+		end)
+	end
+	if removingConnection == nil then
+		removingConnection = Players.PlayerRemoving:Connect(function(player: Player)
+			self:_onPlayerRemoving(player)
+		end)
+	end
+
+	-- ผู้เล่นที่อยู่ในเกมก่อน Start (เช่น reload script ใน Studio)
+	for _, player in Players:GetPlayers() do
+		self:_onPlayerAdded(player)
+	end
+end
+
+function PlayerService:Stop()
+	if addedConnection ~= nil then
+		addedConnection:Disconnect()
+		addedConnection = nil
+	end
+	if removingConnection ~= nil then
+		removingConnection:Disconnect()
+		removingConnection = nil
+	end
+
+	for player in pairs(loadedPlayers) do
+		statsService:DetachPlayer(player)
+		dataService:ReleaseProfile(player)
+	end
+	table.clear(loadedPlayers)
+	table.clear(leavingPlayers)
+end
+
+function PlayerService:_onPlayerAdded(player: Player)
+	if loadedPlayers[player] then
+		return
+	end
+
+	leavingPlayers[player] = nil
+	local data = dataService:LoadProfile(player)
+	if data == nil then
+		log.warn("failed to load profile; kicking player", { userId = player.UserId })
+		player:Kick(
+			"ไม่สามารถโหลดข้อมูลผู้เล่นได้ กรุณาลองเข้าใหม่อีกครั้ง"
+		)
+		return
+	end
+
+	-- ผู้เล่นอาจออกระหว่าง yield ตอนโหลด
+	if leavingPlayers[player] or not player:IsDescendantOf(Players) then
+		leavingPlayers[player] = nil
+		dataService:ReleaseProfile(player)
+		return
+	end
+
+	statsService:AttachPlayer(player, data)
+	loadedPlayers[player] = true
+	log.info("player loaded", { userId = player.UserId, level = data.level })
+end
+
+function PlayerService:_onPlayerRemoving(player: Player)
+	leavingPlayers[player] = true
+	if not loadedPlayers[player] then
+		return
+	end
+
+	loadedPlayers[player] = nil
+	statsService:DetachPlayer(player)
+	dataService:ReleaseProfile(player)
+	log.info("player saved and removed", { userId = player.UserId })
+end
+
+function PlayerService:GetProfile(player: Player): PlayerData.PlayerData?
+	return dataService:GetProfile(player)
+end
+
+return PlayerService

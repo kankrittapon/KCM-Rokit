@@ -45,12 +45,19 @@ end
 
 -- Secondary Stats (docs/BALANCE.md §2.1.2–§2.1.3) — อัปจากกิจกรรม ไม่ได้มาจากเลเวลอัป
 local SECONDARY_STAT_BASE = 1
+local SECONDARY_STAT_MAX_LEVEL = 50
 local HEALTH_TO_MAX_HP = 35
+local HEALTH_TO_MAX_MP = 10
 local BREATH_TO_MAX_STAMINA = 20
 local STRENGTH_TO_MAX_WEIGHT = 15
+local BASE_WEIGHT = 500 -- LT — น้ำหนักเริ่มต้นก่อนบวก Strength และของจาก Dev Shop
 
 local function bonusMaxHp(healthLevel: number): number
 	return healthLevel * HEALTH_TO_MAX_HP
+end
+
+local function bonusMaxMp(healthLevel: number): number
+	return healthLevel * HEALTH_TO_MAX_MP
 end
 
 local function bonusMaxStamina(breathLevel: number): number
@@ -93,6 +100,8 @@ local TARGET_DP_MITIGATION = 0.65
 local BASE_DAMAGE_MIN = 1
 local CRIT_MULTIPLIER_BASE = 1.5
 local DAMAGE_CAP_EXCESS_FACTOR = 0.3
+local BASIC_ATTACK_MULTIPLIER = 1.0
+local COMBAT_EXIT_SECONDS = 8
 
 local function gearScore(ap: number, dp: number): number
 	return ap + dp
@@ -132,12 +141,16 @@ local Balance = {
 		},
 		SECONDARY = {
 			BASE = SECONDARY_STAT_BASE,
+			MAX_LEVEL = SECONDARY_STAT_MAX_LEVEL,
 			HEALTH_TO_MAX_HP = HEALTH_TO_MAX_HP,
+			HEALTH_TO_MAX_MP = HEALTH_TO_MAX_MP,
 			BREATH_TO_MAX_STAMINA = BREATH_TO_MAX_STAMINA,
 			STRENGTH_TO_MAX_WEIGHT = STRENGTH_TO_MAX_WEIGHT,
+			BASE_WEIGHT = BASE_WEIGHT,
 		},
 		primaryStatsAtLevel = primaryStatsAtLevel,
 		bonusMaxHp = bonusMaxHp,
+		bonusMaxMp = bonusMaxMp,
 		bonusMaxStamina = bonusMaxStamina,
 		bonusMaxWeight = bonusMaxWeight,
 		CRIT_RATE_CAP = CRIT_RATE_CAP,
@@ -167,6 +180,8 @@ local Balance = {
 		BASE_DAMAGE_MIN = BASE_DAMAGE_MIN,
 		CRIT_MULTIPLIER_BASE = CRIT_MULTIPLIER_BASE,
 		DAMAGE_CAP_EXCESS_FACTOR = DAMAGE_CAP_EXCESS_FACTOR,
+		BASIC_ATTACK_MULTIPLIER = BASIC_ATTACK_MULTIPLIER,
+		COMBAT_EXIT_SECONDS = COMBAT_EXIT_SECONDS,
 		gearScore = gearScore,
 		effectiveAp = effectiveAp,
 		baseDamage = baseDamage,
@@ -174,13 +189,11 @@ local Balance = {
 	},
 
 	-- TBD: progression.expFalloffWhenMonsterLowerLevel
-	-- TBD: stats.secondaryMaxLevel (Health/Breath/Strength: 30 หรือ 50 — ยังไม่สรุป)
-	-- TBD: stats.baseWeight (น้ำหนักเริ่มต้น)
-	-- TBD: stats.healthAlsoGivesMp (สุขภาพเพิ่ม MP ด้วยหรือไม่ — รอยืนยัน)
-	-- TBD: combat.zoneCapByZone (ZoneCap ต่อโซน/ต่อมอนสเตอร์)
+	-- TBD: stats.secondaryProgressRates (Health จากอาหาร / Breath จากระยะทาง / Strength จากน้ำหนัก×ระยะทาง)
+	-- TBD: combat.zoneCapByZone (ZoneCap/AP ขั้นต่ำต่อโซน — ผู้ใช้จะกำหนดภายหลัง)
 	-- TBD: combat.apBracketBonus
 	-- TBD: combat.skillMultiplierBySkill
-	-- TBD: combat.combatExitSeconds (ระยะเวลาออกจาก combat)
+	-- TBD: combat.damageRounding
 	-- TBD: stamina.mobilitySkillCostBySkill (ช่วง 100–250 ตามระยะทาง)
 	-- TBD: economy.marketplaceFeePct
 	-- TBD: inventory.characterSlots

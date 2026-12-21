@@ -1,12 +1,13 @@
 --!strict
 --[[
-	Server bootstrap — จุดเริ่มต้นเดียวของฝั่ง Server (AGENT.md §3, docs/INTERFACES.md §1)
+	Server bootstrap — จุดเริ่มต้นเพียงจุดเดียวของ Server (AGENT.md §3, docs/INTERFACES.md §1)
 
 	ลำดับ: register Services -> Init ทุกตัว -> Start Scheduler -> Start ทุกตัว
-	ห้ามใส่ logic ธุรกิจในไฟล์นี้ — ทำหน้าที่แค่ประกอบ service เท่านั้น
+	ห้ามใส่ logic เกมที่นี่ — ทุกอย่างต้องอยู่ใน Service ที่ลงทะเบียน
 ]]
 
 local Core = script:WaitForChild("Core")
+local Services = script:WaitForChild("Services")
 
 local ServiceRegistry = require(Core:WaitForChild("ServiceRegistry") :: ModuleScript)
 local Scheduler = require(Core:WaitForChild("Scheduler") :: ModuleScript)
@@ -15,10 +16,11 @@ local Logger = require(Core:WaitForChild("Logger") :: ModuleScript)
 local log = Logger.scope("Bootstrap")
 
 local function registerServices()
-	-- ลงทะเบียน Service ที่นี่ตามลำดับ dependency เช่น
-	-- local Services = script:WaitForChild("Services")
-	-- ServiceRegistry.register(require(Services:WaitForChild("DataService") :: ModuleScript))
-	-- ServiceRegistry.register(require(Services:WaitForChild("PlayerService") :: ModuleScript))
+	-- ลำดับสำคัญ: DataService -> StatsService -> PlayerService -> CombatService
+	ServiceRegistry.register(require(Services:WaitForChild("DataService") :: ModuleScript))
+	ServiceRegistry.register(require(Services:WaitForChild("StatsService") :: ModuleScript))
+	ServiceRegistry.register(require(Services:WaitForChild("PlayerService") :: ModuleScript))
+	ServiceRegistry.register(require(Services:WaitForChild("CombatService") :: ModuleScript))
 end
 
 registerServices()

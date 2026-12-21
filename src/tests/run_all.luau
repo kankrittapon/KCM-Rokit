@@ -1,0 +1,21 @@
+--!strict
+--[[
+	Lune test runner (ไม่พึ่ง Roblox runtime)
+	รัน: lune run src/tests/run_all.luau
+]]
+
+local suites = {
+	{ name = "Progression", suite = require("./Progression.spec") },
+	{ name = "StatsCalc", suite = require("./StatsCalc.spec") },
+	{ name = "StaminaModel", suite = require("./StaminaModel.spec") },
+	{ name = "CombatCalc", suite = require("./CombatCalc.spec") },
+}
+
+local passed = 0
+for _, entry in suites do
+	entry.suite.run()
+	passed += 1
+	print(string.format("[PASS] %s", entry.name))
+end
+
+print(string.format("All %d suites passed", passed))

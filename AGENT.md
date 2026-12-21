@@ -3,7 +3,7 @@
 > เอกสารนี้เป็น **สัญญาด้านวิศวกรรม (Engineering Contract)** สำหรับ AI Agent, CLI และ IDE ทุกตัว (OpenCode, Anti-Gravity, Cursor, FreeBuff) ที่ร่วมพัฒนาโปรเจกต์ MMORPG บนแพลตฟอร์ม Roblox
 > ใช้คู่กับ **`Structure.md`** ซึ่งเป็น design doc ของโลก โซน มอนสเตอร์ และระบบเกม
 
-**เวอร์ชัน:** v2.0 · **อัปเดต:** 2026-12-21 · **สถานะโค้ด:** ยังไม่มีโค้ดธุรกิจ (มีเพียง scaffold ใน `src/server/Core/`)
+**เวอร์ชัน:** v2.1 · **อัปเดต:** 2026-12-21 · **สถานะโค้ด:** Core Services มีโค้ดแล้ว (`DataService`, `StatsService`, `PlayerService`, `CombatService`) + shared Util (`Progression`, `StatsCalc`, `StaminaModel`, `CombatCalc`) — ระบบอื่นยังเป็น planned
 
 ---
 
@@ -65,7 +65,7 @@
 | Storage & Inventory 4 ประเภท | Structure §5 | `InventoryService`, `EnchantService` | `src/server/Services/` |
 | Auto-Potion / Pets / Fairy | AGENT §2.5 | `AutoPotionService`, `PetService`, `FairyService` | `src/server/Services/` |
 
-> ชื่อ Service ทั้งหมดถูกประกาศไว้ใน `docs/INTERFACES.md §1.2` แล้ว — **ห้ามสร้างชื่ออื่นซ้ำ**
+> ชื่อ Service ทั้งหมดถูกประกาศไว้ใน `docs/INTERFACES.md §1.2` แล้ว — **ห้ามสร้างชื่ออื่นซ้ำ** · Service ที่มีโค้ดแล้วและ API ดู `docs/INTERFACES.md §1.3`
 
 ---
 
@@ -78,6 +78,7 @@
 5. **Source of Truth คือไฟล์ใน repo ไม่ใช่ Studio:** โค้ดทุกบรรทัดต้องอยู่ใน `src/` และ sync ผ่าน Rojo — สิ่งที่แก้ใน Studio โดยไม่ mirror กลับมาจะถือว่าสูญหาย
 6. **ห้าม Hardcode ตัวเลข Balance:** ตัวเลขเศรษฐกิจ/การต่อสู้/การดรอป ต้องอยู่ใน `src/shared/Config/` ที่ตรงกับ `docs/BALANCE.md` เท่านั้น
 7. **ทุกธุรกรรมต้อง Idempotent:** การเปลี่ยนเงินหรือเจ้าของไอเทมต้องทำผ่าน transaction ที่มี ID ฝั่ง Server และรันซ้ำได้โดยไม่เกิดผลซ้ำ — ต้องยึดหลักนี้แม้ระบบยังไม่รองรับ retry (กัน dupe ตั้งแต่ต้น)
+8. **Free-to-Play Viable:** ผู้เล่นที่ไม่จ่ายเงินต้องเข้าถึง stat และค่าดาเมจทั้งหมดได้ผ่านการเล่นปกติ (เลเวล, ค่าเสริม, สกิล, Gear Score) — ห้ามขาย power แบบ exclusive ด้วยเงินจริง; ของใน Dev Shop ต้องมีเส้นทางฟรีหรือเป็นความสะดวกที่ไม่ทำให้เสียสมดุล
 
 ---
 
@@ -104,7 +105,8 @@
 
 - **Primary Stats (จากเลเวลอัปเท่านั้น — ห้ามให้ค่าดาเมจ):** HP, MP, Stamina (base Lv.1 + growth ต่อเลเวล — ตัวเลขใน `docs/BALANCE.md §2.1.1`)
   - HP/MP **ไม่มี passive regen** (กฎข้อ 4) · Stamina ฟื้นอัตโนมัติเมื่อไม่ได้ใช้
-- **Secondary Stats (ไม่ได้มาจากเลเวลอัป — อัปจากกิจกรรม):** สุขภาพ (กินอาหาร → +Max HP), ลมหายใจ (วิ่ง/เดิน → +Max Stamina), กำลัง (แบกของเดิน → +Max Weight) — สูตร conversion และ Max (TBD) ดู `docs/BALANCE.md §2.1.2–§2.1.3`
+- **Secondary Stats (ไม่ได้มาจากเลเวลอัป — อัปจากกิจกรรม):** สุขภาพ (กินอาหาร → +Max HP และ +Max MP), ลมหายใจ (วิ่ง/เดิน → +Max Stamina), กำลัง (แบกของเดิน → +Max Weight) — Max Lv.50 ต่อ stat · สูตร conversion ใน `docs/BALANCE.md §2.1.2–§2.1.3`
+- **สายฟรี:** stat และค่าดาเมจทั้งหมดต้องเข้าถึงได้ด้วยการเล่นปกติ — ดู AGENT §1 ข้อ 8
 - **ค่าดาเมจ:** ได้จาก **การอัปสกิล** และ **Gear Score (อุปกรณ์)** เท่านั้น
 - **Combat formulas (LOCKED — `docs/BALANCE.md §2.2`):**
   - Gear Score = `AP + DP` · Base Damage = `max(1, EffectiveAP - DP × 0.65) × SkillMultiplier`
@@ -261,7 +263,8 @@ C:\Roblox_Dev\
 ## 6. Data & Persistence
 
 - **ใช้ Session Locking เสมอ** เมื่อโหลด/บันทึกข้อมูลผู้เล่น เพื่อป้องกันการ Dupe ไอเทมจากการสลับ Channel เร็ว ๆ
-- ใช้ **ProfileService** (หรือ ProfileStore ตัวใหม่กว่า — ตรวจสอบสถานะ production ก่อนใช้) ผ่าน `DataService` เท่านั้น — Service อื่นห้ามแตะ `DataStore` ตรง ๆ
+- **Persistence (core v1):** ใช้ **`DataService`** เป็นที่เดียวที่แตะ `DataStore` — ห่อ DataStore ด้วย session lock (`UpdateAsync` + token + TTL), backup 1 ชุด, retry, autosave รายคาบ และ `BindToClose` · Service อื่นห้ามแตะ `DataStore` ตรง ๆ · Studio ใช้ in-memory profile เป็นค่าเริ่มต้น (ตั้ง `USE_DATASTORE_IN_STUDIO = true` เพื่อทดสอบ DataStore)
+- **การเปลี่ยนไปใช้ ProfileStore/ProfileService:** ต้องขออนุมัติ dependency ก่อน (AGENT §0.3) แล้วเปลี่ยนเฉพาะภายใน `DataService` โดยไม่ให้ Service อื่นรู้
 - **Schema versioning:** ทุกการแก้ `PlayerData` ต้อง bump `schemaVersion` + เพิ่ม `migrations[oldVersion]` (ดู `docs/INTERFACES.md §4`)
 - **Autosave** ตามรอบเวลา (ไม่บันทึกทุกครั้งที่ action) + บันทึกตอนผู้เล่นออก และ `game:BindToClose` โดยมี timeout
 - **Retry + backup:** save ล้มเหลวต้อง retry และเก็บ backup ไว้ 1 ชุดก่อนเขียนทับ
@@ -345,8 +348,8 @@ C:\Roblox_Dev\
 ### 10.1 Test
 
 - test อยู่ที่ `src/tests/` (ไม่ถูก sync เข้าเกม — ถูก ignore ใน `default.project.json`)
-- ใช้ TestEZ (หรือ Jest-Lua) — ไฟล์ test ตั้งชื่อ `<ชื่อ>.spec.luau`
-- **ต้องมี unit test** สำหรับ logic บริสุทธิ์: สูตรดาเมจ, Gear Score, Stamina, Rate Limiter, Migration, Economy transaction, Loot table
+- **Test runner ปัจจุบัน:** Lune runner `lune run src/tests/run_all.luau` + ไฟล์ `<ชื่อ>.spec.luau` (ไม่ต้องเพิ่ม dependency) — ถ้าจะเปลี่ยนไปใช้ TestEZ/Jest-Lua ต้องขออนุมัติ dependency ก่อน (AGENT §0.3)
+- **ต้องมี unit test** สำหรับ logic บริสุทธิ์: สูตรดาเมจ, Gear Score, Stamina, Progression, Stats conversion, Rate Limiter, Migration, Economy transaction, Loot table
 - test ต้องรันได้โดยไม่ต้องเปิด Studio (ถ้าเป็นไปได้) หรือใช้ `run-in-roblox` ใน CI
 
 ### 10.2 Definition of Done (ทุกงานต้องผ่านทุกข้อ)
@@ -426,7 +429,8 @@ C:\Roblox_Dev\
 | lint | `selene src` |
 | format | `stylua src` |
 | format check | `stylua --check src` |
-| ตรวจ type (luau-lsp) | `luau-lsp analyze --sourcemap=sourcemap.json src` (ต้องมี `rojo sourcemap`) |
+| รัน unit test (pure logic) | `lune run src/tests/run_all.luau` |
+| ตรวจ type (luau-lsp) | `luau-lsp analyze --sourcemap=sourcemap.json src` (ต้องมี Roblox definitions + `rojo sourcemap` ก่อน) |
 | สร้าง sourcemap | `rojo sourcemap default.project.json -o sourcemap.json` |
 
 ### 14.3 Checklist ก่อนส่งงาน (ย่อ)
@@ -435,4 +439,4 @@ C:\Roblox_Dev\
 
 ---
 
-*เอกสารนี้เป็นฉบับ v2.0 — เขียนใหม่ทั้งหมดจาก v1.0 ให้อ่าน `Structure.md` เป็นส่วนหนึ่งของ reading order บังคับ*
+*เอกสารนี้เป็นฉบับ v2.1 — ปรับปรุงสถานะโค้ด (Core Services) และกฎ persistence/testing ให้ตรงกับ repo

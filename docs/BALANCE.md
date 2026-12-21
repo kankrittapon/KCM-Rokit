@@ -4,7 +4,7 @@
 > **ห้าม Agent เดาค่าเอง** — ค่าไหนเป็น `TBD` แปลว่ายังไม่ตัดสินใจ ให้ **ถามก่อน** แล้วค่อยเติม
 > เมื่อเติมค่าจริงแล้ว: เปลี่ยนสถานะเป็น `LOCKED` และอัปเดต `src/shared/Config/` ใน commit เดียวกัน
 
-**สถานะเอกสาร:** v0.5 · **อัปเดตล่าสุด:** 2026-12-21
+**สถานะเอกสาร:** v0.6 · **อัปเดตล่าสุด:** 2026-12-21
 
 ---
 
@@ -17,7 +17,7 @@
 | EXP ที่ต้องใช้เลื่อนเลเวล n → n+1: `expToNext(n)` | `15 × expFromMonster(n)` | LOCKED | = ฆ่ามอนสเตอร์เลเวลเดียวกัน 15 ตัว |
 | เพดาน EXP ต่อวัน | ไม่จำกัด | LOCKED | ตามที่ผู้ใช้กำหนด |
 | ค่า Stat ต่อเลเวล (HP / MP / Stamina) | Base Lv.1: HP 1,000 / MP 300 / Stamina 1,000 · +65 / +20 / +10 ต่อเลเวล | LOCKED | สูตรและค่าที่ Lv.70 ใน §2.1.1 — **ไม่ได้ให้ค่าดาเมจ** |
-| ค่าเสริม (สุขภาพ / ลมหายใจ / กำลัง) | ไม่ได้มาจากการอัปเลเวล — อัปจากกิจกรรม (กินอาหาร / วิ่งเดิน / แบกของเดิน) | LOCKED | Max 30 หรือ 50 ยังไม่สรุป · สูตร conversion ใน §2.1.3 |
+| ค่าเสริม (สุขภาพ / ลมหายใจ / กำลัง) | ไม่ได้มาจากการอัปเลเวล — อัปจากกิจกรรม (กินอาหาร / วิ่งเดิน / แบกของเดิน) | LOCKED | Max Lv.50 ต่อ stat (แยกเลเวลของแต่ละ stat) · สูตร conversion ใน §2.1.3 |
 | สูตร Conversion (ค่าเสริม + ค่าต่อสู้) และ Stamina | ดู §2.1.3–§2.1.4 | LOCKED | Crit Rate, Hit Chance, Bonus HP/Stamina/Weight, regen/cost/Exhausted |
 | แหล่งที่มาของค่าดาเมจ | การอัปสกิล + Gear Score เท่านั้น | LOCKED | ไม่ได้มาจากการอัปเลเวล/stat ต่อเลเวล · สูตรใน §2.2 |
 | กติกา EXP เมื่อมอนสเตอร์เลเวลต่ำกว่าผู้เล่น | — | TBD | เช่น ลดหลั่นตามส่วนต่างเลเวล |
@@ -90,30 +90,45 @@ MP(N)      = 300  + 20 * (N - 1)   -- Lv.70 = 1,680
 Stamina(N) = 1000 + 10 * (N - 1)   -- Lv.70 = 1,690
 ```
 
-#### 2.1.2 ค่าเสริม (Secondary Stats) — Health / Breath / Strength
+#### 2.1.2 ค่าเสริม (Secondary Stats) — Health / Breath / Strength — LOCKED (v0.6)
 
-| Stat | Base | วิธีอัป | Max | เพิ่มอะไร |
+ค่าเสริมแต่ละตัวเป็น **เลเวลของตัวเอง (Secondary Level)** เริ่มที่ Lv.1 และเพิ่มด้วยวิธีที่ต่างกัน · Max Lv.50 ต่อ stat
+
+| Stat | Base | วิธีเพิ่มเลเวล | Max Level | เพิ่มอะไร |
 |---|---|---|---|---|
-| สุขภาพ (Health) | 1 | กินอาหาร | 30 หรือ 50 — **TBD (ยังไม่สรุป)** | Max HP |
-| ลมหายใจ (Breath) | 1 | วิ่ง/เดิน | 30 หรือ 50 — **TBD (ยังไม่สรุป)** | Max Stamina |
-| กำลัง (Strength) | 1 | แบกของเดิน | 30 หรือ 50 — **TBD (ยังไม่สรุป)** | Max Weight |
+| สุขภาพ (Health) | Lv.1 | กินอาหาร | Lv.50 | Max HP + Max MP |
+| ลมหายใจ (Breath) | Lv.1 | วิ่ง/เดิน | Lv.50 | Max Stamina |
+| กำลัง (Strength) | Lv.1 | แบกของเดิน | Lv.50 | Max Weight |
 
 > ค่าเสริม **ไม่ได้เพิ่มจากการอัปเลเวล** — อัปจากกิจกรรม (กินอาหาร/วิ่ง/แบกของ) ตามตาราง
+> **TBD:** อัตราการเพิ่มความคืบหน้า/เลเวลของค่าเสริมแต่ละวิธี (อาหาร 1 ชิ้นได้กี่หน่วย, ระยะทางกี่เมตรต่อเลเวล, น้ำหนักที่แบกต่อระยะทาง) — รอระบบอาหาร/การเคลื่อนที่/น้ำหนัก
 
-#### 2.1.3 สูตร Conversion (LOCKED)
+#### 2.1.3 สูตร Conversion (LOCKED — v0.6)
 
 ```lua
-BonusMaxHP      = HealthLv   * 35   -- Health Lv.30 → +1,050 HP
-BonusMaxStamina = BreathLv   * 20   -- Breath Lv.30 → +600 Stamina
-BonusMaxWeight  = StrengthLv * 15   -- Strength Lv.30 → +450 LT (แยกจากน้ำหนักที่ซื้อจาก Dev Shop)
+BonusMaxHP      = HealthLv   * 35   -- Health Lv.50 → +1,750 HP
+BonusMaxMP      = HealthLv   * 10   -- Health Lv.50 → +500 MP  (ยืนยันโดยผู้ใช้: สุขภาพเพิ่มทั้ง HP + MP)
+BonusMaxStamina = BreathLv   * 20   -- Breath Lv.50 → +1,000 Stamina
+BonusMaxWeight  = StrengthLv * 15   -- Strength Lv.50 → +750 LT (แยกจากน้ำหนักที่ซื้อจาก Dev Shop)
+
+BaseWeight      = 500 LT            -- น้ำหนักเริ่มต้น Lv.1 (คำนวณโดย Agent — ปรับได้)
 
 MaxHP      = HP(level)      + BonusMaxHP
-MaxMP      = MP(level)      -- ยังไม่มีโบนัสจากค่าเสริม (ดูหมายเหตุด้านล่าง)
+MaxMP      = MP(level)      + BonusMaxMP
 MaxStamina = Stamina(level) + BonusMaxStamina
-MaxWeight  = BaseWeight     + BonusMaxWeight   -- BaseWeight = TBD
+MaxWeight  = BaseWeight     + BonusMaxWeight (+ น้ำหนักที่ซื้อจาก Dev Shop)
 ```
 
-> **รอยืนยัน:** ก่อนหน้านี้ผู้ใช้ระบุ "สุขภาพ → เพิ่ม HP + MP" แต่สูตรล่าสุดมีเฉพาะ `BonusMaxHP` — ตอนนี้ยึด **HP อย่างเดียว** ตามสูตร จนกว่าจะยืนยัน
+**ค่าสูงสุดเมื่อ Lv.70 + ค่าเสริม Max Lv.50 (ไม่รวมของ/Dev Shop)**
+
+| ค่า | สูตร | ค่าสูงสุด |
+|---|---|---|
+| Max HP | 5,485 + 1,750 | **7,235** |
+| Max MP | 1,680 + 500 | **2,180** |
+| Max Stamina | 1,690 + 1,000 | **2,690** |
+| Max Weight | 500 + 750 | **1,250 LT** |
+
+**หลักการสายฟรี (LOCKED — AGENT §1 ข้อ 8):** ค่าเสริมทุกตัวอัปได้จากกิจกรรมในเกมโดยไม่ต้องจ่ายเงิน · ไม่มี stat/ค่าดาเมจที่ขายแบบ exclusive ด้วยเงินจริง · ของใน Dev Shop ต้องมีเส้นทางฟรีหรือเป็นความสะดวกที่ไม่ทำให้เสียสมดุล
 
 **ค่าต่อสู้ (Combat Stat Conversion) — LOCKED**
 
@@ -161,8 +176,9 @@ GearScore = AP + DP
 ```lua
 BaseDamage = math.max(1, EffectiveAP - (DP * 0.65)) * SkillMultiplier
 -- DP = ค่าป้องกันของเป้าหมาย
--- SkillMultiplier = ค่าจากสกิล (150% → 1.5)
--- AP Bracket bonus (โบนัสดาเมจเมื่อ AP สูงกว่า DP มาก) — ยังไม่มีในเวอร์ชันนี้ (TBD)
+-- SkillMultiplier = ค่าจากสกิล (150% → 1.5) · ค่าเริ่มต้นของ Basic Attack = 1.0 (100%)
+-- AP Bracket bonus (โบนัสดาเมจเมื่อ AP สูงกว่า DP มาก) — ยังไม่ใช้ใน core v1 (TBD)
+-- ดาเมจที่ได้เป็นทศนิยมได้ — การปัดเศษเพื่อแสดงผล = TBD
 ```
 
 #### 2.2.3 Critical Hit
@@ -186,20 +202,27 @@ end
 
 - ตัวอย่าง: `ZoneCap = 200`, `AP = 300` → ส่วนเกิน 100 คิดจริง 30% → **EffectiveAP = 230**
 - ใช้ `EffectiveAP` แทน `AP` ในสูตร §2.2.2
-- **ZoneCap ต่อโซน/ต่อมอนสเตอร์ = TBD**
+- **ZoneCap ต่อโซน = TBD (ผู้ใช้จะกำหนดเองภายหลัง)** — ผู้ใช้จะใส่ AP ขั้นต่ำในการสู้กับมอนของแต่ละพื้นที่เอง; core รับ `zoneCap` เป็นพารามิเตอร์ (ถ้าไม่ส่ง = ไม่หัก cap)
 - ✅ Damage Cap ถูก **นำกลับมาใช้** ใน v0.5 (ก่อนหน้านี้เคยสั่งตัดออกชั่วคราว)
 
-#### 2.2.5 TBD คงเหลือของระบบ stat/combat
+#### 2.2.5 ค่าคงที่กลางของ Core (v0.6 — คำนวณโดย Agent)
+
+| รายการ | ค่า | หมายเหตุ |
+|---|---|---|
+| SkillMultiplier ของ Basic Attack | 1.0 (100%) | สกิลอื่น = TBD (ต่อสกิล) |
+| ระยะเวลาออกจาก combat | 8 วินาที | ใช้กับ Safe Transition / สลับ Channel (INTERFACES §3.4) |
+| รางวัล/threshold อื่น ๆ | — | ดูตาราง TBD ด้านล่าง |
+
+#### 2.2.6 TBD คงเหลือของระบบ stat/combat
 
 | รายการ | สถานะ |
 |---|---|
-| ค่า Max ของ Health / Breath / Strength (30 หรือ 50) | TBD |
-| Base Weight (น้ำหนักเริ่มต้น) | TBD |
-| สุขภาพเพิ่ม MP ด้วยหรือไม่ | รอยืนยัน |
-| ZoneCap ต่อโซน | TBD |
-| AP Bracket bonus | TBD |
+| อัตราเพิ่มเลเวลของค่าเสริม (อาหาร/ระยะทาง/น้ำหนักต่อเลเวล) | TBD |
+| ZoneCap / AP ขั้นต่ำต่อโซน | TBD — ผู้ใช้จะกำหนดภายหลัง |
+| AP Bracket bonus | TBD — ยังไม่ใช้ใน core v1 |
 | SkillMultiplier ของแต่ละสกิล | TBD |
-| ระยะเวลาต่อสู้แล้วถือว่า "ออกจากการต่อสู้" | TBD |
+| ค่าใช้ Stamina ของสกิลเคลื่อนที่แบบเจาะจงต่อสกิล | TBD — ใช้ช่วง 100–250 ตามระยะทาง |
+| การปัดเศษดาเมจเพื่อแสดงผล | TBD |
 
 ---
 
@@ -350,10 +373,12 @@ end
 - [x] Progression: EXP curve, EXP ต่อมอนสเตอร์ (LOCKED — §1.2)
 - [ ] Progression: กติกา EXP เมื่อมอนสเตอร์ต่างเลเวล
 - [x] Stats: Base + growth ต่อเลเวลของ HP / MP / Stamina (LOCKED — §2.1.1)
-- [x] Stats: ค่าเสริม Health / Breath / Strength + สูตร conversion (LOCKED — §2.1.2–§2.1.3)
+- [x] Stats: ค่าเสริม Health / Breath / Strength + Max Lv.50 + สูตร conversion (LOCKED — §2.1.2–§2.1.3)
+- [x] Stats: สุขภาพเพิ่ม Max HP + Max MP (LOCKED — §2.1.3)
+- [x] Balance: หลักการสายฟรีเล่นได้ (LOCKED — AGENT §1 ข้อ 8)
 - [x] Combat: Crit Rate, Hit Chance, Gear Score, Base Damage, Crit Multiplier, Damage Cap (LOCKED — §2.1.3, §2.2)
 - [x] Stamina: regen, delay, Exhausted, ค่าใช้วิ่ง/dash/jump/สกิลเคลื่อนที่ (LOCKED — §2.1.4)
-- [ ] Stats/Combat คงเหลือ: Max ของ Health / Breath / Strength (30 หรือ 50), Base Weight, สุขภาพเพิ่ม MP หรือไม่, ZoneCap ต่อโซน, AP Bracket bonus, SkillMultiplier ต่อสกิล, ระยะเวลาออกจาก combat (§2.2.5)
+- [ ] Stats/Combat คงเหลือ: อัตราเพิ่มเลเวลค่าเสริม, ZoneCap/AP ขั้นต่ำต่อโซน (ผู้ใช้กำหนดภายหลัง), AP Bracket bonus, SkillMultiplier ต่อสกิล, การปัดเศษดาเมจ (§2.2.6)
 - [ ] Stamina: ค่าใช้สกิลเคลื่อนที่แบบเจาะจงต่อสกิล (ช่วง 100–250 ตามระยะทาง)
 - [ ] Monsters: pack size, respawn, สถานะต่อเลเวล
 - [ ] Loot: อัตราดรอปทุก rarity
