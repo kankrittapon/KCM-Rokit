@@ -1,0 +1,8 @@
+std = "roblox"
+
+[rules]
+# กฎที่เข้มกว่าค่า default — ดู AGENT.md §3
+unscoped_variables = "deny"
+undefined_variable = "deny"
+shadowing = "warn"
+multiple_statements = "allow"

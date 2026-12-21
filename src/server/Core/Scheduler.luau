@@ -1,0 +1,76 @@
+--!strict
+--[[
+	Scheduler — central tick เดียวของ Server (AGENT.md §9)
+
+	ทุกงานที่เป็นคาบเวลาต้องลงทะเบียนที่นี่ผ่าน Scheduler.every(...)
+	ห้ามสร้าง RunService.Heartbeat หรือ while true do task.wait() end ของตัวเอง
+
+	หมายเหตุ: เมื่อ accumulator ถึง interval จะรีเซ็ตเป็น 0 (ไม่ catch-up)
+	เพื่อกันการสะสมย้อนหลังตอนเซิร์ฟเวอร์ lag
+]]
+
+local RunService = game:GetService("RunService")
+
+export type Entry = {
+	interval: number,
+	callback: (dt: number) -> (),
+	accumulator: number,
+	cancelled: boolean,
+}
+
+local Scheduler = {}
+
+local entries: { Entry } = {}
+local connection: RBXScriptConnection? = nil
+
+function Scheduler.every(interval: number, callback: (dt: number) -> ()): () -> ()
+	assert(type(interval) == "number" and interval > 0, "Scheduler.every: interval must be > 0")
+	assert(type(callback) == "function", "Scheduler.every: callback must be a function")
+
+	local entry: Entry = {
+		interval = interval,
+		callback = callback,
+		accumulator = 0,
+		cancelled = false,
+	}
+	table.insert(entries, entry)
+
+	local function cancel()
+		entry.cancelled = true
+	end
+
+	return cancel
+end
+
+function Scheduler.start()
+	if connection ~= nil then
+		return
+	end
+
+	connection = RunService.Heartbeat:Connect(function(dt: number)
+		for _, entry in table.clone(entries) do
+			if not entry.cancelled then
+				entry.accumulator += dt
+				if entry.accumulator >= entry.interval then
+					entry.accumulator = 0
+					entry.callback(dt)
+				end
+			end
+		end
+
+		for index = #entries, 1, -1 do
+			if entries[index].cancelled then
+				table.remove(entries, index)
+			end
+		end
+	end)
+end
+
+function Scheduler.stop()
+	if connection ~= nil then
+		connection:Disconnect()
+		connection = nil
+	end
+end
+
+return Scheduler

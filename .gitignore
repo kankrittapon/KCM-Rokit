@@ -1,0 +1,24 @@
+# Roblox place files — source of truth คือ src/ (Rojo) ไม่ใช่ .rbxl
+*.rbxl
+*.rbxl.lock
+*.rbxlx
+*.rbxlx.lock
+*.rbxl.bak
+*.rbxlx.bak
+
+# Rojo
+.rojo/
+sourcemap.json
+build/
+*.rbxl.project.json
+
+# Package manager (Wally)
+Packages/
+ServerPackages/
+DevPackages/
+wally.lock
+
+# Tooling
+.rokit/
+*.log
+.DS_Store
