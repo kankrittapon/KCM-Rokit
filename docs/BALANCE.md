@@ -69,6 +69,19 @@ expToNext(n) = 15 * expFromMonster(n)   -- = ฆ่ามอนสเตอร�
 | 69 | 1,609 | 24,135 |
 | 70 | 1,637 | — (เลเวลสูงสุด) |
 
+### 1.3 โหนดเขตปลอดภัยและการเกิดใหม่ (`src/shared/Config/World.luau`) — PLACEHOLDER
+
+> โหนดเขตปลอดภัยเป็นพื้นที่ปลอดมอนสเตอร์ (ไม่ใช่จุดเซฟ ไม่บันทึก ไม่ต้องปลดล็อก) · ปรับค่าได้ใน `World.luau`
+
+| รายการ | ค่า | สถานะ | หมายเหตุ |
+|---|---|---|---|
+| โหนดเริ่มต้น (`START_NODE_ID`) | `coastal_capital` (เมืองหลวงริมทะเล) | PLACEHOLDER | เกิดเมื่อเข้าเกมครั้งแรก |
+| โหนดทดสอบ (`World.NODES`) | 2 หมู่บ้าน (`coastal_capital`, `north_fishing_village`) + 2 เขตปลอดภัย (`east_outpost`, `west_outpost`) | PLACEHOLDER | ห่างขอบโซนมอน ≥ 10 studs |
+| เวลารอเกิดจุดที่ตาย (`RESPAWN_WAIT_DEATH_POINT`) | 10 วินาที | PLACEHOLDER | ใช้ตำแหน่งยืนบนพื้นล่าสุดฝั่ง Server |
+| เวลารอเกิดเขตปลอดภัย / หมู่บ้าน | 3 วินาที | PLACEHOLDER | `RESPAWN_WAIT_SAFE_ZONE` / `RESPAWN_WAIT_VILLAGE` |
+| หมดเวลาไม่เลือก (`RESPAWN_AUTO_TIMEOUT`) | 60 วินาที | PLACEHOLDER | เกิดอัตโนมัติที่หมู่บ้านใกล้สุด |
+| ช่วงไม่โดนดาเมจหลังเกิด (`SPAWN_INVULNERABLE_SECONDS`) | 3 วินาที | PLACEHOLDER | หลุดทันทีเมื่อโจมตี บังคับใน `StatsService:DamagePlayer` |
+
 ---
 
 ## 2. การต่อสู้และค่าสถานะ (Stats & Combat)
@@ -399,6 +412,7 @@ end
 | `Movement:CrouchIntent` | RE · C→S | token bucket capacity 10, refill 5 token/วินาที |
 | `Movement:DodgeIntent` | RE · C→S | token bucket capacity 2, refill 1 token/วินาที |
 | `Combat:BasicAttackIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
+| `Respawn:ChooseIntent` | RE · C→S | token bucket capacity 4, refill 1 token/วินาที |
 | `Stats:Snapshot` | RE · S→C | ส่งทุก **0.1 วินาที (10 Hz)** เฉพาะเมื่อค่าเปลี่ยน · `FireClient` เฉพาะเจ้าของ |
 
 > token bucket: เริ่มเต็ม capacity, คำขอที่ถูกปฏิเสธไม่หัก token · ค่าทั้งหมดอยู่ใน `src/shared/Config/Balance.luau` (`Balance.Net`) · Rate limit เป็นเพียงด่านกัน spam — การตัดสินผลเกม (Stamina พอ/ไม่พอ, Exhausted) ยังเป็นของ `StatsService`

@@ -1,0 +1,402 @@
+--!strict
+--[[
+	RespawnController — หน้าต่างเลือกจุดเกิดใหม่ 3 แบบตอนตาย (docs/INTERFACES.md §2, §3.4)
+
+	- รับ Respawn:Options จาก Server และส่งเฉพาะ Respawn:ChooseIntent ({ v, choice })
+	- แสดงชื่อสถานที่ เวลานับถอยหลัง และเหตุผลเมื่อปุ่มใช้ไม่ได้
+	- รองรับทั้งคอมและมือถือ ไม่ทับปุ่มกระเป๋ามุมขวาล่าง · เกิดใหม่แล้วซ่อนทันที ไม่มี GUI ซ้ำ
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes") :: ModuleScript)
+local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemoteProtocol") :: ModuleScript)
+
+local GUI_NAME = "RespawnGui"
+local COUNTDOWN_STEP_SECONDS = 0.2
+
+local COLOR_ENABLED_BG = Color3.fromRGB(46, 86, 130)
+local COLOR_ENABLED_TEXT = Color3.fromRGB(245, 248, 255)
+local COLOR_DISABLED_BG = Color3.fromRGB(42, 44, 52)
+local COLOR_DISABLED_TEXT = Color3.fromRGB(145, 148, 160)
+
+local RespawnController = {
+	Name = "RespawnController",
+}
+
+local started = false
+local connections: { RBXScriptConnection } = {}
+local guiRoot: ScreenGui? = nil
+local modalFrame: Frame? = nil
+local autoLabel: TextLabel? = nil
+local buttons: { [RemoteProtocol.RespawnChoice]: TextButton } = {}
+local chooseRemote: RemoteEvent? = nil
+
+local activeOptions: RemoteProtocol.RespawnOptionsData? = nil
+local receivedAt = 0
+local submitted = false
+local loopToken = 0
+
+local function formatDeathReason(reason: string): string
+	if reason == "no_ground_position" then
+		return "ไม่มีตำแหน่งยืนบนพื้นล่าสุด"
+	end
+	return "ไม่สามารถใช้ได้"
+end
+
+local function styleButton(button: TextButton, enabled: boolean, text: string)
+	button.Text = text
+	button.Active = enabled
+	button.AutoButtonColor = enabled
+	button.BackgroundColor3 = if enabled then COLOR_ENABLED_BG else COLOR_DISABLED_BG
+	button.TextColor3 = if enabled then COLOR_ENABLED_TEXT else COLOR_DISABLED_TEXT
+end
+
+local function updateUi()
+	local options = activeOptions
+	if options == nil or modalFrame == nil then
+		return
+	end
+
+	local elapsed = math.max(0, os.clock() - receivedAt)
+	local autoRem = math.max(0, math.ceil(options.autoTimeout - elapsed))
+	if autoLabel ~= nil then
+		autoLabel.Text = if submitted
+			then "กำลังเกิดใหม่..."
+			else string.format(
+				"เกิดอัตโนมัติที่หมู่บ้านใน %d วิ",
+				autoRem
+			)
+	end
+
+	local deathBtn = buttons.DeathPoint
+	if deathBtn ~= nil then
+		if not options.deathPointAvailable then
+			styleButton(
+				deathBtn,
+				false,
+				string.format(
+					"เกิดจุดที่ตาย\n(%s)",
+					formatDeathReason(options.deathPointReason)
+				)
+			)
+		else
+			local rem = math.max(0, math.ceil(options.deathPointWait - elapsed))
+			if submitted then
+				styleButton(
+					deathBtn,
+					false,
+					"เกิดจุดที่ตาย\n(กำลังดำเนินการ...)"
+				)
+			elseif rem > 0 then
+				styleButton(
+					deathBtn,
+					false,
+					string.format("เกิดจุดที่ตาย\n(รออีก %d วิ)", rem)
+				)
+			else
+				styleButton(
+					deathBtn,
+					true,
+					"เกิดจุดที่ตาย\n(พร้อมใช้งาน)"
+				)
+			end
+		end
+	end
+
+	local safeBtn = buttons.SafeZone
+	if safeBtn ~= nil then
+		local rem = math.max(0, math.ceil(options.safeZoneWait - elapsed))
+		if submitted then
+			styleButton(
+				safeBtn,
+				false,
+				string.format(
+					"เขตปลอดภัย: %s\n(กำลังดำเนินการ...)",
+					options.safeZoneName
+				)
+			)
+		elseif rem > 0 then
+			styleButton(
+				safeBtn,
+				false,
+				string.format(
+					"เขตปลอดภัย: %s\n(รออีก %d วิ)",
+					options.safeZoneName,
+					rem
+				)
+			)
+		else
+			styleButton(
+				safeBtn,
+				true,
+				string.format(
+					"เขตปลอดภัย: %s\n(พร้อมใช้งาน)",
+					options.safeZoneName
+				)
+			)
+		end
+	end
+
+	local villageBtn = buttons.Village
+	if villageBtn ~= nil then
+		local rem = math.max(0, math.ceil(options.villageWait - elapsed))
+		if submitted then
+			styleButton(
+				villageBtn,
+				false,
+				string.format(
+					"หมู่บ้าน: %s\n(กำลังดำเนินการ...)",
+					options.villageName
+				)
+			)
+		elseif rem > 0 then
+			styleButton(
+				villageBtn,
+				false,
+				string.format("หมู่บ้าน: %s\n(รออีก %d วิ)", options.villageName, rem)
+			)
+		else
+			styleButton(
+				villageBtn,
+				true,
+				string.format("หมู่บ้าน: %s\n(พร้อมใช้งาน)", options.villageName)
+			)
+		end
+	end
+end
+
+local function hideModal()
+	loopToken += 1
+	activeOptions = nil
+	submitted = false
+	if modalFrame ~= nil then
+		modalFrame.Visible = false
+	end
+end
+
+local function sendChoice(choice: RemoteProtocol.RespawnChoice)
+	local options = activeOptions
+	if options == nil or submitted or chooseRemote == nil then
+		return
+	end
+
+	local elapsed = math.max(0, os.clock() - receivedAt)
+	if choice == "DeathPoint" then
+		if not options.deathPointAvailable or elapsed < options.deathPointWait then
+			return
+		end
+	elseif choice == "SafeZone" then
+		if elapsed < options.safeZoneWait then
+			return
+		end
+	elseif choice == "Village" then
+		if elapsed < options.villageWait then
+			return
+		end
+	end
+
+	submitted = true
+	updateUi()
+	chooseRemote:FireServer(RemoteProtocol.BuildRespawnChooseIntent(choice))
+end
+
+local function showModal(options: RemoteProtocol.RespawnOptionsData)
+	activeOptions = options
+	receivedAt = os.clock()
+	submitted = false
+
+	if modalFrame ~= nil then
+		modalFrame.Visible = true
+	end
+	updateUi()
+
+	loopToken += 1
+	local token = loopToken
+	task.spawn(function()
+		while started and loopToken == token and activeOptions ~= nil do
+			updateUi()
+			task.wait(COUNTDOWN_STEP_SECONDS)
+		end
+	end)
+end
+
+local function createChoiceButton(
+	parent: Instance,
+	name: string,
+	layoutOrder: number,
+	choice: RemoteProtocol.RespawnChoice
+): TextButton
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.LayoutOrder = layoutOrder
+	btn.Size = UDim2.new(1, 0, 0, 58)
+	btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.SourceSansBold
+	btn.TextSize = 17
+	btn.TextWrapped = true
+	btn.BackgroundColor3 = COLOR_DISABLED_BG
+	btn.TextColor3 = COLOR_DISABLED_TEXT
+	btn.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = btn
+
+	table.insert(
+		connections,
+		btn.Activated:Connect(function()
+			sendChoice(choice)
+		end)
+	)
+	return btn
+end
+
+local function buildGui()
+	local localPlayer = Players.LocalPlayer
+	if localPlayer == nil then
+		return
+	end
+	local playerGui = localPlayer:WaitForChild("PlayerGui", 10)
+	if playerGui == nil then
+		return
+	end
+
+	local existing = playerGui:FindFirstChild(GUI_NAME)
+	if existing ~= nil then
+		existing:Destroy()
+	end
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = GUI_NAME
+	screenGui.ResetOnSpawn = false
+	screenGui.DisplayOrder = 20
+	screenGui.Parent = playerGui
+
+	-- วางกลางจอเยื้องบนเล็กน้อยเพื่อไม่ทับปุ่มกระเป๋ามุมขวาล่างบนมือถือ
+	local panel = Instance.new("Frame")
+	panel.Name = "RespawnPanel"
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.45)
+	panel.Size = UDim2.fromScale(0.88, 0.62)
+	panel.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+	panel.BackgroundTransparency = 0.06
+	panel.BorderSizePixel = 0
+	panel.Visible = false
+	panel.Parent = screenGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = panel
+
+	local constraint = Instance.new("UISizeConstraint")
+	constraint.MaxSize = Vector2.new(380, 330)
+	constraint.MinSize = Vector2.new(250, 260)
+	constraint.Parent = panel
+
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, 14)
+	padding.PaddingBottom = UDim.new(0, 14)
+	padding.PaddingLeft = UDim.new(0, 16)
+	padding.PaddingRight = UDim.new(0, 16)
+	padding.Parent = panel
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 10)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.Parent = panel
+
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.LayoutOrder = 1
+	title.Size = UDim2.new(1, 0, 0, 30)
+	title.BackgroundTransparency = 1
+	title.TextColor3 = Color3.fromRGB(245, 110, 110)
+	title.Font = Enum.Font.SourceSansBold
+	title.TextSize = 24
+	title.Text = "คุณเสียชีวิต — เลือกจุดเกิดใหม่"
+	title.Parent = panel
+
+	local autoText = Instance.new("TextLabel")
+	autoText.Name = "AutoCountdown"
+	autoText.LayoutOrder = 2
+	autoText.Size = UDim2.new(1, 0, 0, 22)
+	autoText.BackgroundTransparency = 1
+	autoText.TextColor3 = Color3.fromRGB(205, 210, 222)
+	autoText.Font = Enum.Font.SourceSans
+	autoText.TextSize = 16
+	autoText.Text = ""
+	autoText.Parent = panel
+
+	buttons.DeathPoint = createChoiceButton(panel, "DeathPointButton", 3, "DeathPoint")
+	buttons.SafeZone = createChoiceButton(panel, "SafeZoneButton", 4, "SafeZone")
+	buttons.Village = createChoiceButton(panel, "VillageButton", 5, "Village")
+
+	guiRoot = screenGui
+	modalFrame = panel
+	autoLabel = autoText
+end
+
+function RespawnController:Init()
+	started = false
+	activeOptions = nil
+	submitted = false
+	loopToken = 0
+end
+
+function RespawnController:Start()
+	if started then
+		return
+	end
+	started = true
+
+	buildGui()
+
+	chooseRemote = Remotes.Get("RespawnChooseIntent")
+	local optionsRemote = Remotes.Get("RespawnOptions")
+	table.insert(
+		connections,
+		optionsRemote.OnClientEvent:Connect(function(payload: any)
+			local decoded = RemoteProtocol.DecodeRespawnOptions(payload)
+			if decoded ~= nil then
+				showModal(decoded)
+			end
+		end)
+	)
+
+	local localPlayer = Players.LocalPlayer
+	if localPlayer ~= nil then
+		table.insert(
+			connections,
+			localPlayer.CharacterAdded:Connect(function()
+				hideModal()
+			end)
+		)
+	end
+end
+
+function RespawnController:Stop()
+	started = false
+	hideModal()
+	for _, conn in connections do
+		conn:Disconnect()
+	end
+	table.clear(connections)
+	table.clear(buttons)
+	if guiRoot ~= nil then
+		guiRoot:Destroy()
+		guiRoot = nil
+	end
+	modalFrame = nil
+	autoLabel = nil
+	chooseRemote = nil
+end
+
+function RespawnController:IsVisible(): boolean
+	return modalFrame ~= nil and modalFrame.Visible
+end
+
+return RespawnController

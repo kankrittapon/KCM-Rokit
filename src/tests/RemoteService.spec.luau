@@ -111,6 +111,12 @@ local function loadRemoteService()
 						return true, nil
 					end,
 				}
+			elseif name == "RespawnService" then
+				return {
+					HandleRespawnChoice = function(_, _player: any, _choice: string)
+						return true, nil
+					end,
+				}
 			end
 			error("unknown service: " .. name)
 		end,
@@ -120,6 +126,7 @@ local function loadRemoteService()
 	local crouchSignal = makeSignal()
 	local dodgeSignal = makeSignal()
 	local basicAttackSignal = makeSignal()
+	local respawnChooseSignal = makeSignal()
 	local playerRemovingSignal = makeSignal()
 
 	local remotesStub = {
@@ -132,6 +139,8 @@ local function loadRemoteService()
 			HitResult = "Combat:HitResult",
 			InventorySnapshot = "Inventory:Snapshot",
 			LootNotice = "Loot:Notice",
+			RespawnOptions = "Respawn:Options",
+			RespawnChooseIntent = "Respawn:ChooseIntent",
 			StatsSnapshot = "Stats:Snapshot",
 		},
 		CreateAll = function()
@@ -140,6 +149,7 @@ local function loadRemoteService()
 				CrouchIntent = { OnServerEvent = crouchSignal },
 				DodgeIntent = { OnServerEvent = dodgeSignal },
 				BasicAttackIntent = { OnServerEvent = basicAttackSignal },
+				RespawnChooseIntent = { OnServerEvent = respawnChooseSignal },
 				HitResult = {
 					FireAllClients = function(_, payload: any)
 						table.insert(hitResultPayloads, payload)
@@ -147,6 +157,7 @@ local function loadRemoteService()
 				},
 				InventorySnapshot = { FireClient = function() end },
 				LootNotice = { FireClient = function() end },
+				RespawnOptions = { FireClient = function() end },
 				DodgeApproved = {
 					FireClient = function(_, player: any, payload: any)
 						table.insert(dodgeApprovedCalls, { player = player, payload = payload })
@@ -218,6 +229,7 @@ local function loadRemoteService()
 		crouchSignal = crouchSignal,
 		dodgeSignal = dodgeSignal,
 		basicAttackSignal = basicAttackSignal,
+		respawnChooseSignal = respawnChooseSignal,
 		dodgeApprovedCalls = dodgeApprovedCalls,
 		hitResultPayloads = hitResultPayloads,
 		setAllowConsume = function(value: boolean)
@@ -304,6 +316,10 @@ function suite.run()
 	check(#ctx.hitResultPayloads == 1)
 	local decodedHit = RemoteProtocol.DecodeHitResult(ctx.hitResultPayloads[1])
 	check(decodedHit ~= nil and decodedHit.targetId == "m1" and decodedHit.damage == 25)
+
+	-- 9) RespawnChooseIntent: แอบส่งพิกัด → reject + log warn
+	ctx.respawnChooseSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, choice = "Village", x = 10 })
+	check(#ctx.warns == 5 and ctx.warns[5].fields.reason == "unexpected_field")
 end
 
 return suite

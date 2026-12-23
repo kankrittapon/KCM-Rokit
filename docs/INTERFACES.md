@@ -80,6 +80,7 @@ log.error("message", fields?)
 | `EconomyService` | บันทึกธุรกรรมไอเทมแบบ append-only (GUID, type, actorId, itemId, itemUid, amount, ts) — ยังไม่ทำเงิน/ตลาด | AGENT §7 · INTERFACES §5 | ✅ implemented (item ledger v1) |
 | `InventoryService` | กระเป๋าตัวละคร 50 ช่อง + น้ำหนักจาก `StatsService.maxWeight` · เพิ่มแบบ all-or-nothing, เติมกองเดิมก่อน, MarkDirty + EconomyService | AGENT §2.4 · BALANCE §6 | ✅ implemented (character inventory v1) |
 | `LootService` | สุ่มไอเทมดรอปจากมอนสเตอร์ผ่าน `LootTable` แล้วเพิ่มเข้ากระเป๋าผู้ตีครั้งสุดท้าย + ส่ง `Loot:Notice` | Structure §2 · BALANCE §4 | ✅ implemented (monster loot v1) |
+| `RespawnService` | ปิด `CharacterAutoLoads`, เกิดเริ่มต้นที่หมู่บ้าน, เลือกจุดเกิดใหม่ 3 แบบ (จุดที่ตาย/เขตปลอดภัยใกล้สุด/หมู่บ้านใกล้สุด), ช่วงไม่โดนดาเมจหลังเกิด | Structure §1 · BALANCE §1.3 | ✅ implemented (respawn & safe nodes v1) |
 | `MarketplaceService` | ตลาดกลาง + escrow | AGENT §7 | planned |
 | `GuildService` | กิลด์, ยศ, สิทธิ์, faction | Structure §4 | planned |
 | `ChannelService` | 10 channel, safe transition | AGENT §2.3 | planned |
@@ -143,6 +144,9 @@ StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 StatsService:SetAttacking(player: Player, attacking: boolean): boolean
 StatsService:ConsumeStamina(player: Player, action: "Dodge" | "MobilitySkill", mobilityCost: number?): boolean
 StatsService:DamagePlayer(player: Player, amount: number): boolean
+StatsService:GrantSpawnProtection(player: Player, durationSeconds: number): boolean
+StatsService:ClearSpawnProtection(player: Player)
+StatsService:IsSpawnProtected(player: Player): boolean
 StatsService:AddModifier(player: Player, modifier: StatModifier): boolean
 StatsService:RemoveModifier(player: Player, id: string): boolean
 ```
@@ -203,6 +207,20 @@ MonsterService:GetAverageTickMs(): number
 - ดาเมจทุกทางใช้ค่าต่อสู้จริงจาก `StatsService:GetDerivedStats` + `CombatService` และส่ง `Combat:HitResult` ผ่าน `RemoteService:BroadcastHitResult` · มอนโดนตีขณะ Idle จะ aggro ทันทีแม้นอก AggroRange · ผู้เล่นตายมอนเลิก aggro กลับบ้าน
 - ให้ EXP ผ่าน `StatsService:AddExp` แก่ผู้เล่นที่ตีครั้งสุดท้าย (killing blow) · มอนสเตอร์ replicate ผ่าน `workspace.Monsters` + Attributes (`MonsterId`, `Archetype`, `Level`, `Hp`, `MaxHp`, `State`, `Atk`, `AtkBuffed`)
 
+**RespawnService** (`src/server/Services/RespawnService.luau`)
+
+```lua
+RespawnService:OnPlayerLoaded(player: Player)
+RespawnService:OnPlayerRemoving(player: Player)
+RespawnService:HandleRespawnChoice(player: Player, choice: "DeathPoint" | "SafeZone" | "Village"): (boolean, string?)
+RespawnService:IsPlayerDead(player: Player): boolean
+```
+
+- ตั้ง `Players.CharacterAutoLoads = false` ใน `Init` — ทุกการเกิดผ่าน Service นี้เท่านั้น
+- เข้าเกม: เกิดที่ `World.START_NODE_ID` หลัง `PlayerService` โหลดข้อมูลเสร็จ และให้ช่วงไม่โดนดาเมจผ่าน `StatsService:GrantSpawnProtection` (หลุดทันทีเมื่อโจมตี)
+- บันทึกตำแหน่งยืนบนพื้นล่าสุด (`FloorMaterial ~= Air`) ฝั่ง Server เป็นคาบผ่าน `Scheduler.every` · ถ้าไม่มีจะปิดตัวเลือก `DeathPoint`
+- ตาย: ส่ง `Respawn:Options` เฉพาะเจ้าของ · เลือกได้ครั้งเดียวต่อการตาย · หมดเวลา 60 วิเกิดอัตโนมัติที่หมู่บ้านใกล้สุด · ออกเกมระหว่างรอล้าง state/connection ทั้งหมด
+
 **RemoteService** (`src/server/Services/RemoteService.luau`)
 
 - boot: `Init` เรียก `Remotes.CreateAll()` สร้าง `ReplicatedStorage/Remotes` + RemoteEvent ทุกตัว (จุดเดียวในเกม)
@@ -224,7 +242,8 @@ MonsterService:GetAverageTickMs(): number
 | `DodgeMath.luau` | pure module | `IsDirection`, `ComputeSpeed`, `ComputeVelocity` — ตรวจทิศและคำนวณความเร็ว dodge |
 | `DoubleTapDetector.luau` | `DoubleTapDetector.new(windowSeconds)` | `RecordTap(key, now)`, `Reset()` — ตรวจจับการกดปุ่มเดิมเบิ้ลภายในช่วงเวลา (pure) |
 | `MonsterStats.luau` | pure module | `Compute(monstersConfig, balance, archetype, level)`, `PickPackSize(monstersConfig, archetype, roll01?)` |
-| `MonsterAI.luau` | pure module | `FindNearestTarget`, `Step`, `ARCHETYPE_BEHAVIORS` — state machine 4 archetype แบบบริสุทธิ์ |
+| `MonsterAI.luau` | pure module | `FindNearestTarget`, `Step`, `ARCHETYPE_BEHAVIORS` — state machine 4 archetype แบบบริสุทธิ์ (ข้ามเป้าที่อยู่ในโหนดปลอดภัย) |
+| `WorldNodes.luau` | pure module | `GetNodeById`, `IsInsideNode`, `FindContainingNode`, `IsInAnyNode`, `FindNearestByKind`, `ZoneClearanceXZ` — คำนวณโหนดในแนวราบ XZ |
 | `InventoryModel.luau` | pure module | `IsValidEntry`, `ComputeUsage`, `TryAddItem` (all-or-nothing), `BuildView` — คงของไม่รู้จักและไม่ลบข้อมูลเสียเงียบ ๆ |
 | `LootTable.luau` | pure module | `Roll(itemsConfig, archetype, nextRoll?)` — สุ่มดรอปแต่ละรายการแยกกัน |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
@@ -234,8 +253,8 @@ MonsterService:GetAverageTickMs(): number
 
 | Module | หน้าที่ |
 |---|---|
-| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`InventorySnapshot`/`LootNotice`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
-| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 5` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `EncodeDodgeApproved`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeInventorySnapshot`, `DecodeInventorySnapshot`, `EncodeLootNotice`, `DecodeLootNotice`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
+| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`InventorySnapshot`/`LootNotice`/`RespawnOptions`/`RespawnChooseIntent`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
+| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 5` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `ValidateRespawnChooseIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `BuildRespawnChooseIntent`, `EncodeDodgeApproved`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeInventorySnapshot`, `DecodeInventorySnapshot`, `EncodeLootNotice`, `DecodeLootNotice`, `EncodeRespawnOptions`, `DecodeRespawnOptions`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
 | `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
 - Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
@@ -256,6 +275,7 @@ MonsterService:GetAverageTickMs(): number
 | `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint, Q = นั่งย่อแบบกดสลับ, กดทิศเบิ้ล WW/SS/DD/AA ภายใน 0.3s = ส่ง DodgeIntent พร้อมทิศ enum เมื่ออยู่บนพื้น และเคลื่อนที่ด้วย `LinearVelocity` เฉพาะเมื่อได้รับ `Movement:DodgeApproved` พร้อมชนิดท่า `"Step"\|"Roll"` จาก Server, ไม่รับ dodge ซ้อนระหว่างรออนุมัติ/กำลังหลบ, เก็บ constraint และรีเซ็ตนั่งย่อเมื่อตาย/ลบตัวละคร/Stop) | `SetSprinting(sprinting: boolean)`, `SetCrouching(crouching: boolean)`, `ToggleCrouch()`, `RequestDodge(direction)`, `GetLastDodgeStyle()` |
 | `CombatController` | รับคลิกซ้าย (`MouseButton1`) เลือกมอนสเตอร์ที่คลิกหรือใกล้สุดในระยะ `Balance.Character.BASIC_ATTACK_RANGE` ส่ง `Combat:BasicAttackIntent` และฟัง `Combat:HitResult` แสดงตัวเลขดาเมจลอย (`BillboardGui` แยกสี ปกติ/คริ/MISS) | `FindNearestMonsterId()`, `RequestBasicAttack(targetId)` |
 | `InventoryController` | กด `I` หรือแตะปุ่มบนจอเพื่อเปิด/ปิดหน้าต่างกระเป๋าตัวละคร (ชื่อ จำนวน น้ำหนัก ช่อง) และแสดงข้อความสั้น ๆ จาก `Loot:Notice` | `Toggle()`, `SetOpen(isOpen)`, `GetSnapshot()` |
+| `RespawnController` | รับ `Respawn:Options` แสดงหน้าต่างเลือกจุดเกิด 3 ปุ่มภาษาไทยพร้อมชื่อสถานที่/เวลานับถอยหลัง/เหตุผลเมื่อปิด ส่ง `Respawn:ChooseIntent` และซ่อนทันทีเมื่อเกิดใหม่ | `IsVisible()` |
 
 > `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · UI แถบ Stamina, WalkSpeed ตอน sprint, แรงผลัก/ท่า Dodge และ MobilitySkill ยังไม่ทำ
 
@@ -265,7 +285,7 @@ MonsterService:GetAverageTickMs(): number
 
 ### 3.1 กฎการประกาศ
 - Remote ทุกตัวต้องถูกสร้างจาก **ที่เดียว**: `src/shared/Net/Remotes.luau` (**implemented** — `Remotes.CreateAll()` เรียกโดย `RemoteService:Init`) — ห้ามสร้าง `RemoteEvent`/`RemoteFunction` ด้วยมือใน Studio หรือใน Service
-- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "BasicAttackIntent" | "HitResult" | "InventorySnapshot" | "LootNotice" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
+- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "BasicAttackIntent" | "HitResult" | "InventorySnapshot" | "LootNotice" | "RespawnOptions" | "RespawnChooseIntent" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
 - ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Movement:SprintIntent`, `Inventory:EquipItem`, `Marketplace:CreateListing`
 - Payload ต้องเป็น **flat table ที่ระบุ field ชัดเจน** ห้ามส่ง Object/Instance ข้าม remote
 
@@ -298,6 +318,8 @@ MonsterService:GetAverageTickMs(): number
 | `HitResult` | `Combat:HitResult` | RE | S→C | `{ v = 5, attackerId, targetId, damage, crit, miss }` | broadcast เมื่อเกิดการโจมตี (`FireAllClients` ใน core v1) | Client ตรวจด้วย `RemoteProtocol.DecodeHitResult` ก่อนแสดงตัวเลขดาเมจลอย (payload เสีย = ignore) |
 | `InventorySnapshot` | `Inventory:Snapshot` | RE | S→C | `{ v = 5, items: { { uid, itemId, count } }, usedSlots, maxSlots, usedWeight, maxWeight }` | ส่งเมื่อโหลดเสร็จและเมื่อกระเป๋า/maxWeight เปลี่ยน · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventorySnapshot` (payload เสีย = ignore) |
 | `LootNotice` | `Loot:Notice` | RE | S→C | `{ v = 5, granted: { { itemId, count } }, rejected: { { itemId, count, reason } } }` | ส่งเมื่อฆ่ามอนแล้วมีของดรอป · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeLootNotice` ก่อนแสดงข้อความสั้น ๆ (payload เสีย = ignore) |
+| `RespawnOptions` | `Respawn:Options` | RE | S→C | `{ v = 5, deathPointAvailable, deathPointReason, deathPointWait, safeZoneName, safeZoneWait, villageName, villageWait, autoTimeout }` | ส่งครั้งเดียวเมื่อผู้เล่นตาย · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeRespawnOptions` (payload เสีย = ignore) |
+| `RespawnChooseIntent` | `Respawn:ChooseIntent` | RE | C→S | `{ v = 5, choice = "DeathPoint" \| "SafeZone" \| "Village" }` | capacity 4, refill 1/s | ตารางต้องมีแค่ `v`, `choice` (ห้ามส่งพิกัด) · loaded · rate limit → `RespawnService:HandleRespawnChoice` (ตรวจว่าตายอยู่จริง, ครบเวลารอ, ใช้ได้ครั้งเดียว) |
 | `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 5, level, exp, skillPoints, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
 
 > client ส่งได้เฉพาะ intent — ไม่มีตัวเลขใด ๆ จาก client ใน payload เหล่านี้ · reject = ไม่ตอบกลับ + log ฝั่ง Server เท่านั้น

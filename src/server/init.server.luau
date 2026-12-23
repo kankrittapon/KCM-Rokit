@@ -16,12 +16,13 @@ local Logger = require(Core:WaitForChild("Logger") :: ModuleScript)
 local log = Logger.scope("Bootstrap")
 
 local function registerServices()
-	-- ลำดับสำคัญ: Data -> Stats -> Economy -> Inventory -> Loot -> Player -> Combat -> Monster -> Remote
+	-- ลำดับสำคัญ: Data -> Stats -> Economy -> Inventory -> Loot -> Respawn -> Player -> Combat -> Monster -> Remote
 	ServiceRegistry.register(require(Services:WaitForChild("DataService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("StatsService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("EconomyService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("InventoryService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("LootService") :: ModuleScript))
+	ServiceRegistry.register(require(Services:WaitForChild("RespawnService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("PlayerService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("CombatService") :: ModuleScript))
 	ServiceRegistry.register(require(Services:WaitForChild("MonsterService") :: ModuleScript))

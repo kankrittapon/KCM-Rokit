@@ -7,8 +7,10 @@ local fs = require("@lune/fs")
 local Balance = require("../shared/Config/Balance")
 local ItemsConfig = require("../shared/Config/Items")
 local MonstersConfig = require("../shared/Config/Monsters")
+local WorldConfig = require("../shared/Config/World")
 local MonsterStats = require("../shared/Util/MonsterStats")
 local MonsterAI = require("../shared/Util/MonsterAI")
+local WorldNodes = require("../shared/Util/WorldNodes")
 local StatModifiersModule = require("../shared/Util/StatModifiers")
 local LootTable = require("../shared/Util/LootTable")
 
@@ -122,6 +124,7 @@ local function testDoubleKillNoDoubleLoot()
 		AddExp = function()
 			expCalls += 1
 		end,
+		ClearSpawnProtection = function() end,
 	}
 	local combatStub = {
 		ResolveAttack = function()
@@ -166,8 +169,10 @@ local function testDoubleKillNoDoubleLoot()
 		["Server/Core/ServiceRegistry"] = registryStub,
 		["ReplicatedStorage/Shared/Config/Balance"] = Balance,
 		["ReplicatedStorage/Shared/Config/Monsters"] = MonstersConfig,
+		["ReplicatedStorage/Shared/Config/World"] = WorldConfig,
 		["ReplicatedStorage/Shared/Util/MonsterStats"] = MonsterStats,
 		["ReplicatedStorage/Shared/Util/MonsterAI"] = MonsterAI,
+		["ReplicatedStorage/Shared/Util/WorldNodes"] = WorldNodes,
 		["ReplicatedStorage/Shared/Util/StatModifiers"] = StatModifiersModule,
 	}
 

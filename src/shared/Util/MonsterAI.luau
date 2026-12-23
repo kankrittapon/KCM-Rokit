@@ -18,6 +18,7 @@ export type TargetCandidate = {
 	x: number,
 	z: number,
 	alive: boolean,
+	inSafeZone: boolean?,
 }
 
 export type MonsterSnapshot = {
@@ -57,12 +58,16 @@ local function dist2D(ax: number, az: number, bx: number, bz: number): number
 	return math.sqrt(dx * dx + dz * dz)
 end
 
+local function isTargetable(candidate: TargetCandidate): boolean
+	return candidate.alive and candidate.inSafeZone ~= true
+end
+
 local function findCandidateById(candidates: { TargetCandidate }, id: string?): TargetCandidate?
 	if id == nil then
 		return nil
 	end
 	for _, c in candidates do
-		if c.id == id and c.alive then
+		if c.id == id and isTargetable(c) then
 			return c
 		end
 	end
@@ -190,7 +195,7 @@ function MonsterAI.FindNearestTarget(
 	local bestDistSq = aggroRange * aggroRange
 
 	for _, candidate in candidates do
-		if candidate.alive then
+		if isTargetable(candidate) then
 			local dx = candidate.x - posX
 			local dz = candidate.z - posZ
 			local distSq = dx * dx + dz * dz

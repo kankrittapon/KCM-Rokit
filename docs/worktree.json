@@ -366,6 +366,21 @@
       "size": "minor"
     },
     {
+      "id": "respawn_safe_zones",
+      "category": "world_channel",
+      "name": "จุดเกิดใหม่และเขตปลอดภัย",
+      "summary": "เลือกจุดเกิดใหม่ 3 แบบ (จุดที่ตาย เขตปลอดภัยใกล้สุด หมู่บ้านใกล้สุด) พร้อมโหนดเขตปลอดภัยปลอดมอนสเตอร์และช่วงไม่โดนดาเมจหลังเกิด",
+      "status": "done",
+      "requires": ["player_lifecycle", "monster_ai_spawn", "network_sync"],
+      "size": "major",
+      "source": [
+        "src/server/Services/RespawnService.luau",
+        "src/shared/Config/World.luau",
+        "src/shared/Util/WorldNodes.luau",
+        "src/client/Controllers/RespawnController.luau"
+      ]
+    },
+    {
       "id": "world_coastal_villages",
       "category": "world_channel",
       "name": "เมืองหลวงริมทะเลและ 4 หมู่บ้าน",

@@ -73,6 +73,7 @@ type RuntimeState = {
 	crouching: boolean,
 	attacking: boolean,
 	moveSpeed: number,
+	invulnerableUntil: number,
 	characterConnection: RBXScriptConnection?,
 	diedConnection: RBXScriptConnection?,
 	humanoid: Humanoid?,
@@ -251,6 +252,7 @@ function StatsService:_bindHumanoid(state: RuntimeState, humanoid: Humanoid)
 			return
 		end
 		state.currentHp = 0
+		state.invulnerableUntil = 0
 		state.crouching = false
 		if state.sprinting then
 			state.sprinting = false
@@ -326,6 +328,7 @@ function StatsService:AttachPlayer(player: Player, data: PlayerData.PlayerData)
 		crouching = false,
 		attacking = false,
 		moveSpeed = Balance.Movement.WALK_SPEED,
+		invulnerableUntil = 0,
 		characterConnection = nil,
 		diedConnection = nil,
 		humanoid = nil,
@@ -595,6 +598,35 @@ function StatsService:SetAttacking(player: Player, attacking: boolean): boolean
 	return true
 end
 
+-- ให้ช่วงไม่โดนดาเมจหลังเกิดใหม่ (หลุดทันทีเมื่อโจมตีหรือครบเวลา)
+function StatsService:GrantSpawnProtection(player: Player, durationSeconds: number): boolean
+	assert(
+		type(durationSeconds) == "number" and durationSeconds >= 0 and durationSeconds == durationSeconds,
+		"StatsService.GrantSpawnProtection: durationSeconds must be >= 0"
+	)
+	local state = states[player]
+	if state == nil then
+		return false
+	end
+	state.invulnerableUntil = os.clock() + durationSeconds
+	return true
+end
+
+function StatsService:ClearSpawnProtection(player: Player)
+	local state = states[player]
+	if state ~= nil then
+		state.invulnerableUntil = 0
+	end
+end
+
+function StatsService:IsSpawnProtected(player: Player): boolean
+	local state = states[player]
+	if state == nil then
+		return false
+	end
+	return state.invulnerableUntil > os.clock()
+end
+
 -- หัก HP ผู้เล่นฝั่ง Server (ไม่มี passive regen — ตายเมื่อเหลือ 0 และฟื้นเต็มตอนเกิดใหม่)
 function StatsService:DamagePlayer(player: Player, amount: number): boolean
 	assert(
@@ -604,6 +636,11 @@ function StatsService:DamagePlayer(player: Player, amount: number): boolean
 
 	local state = states[player]
 	if state == nil or state.currentHp <= 0 then
+		return false
+	end
+
+	-- บังคับช่วงไม่โดนดาเมจหลังเกิดใหม่ที่จุดรับดาเมจจุดเดียว
+	if state.invulnerableUntil > os.clock() then
 		return false
 	end
 

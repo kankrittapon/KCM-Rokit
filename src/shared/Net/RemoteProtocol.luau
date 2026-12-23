@@ -16,6 +16,7 @@ RemoteProtocol.PAYLOAD_VERSION = 5
 
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
+export type RespawnChoice = "DeathPoint" | "SafeZone" | "Village"
 
 export type SprintIntentValidation = {
 	ok: boolean,
@@ -39,6 +40,23 @@ export type BasicAttackIntentValidation = {
 	ok: boolean,
 	targetId: string?,
 	reason: string?,
+}
+
+export type RespawnChooseIntentValidation = {
+	ok: boolean,
+	choice: RespawnChoice?,
+	reason: string?,
+}
+
+export type RespawnOptionsData = {
+	deathPointAvailable: boolean,
+	deathPointReason: string,
+	deathPointWait: number,
+	safeZoneName: string,
+	safeZoneWait: number,
+	villageName: string,
+	villageWait: number,
+	autoTimeout: number,
 }
 
 export type DodgeApprovedData = {
@@ -153,6 +171,23 @@ local INVENTORY_SNAPSHOT_KEYS = {
 	maxWeight = true,
 }
 local LOOT_NOTICE_KEYS = { v = true, granted = true, rejected = true }
+local RESPAWN_CHOOSE_KEYS = { v = true, choice = true }
+local RESPAWN_OPTIONS_KEYS = {
+	v = true,
+	deathPointAvailable = true,
+	deathPointReason = true,
+	deathPointWait = true,
+	safeZoneName = true,
+	safeZoneWait = true,
+	villageName = true,
+	villageWait = true,
+	autoTimeout = true,
+}
+local RESPAWN_CHOICES: { [string]: boolean } = {
+	DeathPoint = true,
+	SafeZone = true,
+	Village = true,
+}
 local MAX_TARGET_ID_LENGTH = 64
 local DODGE_APPROVED_KEYS = { v = true, direction = true, style = true }
 local DODGE_STYLES: { [string]: boolean } = {
@@ -162,6 +197,10 @@ local DODGE_STYLES: { [string]: boolean } = {
 
 local function isDodgeStyle(value: any): boolean
 	return type(value) == "string" and DODGE_STYLES[value] == true
+end
+
+local function isRespawnChoice(value: any): boolean
+	return type(value) == "string" and RESPAWN_CHOICES[value] == true
 end
 
 local function fail(reason: string): SprintIntentValidation
@@ -265,6 +304,28 @@ function RemoteProtocol.ValidateBasicAttackIntent(payload: any): BasicAttackInte
 	return { ok = true, targetId = payload.targetId }
 end
 
+-- RespawnChooseIntent: ต้องเป็น { v = PAYLOAD_VERSION, choice = "DeathPoint" | "SafeZone" | "Village" } เท่านั้น (ห้ามส่งพิกัด)
+function RemoteProtocol.ValidateRespawnChooseIntent(payload: any): RespawnChooseIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+
+	local keysOk, keysReason = hasOnlyKeys(payload, RESPAWN_CHOOSE_KEYS)
+	if not keysOk then
+		return { ok = false, reason = keysReason or "unexpected_field" }
+	end
+
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "unsupported_version" }
+	end
+
+	if not isRespawnChoice(payload.choice) then
+		return { ok = false, reason = "invalid_choice" }
+	end
+
+	return { ok = true, choice = payload.choice :: RespawnChoice }
+end
+
 -- Client: สร้าง payload (ใช้ฟังก์ชันนี้แทนการเขียนตารางเอง)
 function RemoteProtocol.BuildSprintIntent(sprinting: boolean): { v: number, sprinting: boolean }
 	assert(type(sprinting) == "boolean", "RemoteProtocol.BuildSprintIntent: sprinting must be boolean")
@@ -287,6 +348,85 @@ function RemoteProtocol.BuildBasicAttackIntent(targetId: string): { v: number, t
 		"RemoteProtocol.BuildBasicAttackIntent: targetId must be a non-empty string"
 	)
 	return { v = RemoteProtocol.PAYLOAD_VERSION, targetId = targetId }
+end
+
+function RemoteProtocol.BuildRespawnChooseIntent(choice: RespawnChoice): { v: number, choice: RespawnChoice }
+	assert(isRespawnChoice(choice), "RemoteProtocol.BuildRespawnChooseIntent: invalid choice")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, choice = choice }
+end
+
+-- Server: ห่อตัวเลือกจุดเกิดใหม่เป็น payload Respawn:Options
+function RemoteProtocol.EncodeRespawnOptions(data: RespawnOptionsData): { [string]: any }
+	assert(
+		type(data.deathPointAvailable) == "boolean",
+		"RemoteProtocol.EncodeRespawnOptions: invalid deathPointAvailable"
+	)
+	assert(type(data.deathPointReason) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid deathPointReason")
+	assert(
+		type(data.deathPointWait) == "number" and data.deathPointWait >= 0,
+		"RemoteProtocol.EncodeRespawnOptions: invalid deathPointWait"
+	)
+	assert(type(data.safeZoneName) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid safeZoneName")
+	assert(
+		type(data.safeZoneWait) == "number" and data.safeZoneWait >= 0,
+		"RemoteProtocol.EncodeRespawnOptions: invalid safeZoneWait"
+	)
+	assert(type(data.villageName) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid villageName")
+	assert(
+		type(data.villageWait) == "number" and data.villageWait >= 0,
+		"RemoteProtocol.EncodeRespawnOptions: invalid villageWait"
+	)
+	assert(
+		type(data.autoTimeout) == "number" and data.autoTimeout > 0,
+		"RemoteProtocol.EncodeRespawnOptions: invalid autoTimeout"
+	)
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		deathPointAvailable = data.deathPointAvailable,
+		deathPointReason = data.deathPointReason,
+		deathPointWait = data.deathPointWait,
+		safeZoneName = data.safeZoneName,
+		safeZoneWait = data.safeZoneWait,
+		villageName = data.villageName,
+		villageWait = data.villageWait,
+		autoTimeout = data.autoTimeout,
+	}
+end
+
+-- Client: ตรวจ payload Respawn:Options — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeRespawnOptions(payload: any): RespawnOptionsData?
+	if type(payload) ~= "table" or not hasOnlyKeys(payload, RESPAWN_OPTIONS_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if
+		type(payload.deathPointAvailable) ~= "boolean"
+		or type(payload.deathPointReason) ~= "string"
+		or type(payload.deathPointWait) ~= "number"
+		or payload.deathPointWait < 0
+		or type(payload.safeZoneName) ~= "string"
+		or type(payload.safeZoneWait) ~= "number"
+		or payload.safeZoneWait < 0
+		or type(payload.villageName) ~= "string"
+		or type(payload.villageWait) ~= "number"
+		or payload.villageWait < 0
+		or type(payload.autoTimeout) ~= "number"
+		or payload.autoTimeout <= 0
+	then
+		return nil
+	end
+	return {
+		deathPointAvailable = payload.deathPointAvailable,
+		deathPointReason = payload.deathPointReason,
+		deathPointWait = payload.deathPointWait,
+		safeZoneName = payload.safeZoneName,
+		safeZoneWait = payload.safeZoneWait,
+		villageName = payload.villageName,
+		villageWait = payload.villageWait,
+		autoTimeout = payload.autoTimeout,
+	}
 end
 
 -- Server: ส่งคำอนุมัติการหลบให้ Client เจ้าของ พร้อมชนิดท่า ("Step" | "Roll") ที่ Server เลือกเอง
