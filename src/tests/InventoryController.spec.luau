@@ -341,11 +341,15 @@ local function run()
 	check(action.key == EnumStub.KeyCode.I)
 
 	local gui = findChild(ctx.playerGui, "InventoryGui")
+	check(gui.DisplayOrder == 10)
 	local panel = findChild(gui, "InventoryPanel")
-	check(panel.Visible == false)
+	local toggleBtn = findChild(gui, "ToggleInventoryButton")
+	local closeBtn = findChild(panel, "CloseButton")
+	check(panel.Visible == false and toggleBtn.Visible == true)
 
 	check(action.fn(action.name, EnumStub.UserInputState.Begin, {}) == EnumStub.ContextActionResult.Sink)
 	check(panel.Visible == true)
+	check(toggleBtn.Visible == false, "toggle button must hide while bag is open")
 	check(action.fn(action.name, EnumStub.UserInputState.End, {}) == EnumStub.ContextActionResult.Sink)
 	check(panel.Visible == true)
 	check(action.fn(action.name, EnumStub.UserInputState.Cancel, {}) == EnumStub.ContextActionResult.Pass)
@@ -355,6 +359,14 @@ local function run()
 	check(action.fn(action.name, EnumStub.UserInputState.Begin, {}) == EnumStub.ContextActionResult.Pass)
 	check(panel.Visible == true)
 	ctx.setFocusedTextBox(nil)
+
+	-- ปิดด้วยปุ่ม X หรือคีย์ I ต้องคืนปุ่ม toggle
+	closeBtn.Activated:Fire()
+	check(panel.Visible == false and toggleBtn.Visible == true)
+	check(action.fn(action.name, EnumStub.UserInputState.Begin, {}) == EnumStub.ContextActionResult.Sink)
+	check(panel.Visible == true and toggleBtn.Visible == false)
+	check(action.fn(action.name, EnumStub.UserInputState.Begin, {}) == EnumStub.ContextActionResult.Sink)
+	check(panel.Visible == false and toggleBtn.Visible == true)
 
 	-- 2) Snapshot 3 กระเป๋า + เงิน Gold & เหรียญนักเดินทาง มีคอมมา + slot pool ไม่สร้างซ้ำ
 	ctx.snapshotSignal:Fire(

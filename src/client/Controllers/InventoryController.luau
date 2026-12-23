@@ -74,6 +74,7 @@ local compactLayout = false
 local connections: { RBXScriptConnection } = {}
 local cameraConn: RBXScriptConnection? = nil
 local guiRoot: ScreenGui? = nil
+local toggleButton: TextButton? = nil
 local panelFrame: Frame? = nil
 local panelSizeConstraint: UISizeConstraint? = nil
 local tabButtons: { [RemoteProtocol.BagName]: TextButton } = {}
@@ -516,6 +517,7 @@ local function buildGui()
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "InventoryGui"
 	screenGui.ResetOnSpawn = false
+	screenGui.DisplayOrder = 10
 	screenGui.Parent = playerGui
 
 	-- ปุ่มเปิด/ปิดกระเป๋าบนจอ (ขอบขวาช่วงกลางจอ เหนือปุ่มกระโดดมือถือ ไม่ทับรายชื่อผู้เล่น)
@@ -864,6 +866,7 @@ local function buildGui()
 	)
 
 	guiRoot = screenGui
+	toggleButton = toggleBtn
 	panelFrame = panel
 	panelSizeConstraint = sizeConstraint
 	slotsLabel = slotsLbl
@@ -1010,6 +1013,7 @@ function InventoryController:Stop()
 		guiRoot:Destroy()
 		guiRoot = nil
 	end
+	toggleButton = nil
 	panelFrame = nil
 	panelSizeConstraint = nil
 	slotsLabel = nil
@@ -1039,6 +1043,9 @@ end
 function InventoryController:SetOpen(isOpen: boolean)
 	if panelFrame ~= nil then
 		panelFrame.Visible = isOpen
+		if toggleButton ~= nil then
+			toggleButton.Visible = not isOpen
+		end
 		if not isOpen then
 			confirmDiscardUid = nil
 			confirmDiscardCount = nil
