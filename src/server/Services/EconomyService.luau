@@ -92,6 +92,7 @@ function EconomyService:RecordItemMove(
 	assert(type(destGrants) == "table" and #destGrants > 0, "EconomyService.RecordItemMove: invalid destGrants")
 
 	local grantsCopy: { DestGrant } = {}
+	local grantParts: { string } = {}
 	local totalMoved = 0
 	for _, grant in ipairs(destGrants) do
 		assert(
@@ -104,6 +105,7 @@ function EconomyService:RecordItemMove(
 		)
 		totalMoved += grant.count
 		table.insert(grantsCopy, { uid = grant.uid, count = grant.count })
+		table.insert(grantParts, string.format("%s:%d", grant.uid, grant.count))
 	end
 	assert(totalMoved == amount, "EconomyService.RecordItemMove: destGrants sum must equal amount")
 
@@ -120,7 +122,10 @@ function EconomyService:RecordItemMove(
 		ts = os.time(),
 	}
 
-	log.info("transaction", record)
+	-- Logger ใช้ tostring(value) จึงส่ง destGrants เป็นข้อความ 'uid:count,uid:count' เพื่อให้ตามรอยใน log ได้จริง
+	local logFields: { [string]: any } = table.clone(record :: any)
+	logFields.destGrants = table.concat(grantParts, ",")
+	log.info("transaction", logFields)
 	return record
 end
 

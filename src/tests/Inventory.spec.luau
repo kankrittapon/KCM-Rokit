@@ -388,6 +388,56 @@ function suite.run()
 
 	local okDisc2, reasonDisc2 = hSlotFull.service:DiscardItem(player, "p-hide", "personal")
 	check(not okDisc2 and reasonDisc2 == "not_found" and #hSlotFull.transactions == 1)
+
+	-- 10) EconomyService:RecordItemMove จริง: ข้อความ log ต้องมี uid:count ครบทั้ง 2 กอง (ไม่เป็น table: 0x...)
+	local econSource = fs.readFile("src/server/Services/EconomyService.luau")
+	local econChunk, econErr = loadstring(econSource, "=EconomyService")
+	check(econChunk ~= nil, tostring(econErr))
+	local loggedLines: { string } = {}
+	local realLoggerSource = fs.readFile("src/server/Core/Logger.luau")
+	local loggerChunk, loggerErr = loadstring(realLoggerSource, "=Logger")
+	check(loggerChunk ~= nil, tostring(loggerErr))
+	local loggerEnv = setmetatable({
+		print = function(line: string)
+			table.insert(loggedLines, line)
+		end,
+		warn = function(line: string)
+			table.insert(loggedLines, line)
+		end,
+	}, { __index = getfenv(0) })
+	setfenv(loggerChunk :: any, loggerEnv)
+	local realLogger = (loggerChunk :: any)()
+
+	local econEnv = setmetatable({
+		game = {
+			GetService = function(_, name: string): any
+				if name == "HttpService" then
+					return { GenerateGUID = makeUidGen() }
+				end
+				error("unexpected service: " .. name)
+			end,
+		},
+		script = { Parent = { Parent = makeNode("Server") } },
+		require = function(node: any)
+			if node.path == "Server/Core/Logger" then
+				return realLogger
+			end
+			error("unexpected require: " .. tostring(node.path))
+		end,
+	}, { __index = getfenv(0) })
+	setfenv(econChunk :: any, econEnv)
+	local econService = (econChunk :: any)()
+	local moveRec = econService:RecordItemMove(99, "monster_hide", "per-2", 2, "personal", "family", {
+		{ uid = "fam-99", count = 1 },
+		{ uid = "fam-new", count = 1 },
+	})
+	check(type(moveRec.destGrants) == "table" and #moveRec.destGrants == 2, "returned record keeps destGrants table")
+	check(#loggedLines == 1, "must emit 1 transaction log line")
+	check(
+		string.find(loggedLines[1], "destGrants=fam-99:1,fam-new:1", 1, true) ~= nil,
+		"log must list both dest grants"
+	)
+	check(string.find(loggedLines[1], "table:", 1, true) == nil, "log must not print raw table address")
 end
 
 return suite
