@@ -4,7 +4,16 @@
 	รัน: lune run src/tests/run_all.luau
 ]]
 
+-- ตรวจค่าจริงก่อน แล้วเปลี่ยนเฉพาะตารางในแคช Lune ก่อนโหลดโมดูลเกม
+local GameConfig = require("./GameConfig.spec")
+GameConfig.validate()
+local cached = require("../shared/Config/GameConfig") :: { [string]: any }
+for key, value in require("./GameConfigFixture") do
+	cached[key] = value
+end
+
 local suites = {
+	{ name = "GameConfig", suite = GameConfig },
 	{ name = "Progression", suite = require("./Progression.spec") },
 	{ name = "StatsCalc", suite = require("./StatsCalc.spec") },
 	{ name = "StaminaModel", suite = require("./StaminaModel.spec") },

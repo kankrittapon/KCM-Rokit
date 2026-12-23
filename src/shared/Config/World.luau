@@ -16,15 +16,17 @@ export type WorldNode = {
 	radius: number,
 }
 
+local Config = require("./GameConfig")
+
 local World = {
 	START_NODE_ID = "coastal_capital",
 
 	-- เวลารอเกิดใหม่และช่วงไม่โดนดาเมจ (PLACEHOLDER — ปรับได้โดยไม่แก้โค้ด)
-	RESPAWN_WAIT_DEATH_POINT = 10,
-	RESPAWN_WAIT_SAFE_ZONE = 3,
-	RESPAWN_WAIT_VILLAGE = 3,
-	RESPAWN_AUTO_TIMEOUT = 60,
-	SPAWN_INVULNERABLE_SECONDS = 3,
+	RESPAWN_WAIT_DEATH_POINT = Config.RESPAWN_WAIT_DEATH_POINT,
+	RESPAWN_WAIT_SAFE_ZONE = Config.RESPAWN_WAIT_SAFE_ZONE,
+	RESPAWN_WAIT_VILLAGE = Config.RESPAWN_WAIT_VILLAGE,
+	RESPAWN_AUTO_TIMEOUT = Config.RESPAWN_AUTO_TIMEOUT,
+	SPAWN_INVULNERABLE_SECONDS = Config.SPAWN_INVULNERABLE_SECONDS,
 
 	-- ความถี่บันทึกตำแหน่งยืนบนพื้นล่าสุดฝั่ง Server และระยะห่างขั้นต่ำจากโซนมอน
 	GROUND_TRACK_INTERVAL_SECONDS = 0.25,

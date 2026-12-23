@@ -259,6 +259,10 @@ InventoryService:ConsumeReviveItem(player: Player, payment: { paid: boolean }): 
 - `Players.PlayerRemoving` → ล้าง snapshot cache + bucket rate limit ของผู้เล่นนั้น
 - `InventoryService` เรียก `SendInventorySnapshot(player, data)` และ `SendInventoryActionResult(player, data)` เพื่อแจ้งเฉพาะเจ้าของ
 
+**Shared Config** — `src/shared/Config/GameConfig.luau` เป็นตารางตัวเลขสำหรับปรับเกม โหลดเมื่อเริ่มรอบใหม่
+
+`Balance`, `World`, `Items` และ `Monsters` คง API เดิม รวมถึงลำดับ `Items.LOOT_TABLES` ที่ `worktree.json` อ้างอิง โดย `Balance.DEATH_EXP_LOSS_RATE` เป็นสัดส่วน 0–1 จาก `GameConfig.DEATH_EXP_LOSS_PERCENT` (0–100)
+
 **Shared Util (pure logic — test ได้ด้วย Lune)** — `src/shared/Util/`
 
 | Module | Factory | หน้าที่ |
