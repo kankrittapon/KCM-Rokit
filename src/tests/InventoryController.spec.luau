@@ -44,7 +44,8 @@ local function makeSignal()
 end
 
 local function makeInstance(className: string): any
-	local inst: any = {
+	local propSignals: { [string]: any } = {}
+	local data: { [string]: any } = {
 		ClassName = className,
 		Name = className,
 		Visible = true,
@@ -53,44 +54,56 @@ local function makeInstance(className: string): any
 		_children = {},
 		Activated = makeSignal(),
 	}
-	function inst:IsA(target: string): boolean
-		return self.ClassName == target
+	local inst: any = {}
+	function data:IsA(target: string): boolean
+		return data.ClassName == target
 	end
-	function inst:GetChildren()
-		return table.clone(self._children)
+	function data:GetChildren()
+		return table.clone(data._children)
 	end
-	function inst:WaitForChild(name: string)
-		for _, child in self._children do
+	function data:WaitForChild(name: string)
+		for _, child in data._children do
 			if child.Name == name then
 				return child
 			end
 		end
 		return nil
 	end
-	function inst:Destroy()
-		if self._parent ~= nil then
-			local idx = table.find(self._parent._children, self)
+	function data:GetPropertyChangedSignal(propName: string)
+		if propSignals[propName] == nil then
+			propSignals[propName] = makeSignal()
+		end
+		return propSignals[propName]
+	end
+	function data:Destroy()
+		if data._parent ~= nil then
+			local idx = table.find(data._parent._children, inst)
 			if idx ~= nil then
-				table.remove(self._parent._children, idx)
+				table.remove(data._parent._children, idx)
 			end
-			self._parent = nil
+			data._parent = nil
 		end
 	end
 	return setmetatable(inst, {
-		__newindex = function(t, key, value)
+		__index = data,
+		__newindex = function(_, key, value)
 			if key == "Parent" then
-				if t._parent ~= nil then
-					local idx = table.find(t._parent._children, t)
+				if data._parent ~= nil then
+					local idx = table.find(data._parent._children, inst)
 					if idx ~= nil then
-						table.remove(t._parent._children, idx)
+						table.remove(data._parent._children, idx)
 					end
 				end
-				t._parent = value
+				data._parent = value
 				if value ~= nil then
-					table.insert(value._children, t)
+					table.insert(value._children, inst)
 				end
 			else
-				rawset(t, key, value)
+				local prev = data[key]
+				data[key] = value
+				if prev ~= value and propSignals[key] ~= nil then
+					propSignals[key]:Fire()
+				end
 			end
 		end,
 	})
@@ -125,6 +138,8 @@ local EnumStub = {
 		SourceSansSemibold = "SourceSansSemibold",
 	},
 	TextXAlignment = { Left = "Left", Right = "Right" },
+	TextYAlignment = { Top = "Top", Center = "Center" },
+	TextTruncate = { AtEnd = "AtEnd", None = "None" },
 	AutomaticSize = { Y = "Y" },
 	SortOrder = { LayoutOrder = "LayoutOrder" },
 	FillDirection = { Horizontal = "Horizontal", Vertical = "Vertical" },
@@ -360,8 +375,13 @@ local function run()
 	local gui = findChild(ctx.playerGui, "InventoryGui")
 	check(gui.DisplayOrder == 10)
 	local panel = findChild(gui, "InventoryPanel")
+	local headerBar = findChild(panel, "HeaderBar")
+	local toolbarRow = findChild(panel, "ToolbarRow")
+	local searchBox = findChild(toolbarRow, "SearchBox")
+	local clearSearchBtn = findChild(toolbarRow, "ClearSearchButton")
+	local sortBtn = findChild(toolbarRow, "SortButton")
 	local toggleBtn = findChild(gui, "ToggleInventoryButton")
-	local closeBtn = findChild(panel, "CloseButton")
+	local closeBtn = findChild(headerBar, "CloseButton")
 	check(panel.Visible == false and toggleBtn.Visible == true)
 
 	check(action.fn(action.name, EnumStub.UserInputState.Begin, {}) == EnumStub.ContextActionResult.Sink)
@@ -372,9 +392,9 @@ local function run()
 	check(action.fn(action.name, EnumStub.UserInputState.Cancel, {}) == EnumStub.ContextActionResult.Pass)
 	check(panel.Visible == true)
 
-	ctx.setFocusedTextBox({})
+	ctx.setFocusedTextBox(searchBox)
 	check(action.fn(action.name, EnumStub.UserInputState.Begin, {}) == EnumStub.ContextActionResult.Pass)
-	check(panel.Visible == true)
+	check(panel.Visible == true, "typing I inside SearchBox must not close bag")
 	ctx.setFocusedTextBox(nil)
 
 	-- ปิดด้วยปุ่ม X หรือคีย์ I ต้องคืนปุ่ม toggle
@@ -480,7 +500,6 @@ local function run()
 	check(#ctx.movePayloads == 1, "must not send move intent from enchant tab")
 	ctrl:RequestDiscardSelected()
 	check(cancelBtn.LayoutOrder == 1 and confirmBtn.LayoutOrder == 2, "enchant confirm must keep cancel at slot 1")
-	local sortBtn = findChild(panel, "SortButton")
 	sortBtn.Activated:Fire()
 	check(#ctx.sortPayloads == 1 and ctx.sortPayloads[1].bag == "enchant")
 
@@ -566,13 +585,131 @@ local function run()
 	)
 	check(ctrl:GetSelectedUid() == nil, "missing selected uid after sort snapshot must clear selection")
 
-	-- 2b) Responsive layout: 844x390 → compact (ด้านขวา), 1280x720 / 375x812 → standard (ด้านล่าง)
-	ctrl:UpdateLayoutForViewport(844, 390)
-	check(ctrl:IsCompactLayout() == true, "844x390 must use compact side-by-side layout")
+	-- 2b) ค้นหาแบบ plain text, อักขระพิเศษ (% . [), ล้างแล้วกลับมาครบ, สลับแท็บแล้วล้าง, ล้างการเลือก+ยืนยันทิ้งเมื่อถูกกรองออก
+	ctrl:SetActiveTab("personal")
+	ctx.snapshotSignal:Fire(
+		makeSnap(
+			{
+				{ uid = "srch-1", itemId = "monster_hide", count = 5 },
+				{ uid = "srch-2", itemId = "sharp_fang", count = 3 },
+				{ uid = "srch-3", itemId = "item_[%1].raw", count = 2 },
+			},
+			{ { uid = "e1", itemId = "enchant_stone", count = 2 } },
+			{ { uid = "f1", itemId = "guardian_core", count = 4 } },
+			12345
+		)
+	)
+	local slot1 = findChild(grid, "Slot_1")
+	local slot2 = findChild(grid, "Slot_2")
+	local slot3 = findChild(grid, "Slot_3")
+	check(findChild(slot1, "CountLabel").Text == "5" and findChild(slot2, "CountLabel").Text == "3")
+
+	-- เลือก srch-1 แล้วเข้าโหมดยืนยันทิ้ง → ค้นหา "เขี้ยว" ซึ่งกรอง srch-1 ออก → ต้องล้างการเลือกและยกเลิกการยืนยันทิ้ง
+	ctrl:SelectUid("srch-1")
+	ctrl:RequestDiscardSelected()
+	check(ctrl:GetSelectedUid() == "srch-1" and ctrl:IsConfirmingDiscard())
+	searchBox.Text = "เขี้ยว"
+	check(ctrl:GetSearchQuery() == "เขี้ยว" and clearSearchBtn.Visible == true)
+	check(
+		ctrl:GetSelectedUid() == nil and not ctrl:IsConfirmingDiscard(),
+		"filtered-out item must clear selection & discard confirm"
+	)
+	check(findChild(slot1, "CountLabel").Text == "3" and findChild(slot2, "CountLabel").Text == "")
+
+	-- อักขระพิเศษ Lua pattern (%, ., [) ต้องไม่ error และจับคู่ตรงตัวแบบ plain text
+	searchBox.Text = "[%1]."
+	check(ctrl:GetSearchQuery() == "[%1].")
+	check(findChild(slot1, "CountLabel").Text == "2" and findChild(slot2, "CountLabel").Text == "")
+
+	-- ล้างค้นหาด้วยปุ่ม Clear → กลับมาครบทั้ง 3 กอง
+	clearSearchBtn.Activated:Fire()
+	check(ctrl:GetSearchQuery() == "" and searchBox.Text == "" and clearSearchBtn.Visible == false)
+	check(
+		findChild(slot1, "CountLabel").Text == "5"
+			and findChild(slot2, "CountLabel").Text == "3"
+			and findChild(slot3, "CountLabel").Text == "2"
+	)
+
+	-- สลับแท็บต้องล้างข้อความค้นหา และขีดเส้นใต้ย้ายตามแท็บที่เลือก
+	searchBox.Text = "หนัง"
+	check(ctrl:GetSearchQuery() == "หนัง")
+	ctrl:SetActiveTab("family")
+	check(ctrl:GetSearchQuery() == "" and searchBox.Text == "", "tab switch must clear search query")
+	local tabBar = findChild(panel, "TabBar")
+	local tabButtons = findChild(tabBar, "TabButtons")
+	check(findChild(findChild(tabButtons, "Tab_family"), "Underline").Visible == true)
+	check(findChild(findChild(tabButtons, "Tab_personal"), "Underline").Visible == false)
+
+	-- 2c) Responsive layout, การชิดขวาบนจอกว้าง, ซ่อนรายละเอียด + ขยายตาราง/คำนวณคอลัมน์ใหม่, สัญลักษณ์หมวด/สีพื้น, เลื่อนช่องที่เลือกให้อยู่ในกรอบ
+	ctrl:SetActiveTab("personal")
+	ctx.snapshotSignal:Fire(makeSnap({
+		{ uid = "cat-m", itemId = "monster_hide", count = 5 },
+		{ uid = "cat-r", itemId = "sharp_fang", count = 3 },
+		{ uid = "cat-b", itemId = "guardian_core", count = 1 },
+		{ uid = "cat-u", itemId = "unknown_item_x", count = 2 },
+	}, { { uid = "cat-e", itemId = "enchant_stone", count = 4 } }, {}, 100))
+	-- ชื่อเต็มพร้อม TextTruncate = AtEnd + สัญลักษณ์หมวด (Material="M", Enchant="+", unknown="?") + พื้นช่องสีจางต่างกันตามความหายาก
+	check(findChild(slot1, "NameLabel").Text == "หนังมอนสเตอร์")
+	check(findChild(slot1, "NameLabel").TextTruncate == EnumStub.TextTruncate.AtEnd)
+	check(findChild(slot1, "CategoryLabel").Text == "M")
+	check(findChild(slot3, "NameLabel").Text == "แกนผู้พิทักษ์")
+	check(findChild(findChild(grid, "Slot_4"), "CategoryLabel").Text == "?")
+	check(slot1.BackgroundColor3 ~= slot2.BackgroundColor3, "Common and Rare slots must have distinct background tints")
+	check(
+		slot2.BackgroundColor3 ~= slot3.BackgroundColor3,
+		"Rare and MiniBoss slots must have distinct background tints"
+	)
+
+	ctrl:SetActiveTab("enchant")
+	check(findChild(slot1, "CategoryLabel").Text == "+", "Enchant category badge must be +")
+	ctrl:SetActiveTab("personal")
+
+	-- ไม่ได้เลือกไอเทม → DetailPanel ซ่อนอยู่ · เลือกแล้ว DetailPanel โผล่
+	check(
+		ctrl:IsDetailVisible() == false and detailPanel.Visible == false,
+		"DetailPanel must hide when nothing selected"
+	)
+
+	-- 1280x720: ชิดขวา (เหลือที่ด้านซ้ายสำหรับแผงอุปกรณ์ ~480px), 8 คอลัมน์, ช่อง >= 40px
 	ctrl:UpdateLayoutForViewport(1280, 720)
-	check(ctrl:IsCompactLayout() == false, "1280x720 must use standard layout")
+	check(ctrl:IsCompactLayout() == false and ctrl:IsRightAligned() == true, "1280x720 must align bag to the right")
+	check(panel.AnchorPoint.X == 1, "right-aligned bag must anchor on right edge")
+	check(ctrl:GetGridColumns() == 8 and ctrl:GetGridCellSize() >= 40, "1280x720 must use 8 columns with >=40px cells")
+
+	-- 844x390: อยู่กลาง · ตอนซ่อนรายละเอียดตารางกว้างเต็ม (8 คอลัมน์) · ตอนเลือกไอเทมแผงโผล่ขวา ตารางหดและคำนวณคอลัมน์ใหม่ (7 คอลัมน์)
+	ctrl:UpdateLayoutForViewport(844, 390)
+	check(
+		ctrl:IsCompactLayout() == true and ctrl:IsRightAligned() == false,
+		"844x390 must stay centered in compact mode"
+	)
+	check(ctrl:GetGridColumns() == 8 and ctrl:GetGridCellSize() >= 40, "844x390 with hidden detail expands to 8 cols")
+	ctrl:SelectUid("cat-m")
+	check(ctrl:IsDetailVisible() == true and detailPanel.Visible == true)
+	check(ctrl:GetGridColumns() == 7 and ctrl:GetGridCellSize() >= 40, "844x390 with visible detail shrinks to 7 cols")
+	ctrl:SelectUid(nil)
+	check(
+		ctrl:IsDetailVisible() == false and ctrl:GetGridColumns() == 8,
+		"clearing selection restores 8 cols on 844x390"
+	)
+
+	-- เลือกช่องแถวล่างสุดบน 844x390 เมื่อตารางหด → CanvasPosition ต้องเลื่อนตามให้ช่องที่เลือกยังมองเห็น
+	local manyItems = {}
+	for i = 1, 35 do
+		table.insert(manyItems, { uid = "m-" .. tostring(i), itemId = "monster_hide", count = 1 })
+	end
+	ctx.snapshotSignal:Fire(makeSnap(manyItems, {}, {}, 100))
+	grid.CanvasPosition = { X = 0, Y = 0 }
+	ctrl:SelectUid("m-35")
+	check(grid.CanvasPosition.Y > 0, "selecting bottom slot must scroll CanvasPosition so it stays visible")
+	ctrl:SelectUid(nil)
+
+	-- 375x812: อยู่กลาง, ลดคอลัมน์ (< 8) เพื่อให้ช่อง >= 40px
 	ctrl:UpdateLayoutForViewport(375, 812)
-	check(ctrl:IsCompactLayout() == false, "375x812 must use standard layout")
+	check(ctrl:IsCompactLayout() == false and ctrl:IsRightAligned() == false, "375x812 must stay centered")
+	check(
+		ctrl:GetGridColumns() < 8 and ctrl:GetGridColumns() >= 4 and ctrl:GetGridCellSize() >= 40,
+		"375x812 must reduce columns so cells stay >=40px"
+	)
 
 	-- 3) Stop ต้อง UnbindAction
 	ctrl:Stop()
