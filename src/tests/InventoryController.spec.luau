@@ -138,6 +138,8 @@ local EnumStub = {
 		SourceSansSemibold = "SourceSansSemibold",
 	},
 	TextXAlignment = { Left = "Left", Right = "Right" },
+	TextYAlignment = { Top = "Top", Center = "Center" },
+	TextTruncate = { AtEnd = "AtEnd", None = "None" },
 	AutomaticSize = { Y = "Y" },
 	SortOrder = { LayoutOrder = "LayoutOrder" },
 	FillDirection = { Horizontal = "Horizontal", Vertical = "Vertical" },
@@ -637,20 +639,72 @@ local function run()
 	check(findChild(findChild(tabButtons, "Tab_family"), "Underline").Visible == true)
 	check(findChild(findChild(tabButtons, "Tab_personal"), "Underline").Visible == false)
 
-	-- 2c) Responsive layout & จำนวนคอลัมน์ 3 จอ (1280x720 = 8 คอลัมน์, 844x390 = compact >= 40px, 375x812 = ลดคอลัมน์ >= 40px)
-	ctrl:UpdateLayoutForViewport(1280, 720)
-	check(ctrl:IsCompactLayout() == false, "1280x720 must use standard layout")
-	check(ctrl:GetGridColumns() == 8 and ctrl:GetGridCellSize() >= 40, "1280x720 must use 8 columns with >=40px cells")
-
-	ctrl:UpdateLayoutForViewport(844, 390)
-	check(ctrl:IsCompactLayout() == true, "844x390 must use compact side-by-side layout")
+	-- 2c) Responsive layout, การชิดขวาบนจอกว้าง, ซ่อนรายละเอียด + ขยายตาราง/คำนวณคอลัมน์ใหม่, สัญลักษณ์หมวด/สีพื้น, เลื่อนช่องที่เลือกให้อยู่ในกรอบ
+	ctrl:SetActiveTab("personal")
+	ctx.snapshotSignal:Fire(makeSnap({
+		{ uid = "cat-m", itemId = "monster_hide", count = 5 },
+		{ uid = "cat-r", itemId = "sharp_fang", count = 3 },
+		{ uid = "cat-b", itemId = "guardian_core", count = 1 },
+		{ uid = "cat-u", itemId = "unknown_item_x", count = 2 },
+	}, { { uid = "cat-e", itemId = "enchant_stone", count = 4 } }, {}, 100))
+	-- ชื่อเต็มพร้อม TextTruncate = AtEnd + สัญลักษณ์หมวด (Material="M", Enchant="+", unknown="?") + พื้นช่องสีจางต่างกันตามความหายาก
+	check(findChild(slot1, "NameLabel").Text == "หนังมอนสเตอร์")
+	check(findChild(slot1, "NameLabel").TextTruncate == EnumStub.TextTruncate.AtEnd)
+	check(findChild(slot1, "CategoryLabel").Text == "M")
+	check(findChild(slot3, "NameLabel").Text == "แกนผู้พิทักษ์")
+	check(findChild(findChild(grid, "Slot_4"), "CategoryLabel").Text == "?")
+	check(slot1.BackgroundColor3 ~= slot2.BackgroundColor3, "Common and Rare slots must have distinct background tints")
 	check(
-		ctrl:GetGridColumns() >= 4 and ctrl:GetGridColumns() <= 8 and ctrl:GetGridCellSize() >= 40,
-		"844x390 cells must be >=40px"
+		slot2.BackgroundColor3 ~= slot3.BackgroundColor3,
+		"Rare and MiniBoss slots must have distinct background tints"
 	)
 
+	ctrl:SetActiveTab("enchant")
+	check(findChild(slot1, "CategoryLabel").Text == "+", "Enchant category badge must be +")
+	ctrl:SetActiveTab("personal")
+
+	-- ไม่ได้เลือกไอเทม → DetailPanel ซ่อนอยู่ · เลือกแล้ว DetailPanel โผล่
+	check(
+		ctrl:IsDetailVisible() == false and detailPanel.Visible == false,
+		"DetailPanel must hide when nothing selected"
+	)
+
+	-- 1280x720: ชิดขวา (เหลือที่ด้านซ้ายสำหรับแผงอุปกรณ์ ~480px), 8 คอลัมน์, ช่อง >= 40px
+	ctrl:UpdateLayoutForViewport(1280, 720)
+	check(ctrl:IsCompactLayout() == false and ctrl:IsRightAligned() == true, "1280x720 must align bag to the right")
+	check(panel.AnchorPoint.X == 1, "right-aligned bag must anchor on right edge")
+	check(ctrl:GetGridColumns() == 8 and ctrl:GetGridCellSize() >= 40, "1280x720 must use 8 columns with >=40px cells")
+
+	-- 844x390: อยู่กลาง · ตอนซ่อนรายละเอียดตารางกว้างเต็ม (8 คอลัมน์) · ตอนเลือกไอเทมแผงโผล่ขวา ตารางหดและคำนวณคอลัมน์ใหม่ (7 คอลัมน์)
+	ctrl:UpdateLayoutForViewport(844, 390)
+	check(
+		ctrl:IsCompactLayout() == true and ctrl:IsRightAligned() == false,
+		"844x390 must stay centered in compact mode"
+	)
+	check(ctrl:GetGridColumns() == 8 and ctrl:GetGridCellSize() >= 40, "844x390 with hidden detail expands to 8 cols")
+	ctrl:SelectUid("cat-m")
+	check(ctrl:IsDetailVisible() == true and detailPanel.Visible == true)
+	check(ctrl:GetGridColumns() == 7 and ctrl:GetGridCellSize() >= 40, "844x390 with visible detail shrinks to 7 cols")
+	ctrl:SelectUid(nil)
+	check(
+		ctrl:IsDetailVisible() == false and ctrl:GetGridColumns() == 8,
+		"clearing selection restores 8 cols on 844x390"
+	)
+
+	-- เลือกช่องแถวล่างสุดบน 844x390 เมื่อตารางหด → CanvasPosition ต้องเลื่อนตามให้ช่องที่เลือกยังมองเห็น
+	local manyItems = {}
+	for i = 1, 35 do
+		table.insert(manyItems, { uid = "m-" .. tostring(i), itemId = "monster_hide", count = 1 })
+	end
+	ctx.snapshotSignal:Fire(makeSnap(manyItems, {}, {}, 100))
+	grid.CanvasPosition = { X = 0, Y = 0 }
+	ctrl:SelectUid("m-35")
+	check(grid.CanvasPosition.Y > 0, "selecting bottom slot must scroll CanvasPosition so it stays visible")
+	ctrl:SelectUid(nil)
+
+	-- 375x812: อยู่กลาง, ลดคอลัมน์ (< 8) เพื่อให้ช่อง >= 40px
 	ctrl:UpdateLayoutForViewport(375, 812)
-	check(ctrl:IsCompactLayout() == false, "375x812 must use standard layout")
+	check(ctrl:IsCompactLayout() == false and ctrl:IsRightAligned() == false, "375x812 must stay centered")
 	check(
 		ctrl:GetGridColumns() < 8 and ctrl:GetGridColumns() >= 4 and ctrl:GetGridCellSize() >= 40,
 		"375x812 must reduce columns so cells stay >=40px"

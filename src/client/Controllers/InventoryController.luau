@@ -34,7 +34,10 @@ local GRID_MAX_COLUMNS = 8
 local GRID_MIN_COLUMNS = 4
 local GRID_CELL_GAP = 4
 local GRID_MIN_CELL_SIZE = 44
+local GRID_MAX_CELL_SIZE = 60
 local GRID_PADDING_AND_SCROLLBAR = 20
+-- จอกว้างพอสำหรับวางแผงอุปกรณ์/เจ็ม ~480px ด้านซ้ายคู่กับหน้าต่างกระเป๋า 500px ด้านขวา
+local WIDE_TWO_PANEL_MIN_WIDTH = 1040
 
 -- ชุดสี: พื้นเทาเข้มเกือบดำ หัวสีทองหม่น เน้นทอง ตัวอักษรอ่านง่าย
 local COLOR_PANEL_BG = Color3.fromRGB(20, 21, 24)
@@ -48,9 +51,9 @@ local COLOR_SURFACE_DARK = Color3.fromRGB(14, 15, 18)
 local COLOR_SURFACE_CARD = Color3.fromRGB(26, 27, 32)
 local COLOR_SLOT_EMPTY_BG = Color3.fromRGB(24, 25, 30)
 local COLOR_SLOT_EMPTY_BORDER = Color3.fromRGB(48, 49, 56)
-local COLOR_SLOT_FILLED_BG = Color3.fromRGB(32, 33, 39)
-local COLOR_SLOT_SELECTED_BG = Color3.fromRGB(54, 48, 36)
-local COLOR_SLOT_SELECTED_BORDER = Color3.fromRGB(248, 224, 140)
+local COLOR_SLOT_UNKNOWN_BG = Color3.fromRGB(48, 28, 30)
+local COLOR_SLOT_SELECTED_BG = Color3.fromRGB(78, 66, 38)
+local COLOR_SLOT_SELECTED_BORDER = Color3.fromRGB(252, 228, 144)
 local COLOR_BAR_BG = Color3.fromRGB(40, 40, 46)
 local COLOR_BAR_NORMAL = Color3.fromRGB(206, 164, 86)
 local COLOR_BAR_WARN = Color3.fromRGB(232, 162, 58)
@@ -72,6 +75,19 @@ local RARITY_COLORS: { [string]: Color3 } = {
 	Rare = Color3.fromRGB(88, 162, 245),
 	MiniBoss = Color3.fromRGB(232, 186, 74),
 }
+local RARITY_BG_COLORS: { [string]: Color3 } = {
+	Common = Color3.fromRGB(34, 36, 42),
+	Rare = Color3.fromRGB(28, 42, 62),
+	MiniBoss = Color3.fromRGB(54, 44, 24),
+}
+-- สัญลักษณ์มุมซ้ายบนบอกหมวดไอเทม (อักษร ASCII ที่ฟอนต์ Roblox มีแน่นอน ไม่ใช้ asset id)
+local CATEGORY_SYMBOLS: { [string]: string } = {
+	Material = "M",
+	Enchant = "+",
+	Equipment = "E",
+	Gem = "G",
+	Artifact = "A",
+}
 local ACTION_ERROR_LABELS: { [string]: string } = {
 	inventory_full = "กระเป๋าปลายทางช่องเต็ม",
 	overweight = "กระเป๋าปลายทางน้ำหนักเกิน",
@@ -87,6 +103,7 @@ local ACTION_ERROR_LABELS: { [string]: string } = {
 
 type SlotWidget = {
 	button: TextButton,
+	categoryLabel: TextLabel,
 	nameLabel: TextLabel,
 	countLabel: TextLabel,
 	uid: string?,
@@ -109,6 +126,11 @@ local selectedUid: string? = nil
 local confirmDiscardUid: string? = nil
 local confirmDiscardCount: number? = nil
 local compactLayout = false
+local rightAlignedLayout = false
+local detailVisible = false
+local lastViewportWidth = DEFAULT_VIEWPORT_WIDTH
+local lastViewportHeight = DEFAULT_VIEWPORT_HEIGHT
+local lastGridViewHeight = 322
 local currentGridColumns = GRID_MAX_COLUMNS
 local currentGridCellSize = 54
 
@@ -158,21 +180,11 @@ local function getItemDisplayName(itemId: string): string
 	return itemId
 end
 
-local function getShortName(name: string): string
-	-- ตัดชื่อสั้นสำหรับช่องตารางสี่เหลี่ยมจัตุรัสโดยรองรับ UTF-8 ภาษาไทย
-	local count = 0
-	local lastEnd = #name
-	for pos, _ in utf8.codes(name) do
-		count += 1
-		if count == 6 then
-			lastEnd = pos - 1
-			break
-		end
+local function getCategorySymbol(def: ItemsConfig.ItemDef?): string
+	if def == nil then
+		return "?"
 	end
-	if count >= 6 and lastEnd < #name then
-		return string.sub(name, 1, lastEnd) .. "…"
-	end
-	return name
+	return CATEGORY_SYMBOLS[def.category] or "?"
 end
 
 local function getActiveBag(): RemoteProtocol.BagSnapshotPayload?
@@ -227,7 +239,8 @@ local function computeGridGeometry(gridWidth: number): (number, number)
 	local innerW = math.max(GRID_MIN_CELL_SIZE * GRID_MIN_COLUMNS, gridWidth - GRID_PADDING_AND_SCROLLBAR)
 	local maxFit = math.floor((innerW + GRID_CELL_GAP) / (GRID_MIN_CELL_SIZE + GRID_CELL_GAP))
 	local columns = math.clamp(maxFit, GRID_MIN_COLUMNS, GRID_MAX_COLUMNS)
-	local cellSize = math.max(GRID_MIN_CELL_SIZE, math.floor((innerW - GRID_CELL_GAP * (columns - 1)) / columns))
+	local rawCell = math.floor((innerW - GRID_CELL_GAP * (columns - 1)) / columns)
+	local cellSize = math.clamp(rawCell, GRID_MIN_CELL_SIZE, GRID_MAX_CELL_SIZE)
 	return columns, cellSize
 end
 
@@ -284,32 +297,49 @@ local function createSlotWidget(index: number): SlotWidget
 	btn.AutoButtonColor = true
 	btn.Parent = gridFrame
 
+	-- สัญลักษณ์หมวดไอเทมมุมซ้ายบน (y = 1..12 ไม่ทับชื่อหรือจำนวนแม้ที่ช่อง 47px)
+	local categoryLabel = Instance.new("TextLabel")
+	categoryLabel.Name = "CategoryLabel"
+	categoryLabel.Size = UDim2.fromOffset(14, 11)
+	categoryLabel.Position = UDim2.fromOffset(2, 1)
+	categoryLabel.BackgroundTransparency = 1
+	categoryLabel.TextColor3 = COLOR_TEXT_MUTED
+	categoryLabel.Font = Enum.Font.SourceSansBold
+	categoryLabel.TextSize = 10
+	categoryLabel.TextXAlignment = Enum.TextXAlignment.Left
+	categoryLabel.Text = ""
+	categoryLabel.Parent = btn
+
+	-- ชื่อเต็ม 2 บรรทัด (TextWrapped + TextTruncate.AtEnd) เว้นช่วงกลาง y = 12..(H-13) ไม่ทับสัญลักษณ์และจำนวน
 	local nameLabel = Instance.new("TextLabel")
 	nameLabel.Name = "NameLabel"
-	nameLabel.Size = UDim2.new(1, -4, 0, 26)
-	nameLabel.Position = UDim2.fromOffset(2, 2)
+	nameLabel.Size = UDim2.new(1, -4, 1, -25)
+	nameLabel.Position = UDim2.fromOffset(2, 12)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.TextColor3 = COLOR_TEXT_PRIMARY
 	nameLabel.Font = Enum.Font.SourceSansSemibold
-	nameLabel.TextSize = 12
+	nameLabel.TextSize = 11
 	nameLabel.TextWrapped = true
+	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	nameLabel.TextYAlignment = Enum.TextYAlignment.Top
 	nameLabel.Text = ""
 	nameLabel.Parent = btn
 
 	local countLabel = Instance.new("TextLabel")
 	countLabel.Name = "CountLabel"
-	countLabel.Size = UDim2.new(1, -4, 0, 16)
-	countLabel.Position = UDim2.new(0, 2, 1, -17)
+	countLabel.Size = UDim2.new(1, -4, 0, 12)
+	countLabel.Position = UDim2.new(0, 2, 1, -13)
 	countLabel.BackgroundTransparency = 1
 	countLabel.TextColor3 = COLOR_GOLD_ACCENT
 	countLabel.Font = Enum.Font.SourceSansBold
-	countLabel.TextSize = 12
+	countLabel.TextSize = 11
 	countLabel.TextXAlignment = Enum.TextXAlignment.Right
 	countLabel.Text = ""
 	countLabel.Parent = btn
 
 	local widget: SlotWidget = {
 		button = btn,
+		categoryLabel = categoryLabel,
 		nameLabel = nameLabel,
 		countLabel = countLabel,
 		uid = nil,
@@ -334,19 +364,31 @@ local function ensureSlotPoolSize(targetCount: number)
 	end
 end
 
-local function applyResponsiveLayout(viewportWidth: number, viewportHeight: number)
+local function applyResponsiveLayout(viewportWidth: number, viewportHeight: number, showDetail: boolean?)
 	local safeW = if viewportWidth > 0 then viewportWidth else DEFAULT_VIEWPORT_WIDTH
 	local safeH = if viewportHeight > 0 then viewportHeight else DEFAULT_VIEWPORT_HEIGHT
+	lastViewportWidth = safeW
+	lastViewportHeight = safeH
+
+	local isDetailShown = if showDetail ~= nil then showDetail else detailVisible
+	detailVisible = isDetailShown
+
 	compactLayout = safeH < COMPACT_HEIGHT_THRESHOLD
+	rightAlignedLayout = (not compactLayout) and safeW >= WIDE_TWO_PANEL_MIN_WIDTH
 
 	local panelWidth: number
+	local panelHeight: number
 	local gridWidth: number
 	if compactLayout then
 		panelWidth = math.clamp(math.floor(safeW * 0.88), 320, 640)
-		gridWidth = math.floor(panelWidth * 0.62) - 14
+		panelHeight = math.clamp(math.floor(safeH * 0.92), 320, 358)
+		gridWidth = if isDetailShown then (math.floor(panelWidth * 0.62) - 14) else (panelWidth - 20)
+		lastGridViewHeight = math.max(80, panelHeight - 204)
 	else
 		panelWidth = math.clamp(math.floor(safeW * 0.92), 320, 500)
+		panelHeight = math.clamp(math.floor(safeH * 0.88), 320, 620)
 		gridWidth = panelWidth - 20
+		lastGridViewHeight = math.max(80, panelHeight - (if isDetailShown then 298 else 210))
 	end
 
 	local cols, cellSize = computeGridGeometry(gridWidth)
@@ -377,18 +419,34 @@ local function applyResponsiveLayout(viewportWidth: number, viewportHeight: numb
 
 	gridLayoutRef.CellSize = UDim2.fromOffset(cellSize, cellSize)
 	gridLayoutRef.CellPadding = UDim2.fromOffset(GRID_CELL_GAP, GRID_CELL_GAP)
+	detailPanelFrame.Visible = isDetailShown
+
+	-- จอกว้างวางกระเป๋าชิดขวา เหลือพื้นที่ด้านซ้าย ~480px+ สำหรับแผงอุปกรณ์/เจ็มในอนาคต · จอแคบ/เตี้ยอยู่กลาง
+	if rightAlignedLayout then
+		panelFrame.AnchorPoint = Vector2.new(1, 0.5)
+		panelFrame.Position = UDim2.new(1, -24, 0.5, 0)
+	else
+		panelFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+		panelFrame.Position = UDim2.fromScale(0.5, 0.5)
+	end
 
 	if compactLayout then
-		-- จอเตี้ย (เช่น 844x390): ตาราง + สรุปอยู่ซ้าย (เห็นอย่างน้อย 2 แถวเต็ม), รายละเอียด + ปุ่มอยู่ขวา
+		-- จอเตี้ย (เช่น 844x390): ซ่อนรายละเอียดเมื่อไม่ได้เลือก → ตารางขยายเต็มความกว้างและคำนวณคอลัมน์ใหม่
 		panelFrame.Size = UDim2.fromScale(0.88, 0.92)
 		panelSizeConstraint.MaxSize = Vector2.new(640, 358)
 		headerBarFrame.Size = UDim2.new(1, 0, 0, 40)
 		tabBarFrame.Position = UDim2.fromOffset(0, 40)
 		toolbarFrame.Position = UDim2.fromOffset(10, 84)
 		gridFrame.Position = UDim2.fromOffset(10, 128)
-		gridFrame.Size = UDim2.new(0.62, -14, 1, -204)
-		summaryFrameRef.Position = UDim2.new(0, 10, 1, -72)
-		summaryFrameRef.Size = UDim2.new(0.62, -14, 0, 66)
+		if isDetailShown then
+			gridFrame.Size = UDim2.new(0.62, -14, 1, -204)
+			summaryFrameRef.Position = UDim2.new(0, 10, 1, -72)
+			summaryFrameRef.Size = UDim2.new(0.62, -14, 0, 66)
+		else
+			gridFrame.Size = UDim2.new(1, -20, 1, -204)
+			summaryFrameRef.Position = UDim2.new(0, 10, 1, -72)
+			summaryFrameRef.Size = UDim2.new(1, -20, 0, 66)
+		end
 		detailPanelFrame.Position = UDim2.new(0.62, 2, 0, 128)
 		detailPanelFrame.Size = UDim2.new(0.38, -12, 1, -134)
 		detailInfoLabel.Position = UDim2.fromOffset(8, 6)
@@ -404,16 +462,22 @@ local function applyResponsiveLayout(viewportWidth: number, viewportHeight: numb
 		confirmDiscardButton.Size = btnSize
 		cancelDiscardButton.Size = btnSize
 	else
-		-- จอปกติ/แนวตั้ง (เช่น 1280x720, 375x812): ตารางกลาง, แถบสรุป + เงินด้านล่าง, รายละเอียดท้ายหน้าต่าง
+		-- จอปกติ/แนวตั้ง (เช่น 1280x720, 375x812): ซ่อนรายละเอียดเมื่อไม่ได้เลือก → ตารางขยายลงล่างใช้พื้นที่แทน
 		panelFrame.Size = UDim2.fromScale(0.92, 0.88)
 		panelSizeConstraint.MaxSize = Vector2.new(500, 620)
 		headerBarFrame.Size = UDim2.new(1, 0, 0, 44)
 		tabBarFrame.Position = UDim2.fromOffset(0, 44)
 		toolbarFrame.Position = UDim2.fromOffset(10, 88)
 		gridFrame.Position = UDim2.fromOffset(10, 132)
-		gridFrame.Size = UDim2.new(1, -20, 1, -298)
-		summaryFrameRef.Position = UDim2.new(0, 10, 1, -162)
-		summaryFrameRef.Size = UDim2.new(1, -20, 0, 68)
+		if isDetailShown then
+			gridFrame.Size = UDim2.new(1, -20, 1, -298)
+			summaryFrameRef.Position = UDim2.new(0, 10, 1, -162)
+			summaryFrameRef.Size = UDim2.new(1, -20, 0, 68)
+		else
+			gridFrame.Size = UDim2.new(1, -20, 1, -210)
+			summaryFrameRef.Position = UDim2.new(0, 10, 1, -74)
+			summaryFrameRef.Size = UDim2.new(1, -20, 0, 68)
+		end
 		detailPanelFrame.Position = UDim2.new(0, 10, 1, -90)
 		detailPanelFrame.Size = UDim2.new(1, -20, 0, 84)
 		detailInfoLabel.Position = UDim2.fromOffset(8, 4)
@@ -428,6 +492,29 @@ local function applyResponsiveLayout(viewportWidth: number, viewportHeight: numb
 		discardButton.Size = btnSize
 		confirmDiscardButton.Size = btnSize
 		cancelDiscardButton.Size = btnSize
+	end
+end
+
+-- เลื่อนตารางให้ช่องที่เลือกยังมองเห็นได้เสมอเมื่อตารางหดตัวตอนเปิดแผงรายละเอียด
+local function ensureSelectedSlotVisible(slotIndex: number, preferComputedHeight: boolean?)
+	if gridFrame == nil or slotIndex < 1 or currentGridColumns < 1 then
+		return
+	end
+	local row = math.floor((slotIndex - 1) / currentGridColumns)
+	local slotTop = 6 + row * (currentGridCellSize + GRID_CELL_GAP)
+	local slotBottom = slotTop + currentGridCellSize
+	local absSize = gridFrame.AbsoluteSize
+	local viewH = if not preferComputedHeight
+			and absSize ~= nil
+			and absSize.Y > 0
+		then absSize.Y
+		else lastGridViewHeight
+	local currentPos = gridFrame.CanvasPosition
+	local curY = if currentPos ~= nil then currentPos.Y else 0
+	if slotTop < curY then
+		gridFrame.CanvasPosition = Vector2.new(0, math.max(0, slotTop - 6))
+	elseif slotBottom > curY + viewH - 6 then
+		gridFrame.CanvasPosition = Vector2.new(0, math.max(0, slotBottom - viewH + 6))
 	end
 end
 
@@ -571,12 +658,20 @@ local function renderInventory()
 		InventoryModel.FormatGold(snap.travelerCoins)
 	)
 
-	local bag = getActiveBag() :: RemoteProtocol.BagSnapshotPayload
+	local bag = getActiveBag()
 	local visibleItems = getFilteredItems(bag)
+	local selectedIndex: number? = nil
 
 	-- ถ้าไอเทมที่เลือกอยู่หายไป ถูกกรองออก หรือจำนวนเปลี่ยนระหว่างรอยืนยัน ให้ล้างการเลือก/การยืนยันทันที
 	if selectedUid ~= nil then
-		local currentItem = findItemInList(visibleItems, selectedUid)
+		local currentItem: RemoteProtocol.InventoryItemPayload? = nil
+		for idx, item in ipairs(visibleItems) do
+			if item.uid == selectedUid then
+				currentItem = item
+				selectedIndex = idx
+				break
+			end
+		end
 		if currentItem == nil then
 			selectedUid = nil
 			confirmDiscardUid = nil
@@ -587,6 +682,16 @@ local function renderInventory()
 		end
 	end
 
+	-- ซ่อนแผงรายละเอียดเมื่อไม่ได้เลือกไอเทม และขยายตารางใช้พื้นที่นั้นพร้อมคำนวณคอลัมน์ใหม่
+	local shouldShowDetail = selectedIndex ~= nil
+	local layoutChanged = shouldShowDetail ~= detailVisible
+	if layoutChanged then
+		applyResponsiveLayout(lastViewportWidth, lastViewportHeight, shouldShowDetail)
+	end
+
+	if bag == nil then
+		return
+	end
 	if bag.maxSlots == nil then
 		slotsLabel.Text = string.format("ช่อง: %d (ไม่จำกัด)", bag.usedSlots)
 		slotsBarFill.Size = UDim2.fromScale(0, 1)
@@ -632,16 +737,22 @@ local function renderInventory()
 				local rarityColor = if def ~= nil
 					then (RARITY_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BORDER)
 					else Color3.fromRGB(170, 96, 96)
+				local rarityBg = if def ~= nil
+					then (RARITY_BG_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BG)
+					else COLOR_SLOT_UNKNOWN_BG
 				local isSelected = selectedUid == item.uid
 
 				widget.uid = item.uid
-				widget.nameLabel.Text = getShortName(fullName)
+				widget.categoryLabel.Text = getCategorySymbol(def)
+				widget.categoryLabel.TextColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else rarityColor
+				widget.nameLabel.Text = fullName
 				widget.countLabel.Text = tostring(item.count)
-				widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else COLOR_SLOT_FILLED_BG
+				widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else rarityBg
 				widget.button.BorderSizePixel = if isSelected then 2 else 1
 				widget.button.BorderColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else rarityColor
 			else
 				widget.uid = nil
+				widget.categoryLabel.Text = ""
 				widget.nameLabel.Text = ""
 				widget.countLabel.Text = ""
 				widget.button.BackgroundColor3 = COLOR_SLOT_EMPTY_BG
@@ -652,6 +763,9 @@ local function renderInventory()
 	end
 
 	renderDetailPanel()
+	if selectedIndex ~= nil then
+		ensureSelectedSlotVisible(selectedIndex, layoutChanged)
+	end
 end
 
 local function buildGui()
@@ -978,7 +1092,7 @@ local function buildGui()
 	coinsLbl.Text = "เหรียญนักเดินทาง: 0"
 	coinsLbl.Parent = summaryFrame
 
-	-- 6) แผงรายละเอียดไอเทมที่เลือก + ปุ่มย้าย/ทิ้ง/แบ่งครึ่ง (สูง 40px)
+	-- 6) แผงรายละเอียดไอเทมที่เลือก + ปุ่มย้าย/ทิ้ง/แบ่งครึ่ง (สูง 40px, ซ่อนเมื่อไม่ได้เลือก)
 	local detailPanel = Instance.new("Frame")
 	detailPanel.Name = "DetailPanel"
 	detailPanel.Size = UDim2.new(1, -20, 0, 84)
@@ -986,6 +1100,7 @@ local function buildGui()
 	detailPanel.BackgroundColor3 = COLOR_SURFACE_CARD
 	detailPanel.BorderSizePixel = 1
 	detailPanel.BorderColor3 = COLOR_PANEL_BORDER
+	detailPanel.Visible = false
 	detailPanel.Parent = panel
 
 	local detailLbl = Instance.new("TextLabel")
@@ -1231,6 +1346,11 @@ function InventoryController:Init()
 	confirmDiscardUid = nil
 	confirmDiscardCount = nil
 	compactLayout = false
+	rightAlignedLayout = false
+	detailVisible = false
+	lastViewportWidth = DEFAULT_VIEWPORT_WIDTH
+	lastViewportHeight = DEFAULT_VIEWPORT_HEIGHT
+	lastGridViewHeight = 322
 	currentGridColumns = GRID_MAX_COLUMNS
 	currentGridCellSize = 54
 	toastToken = 0
@@ -1375,6 +1495,8 @@ function InventoryController:Stop()
 	confirmDiscardUid = nil
 	confirmDiscardCount = nil
 	compactLayout = false
+	rightAlignedLayout = false
+	detailVisible = false
 	table.clear(slotPool)
 	table.clear(tabWidgets)
 end
@@ -1547,6 +1669,14 @@ end
 
 function InventoryController:IsCompactLayout(): boolean
 	return compactLayout
+end
+
+function InventoryController:IsRightAligned(): boolean
+	return rightAlignedLayout
+end
+
+function InventoryController:IsDetailVisible(): boolean
+	return detailVisible
 end
 
 function InventoryController:GetGridColumns(): number
