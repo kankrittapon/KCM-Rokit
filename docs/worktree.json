@@ -85,7 +85,9 @@
       "source": [
         "docs/worktree.json",
         "web/worktree/index.html",
-        "web/worktree/compose.yaml"
+        "web/worktree/api/feedback.mjs",
+        "web/feedback-sheet/Code.gs",
+        "web/feedback-sheet/README.md"
       ]
     },
     {
