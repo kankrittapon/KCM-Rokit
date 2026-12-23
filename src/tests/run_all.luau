@@ -13,6 +13,8 @@ local suites = {
 	{ name = "DoubleTapDetector", suite = require("./DoubleTapDetector.spec") },
 	{ name = "MonsterStats", suite = require("./MonsterStats.spec") },
 	{ name = "MonsterAI", suite = require("./MonsterAI.spec") },
+	{ name = "Inventory", suite = require("./Inventory.spec") },
+	{ name = "Loot", suite = require("./Loot.spec") },
 	{ name = "CombatCalc", suite = require("./CombatCalc.spec") },
 	{ name = "RateLimiter", suite = require("./RateLimiter.spec") },
 	{ name = "RemoteProtocol", suite = require("./RemoteProtocol.spec") },
@@ -20,7 +22,9 @@ local suites = {
 	{ name = "Migration", suite = require("./Migration.spec") },
 	{ name = "DataService", suite = require("./DataService.spec") },
 	{ name = "StatsService", suite = require("./StatsService.spec") },
+	{ name = "Respawn", suite = require("./Respawn.spec") },
 	{ name = "MovementController", suite = require("./MovementController.spec") },
+	{ name = "InventoryController", suite = require("./InventoryController.spec") },
 	{ name = "Worktree", suite = require("./Worktree.spec") },
 }
 

@@ -28,6 +28,9 @@
 - Skill Point: โครงพร้อมแล้ว (`skillPointsSpent` ใน profile + `SKILL_POINTS_PER_LEVEL = 0` PLACEHOLDER ใน [BALANCE.md §2.1.6](BALANCE.md)) — รอผู้ใช้กำหนดจำนวนแต้มต่อเลเวล, ลำดับสกิลของแต่ละคลาส, และเพิ่มระบบใช้แต้ม/ใช้ MP พร้อมระบบสกิล
 - ระบบอุปกรณ์สวมใส่ (Equipment), เจ็ม และ artifact: อุปกรณ์ทั้งหมดเป็นสาย DR ตัวตัดสินสายคือเจ็มและ artifact (รายละเอียดเจ็ม/artifact = TBD) — ต่อค่า AP / DP / Accuracy / Evasion / CritScore ผ่าน `StatModifiers`
 - โทษการตาย (Death Penalty — เช่น เสีย EXP หรือดรอปของ) ([BALANCE.md §10](BALANCE.md))
+- ค่าใช้จ่าย/ไอเทมสำหรับการเกิดตรงจุดที่ตาย (DeathPoint) — **ข้อควรตัดสินใจก่อนเปิดเกม:** ปัจจุบันเกิดที่จุดที่ตายยังไม่มีค่าใช้จ่ายหรือไอเทม จึงสามารถใช้ยื้อบอสได้
+- จุดเซฟ (Save Point) และระบบวาร์ป (Fast Travel) ระหว่างหมู่บ้าน/เมือง
+- แผนที่จริงสำหรับเมืองหลวงและ 4 หมู่บ้าน (ปัจจุบันใช้พื้นและแผ่นสีทดสอบใน `test.project.json` เท่านั้น)
 - ระบบม้า (Mount) และ Fast Travel สำหรับเดินทางข้ามโซน
 - ระบบ Anti-Cheat ตรวจจับความเร็ว ตำแหน่ง และระยะโจมตีผิดปกติกลางใน `AntiCheatService` (AGENT.md §8)
 - ระบบ Auto-Potion, สัตว์เลี้ยง (3 ตัว Tier 1–4) และแฟรี่ (1 ตัว สกิล 1–5) ([BALANCE.md §7–§9](BALANCE.md))
@@ -36,7 +39,7 @@
 ## Karma / PK
 
 - ช่วงค่า Karma, เกณฑ์ผู้เล่นหัวแดง และผลกระทบจากการเป็นหัวแดง ([BALANCE.md §10](BALANCE.md))
-- กติกา Free PK Channel และการป้องกัน Safe Zone ในเมืองหลวง ([BALANCE.md §10–§11](BALANCE.md))
+- กติกา Free PK Channel และการป้องกัน/กติกา PvP ในเขตปลอดภัย ([BALANCE.md §10–§11](BALANCE.md))
 
 ## UI / VFX
 
@@ -46,6 +49,8 @@
 
 ## Economy / Loot
 
-- ตารางดรอปไอเทม (Common / Rare / Mini-Boss) และระบบ Pity / Fail Stack ([BALANCE.md §4](BALANCE.md))
-- ระบบคลังและกระเป๋า 4 ประเภท (Town / Character / Family / Enchant) พร้อมช่องและน้ำหนัก ([BALANCE.md §6](BALANCE.md))
-- ระบบเงินตรา `EconomyService`, Ledger และตลาดกลาง `MarketplaceService` แบบ Escrow ([BALANCE.md §5](BALANCE.md))
+- ปรับจูนตารางดรอปไอเทมจริง (Common / Rare / Mini-Boss) และระบบ Pity / Fail Stack ([BALANCE.md §4](BALANCE.md))
+- ของตกพื้น (World Drop) และระบบแบ่งดรอปปาร์ตี้ (ปัจจุบันของเข้ากระเป๋าผู้ตีครั้งสุดท้ายทันที และถ้ากระเป๋าเต็มของชิ้นนั้นจะหายไป)
+- คำสั่งจัดการไอเทมในกระเป๋า: ใช้ / ย้าย / ทิ้ง / ขายไอเทม และ drag-and-drop (ปัจจุบันยังไม่มีทางเอาของออกจากกระเป๋า)
+- คลังเมือง (Town Storage), กระเป๋าตระกูล (Family Inventory), กระเป๋าตีบวก (Enchant Inventory) และการซื้อช่อง/น้ำหนักเพิ่ม ([BALANCE.md §6](BALANCE.md))
+- ระบบเงินตรา (gold), ราคาขาย NPC และตลาดกลาง `MarketplaceService` แบบ Escrow ([BALANCE.md §5](BALANCE.md))

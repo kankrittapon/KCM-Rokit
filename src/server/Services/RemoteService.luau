@@ -31,12 +31,14 @@ local RemoteService = {
 
 local statsService: any = nil
 local monsterService: any = nil
+local respawnService: any = nil
 local remotes: Remotes.RemoteMap? = nil
 local connections: { RBXScriptConnection } = {}
 local sprintLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local crouchLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local dodgeLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local basicAttackLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
+local respawnChooseLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local lastSnapshots: { [Player]: RemoteProtocol.Snapshot } = {}
 local cancelSnapshotTick: (() -> ())? = nil
 
@@ -47,6 +49,10 @@ end
 function RemoteService:Init()
 	statsService = ServiceRegistry.get("StatsService")
 	monsterService = ServiceRegistry.get("MonsterService")
+	local ok, foundRespawn = pcall(ServiceRegistry.get, "RespawnService")
+	if ok then
+		respawnService = foundRespawn
+	end
 	remotes = Remotes.CreateAll()
 end
 
@@ -83,6 +89,12 @@ function RemoteService:Start()
 	)
 	table.insert(
 		connections,
+		map.RespawnChooseIntent.OnServerEvent:Connect(function(player: Player, payload: any)
+			self:_onRespawnChooseIntent(player, payload)
+		end)
+	)
+	table.insert(
+		connections,
 		Players.PlayerRemoving:Connect(function(player: Player)
 			self:_clearPlayer(player)
 		end)
@@ -109,6 +121,7 @@ function RemoteService:Stop()
 	crouchLimiter:Clear()
 	dodgeLimiter:Clear()
 	basicAttackLimiter:Clear()
+	respawnChooseLimiter:Clear()
 end
 
 function RemoteService:_clearPlayer(player: Player)
@@ -118,6 +131,7 @@ function RemoteService:_clearPlayer(player: Player)
 	crouchLimiter:Remove(key)
 	dodgeLimiter:Remove(key)
 	basicAttackLimiter:Remove(key)
+	respawnChooseLimiter:Remove(key)
 end
 
 -- reject เงียบ ๆ ต่อ Client + log ฝั่ง Server เท่านั้น (ไม่ error กลับไปหา Client)
@@ -228,9 +242,44 @@ function RemoteService:_onBasicAttackIntent(player: Player, payload: any)
 	end
 
 	local ok, reason = monsterService:HandlePlayerBasicAttack(player, validation.targetId :: string)
-	if not ok and reason ~= nil and reason ~= "cooldown" then
+	if not ok and reason ~= nil and reason ~= "cooldown" and reason ~= "in_safe_zone" then
 		self:_reject(player, remoteName, reason)
 	end
+end
+
+function RemoteService:_onRespawnChooseIntent(player: Player, payload: any)
+	local remoteName = Remotes.Names.RespawnChooseIntent
+
+	local validation = RemoteProtocol.ValidateRespawnChooseIntent(payload)
+	if not validation.ok then
+		self:_reject(player, remoteName, validation.reason or "invalid_payload")
+		return
+	end
+
+	if statsService:GetState(player) == nil or respawnService == nil then
+		self:_reject(player, remoteName, "not_loaded")
+		return
+	end
+
+	local limit = Balance.Net.RATE_LIMITS.RESPAWN_CHOOSE_INTENT
+	if not respawnChooseLimiter:Check(userKey(player), limit, os.clock()) then
+		self:_reject(player, remoteName, "rate_limited")
+		return
+	end
+
+	local ok, reason = respawnService:HandleRespawnChoice(player, validation.choice :: RemoteProtocol.RespawnChoice)
+	if not ok and reason ~= nil then
+		self:_reject(player, remoteName, reason)
+	end
+end
+
+-- ส่งตัวเลือกจุดเกิดใหม่เฉพาะเจ้าของเมื่อตาย
+function RemoteService:SendRespawnOptions(player: Player, data: RemoteProtocol.RespawnOptionsData)
+	local map = remotes
+	if map == nil then
+		return
+	end
+	map.RespawnOptions:FireClient(player, RemoteProtocol.EncodeRespawnOptions(data))
 end
 
 -- ส่งผลการโจมตีให้ผู้เล่นทุกคน (core v1) เพื่อแสดงตัวเลขดาเมจลอยฝั่ง Client
@@ -240,6 +289,24 @@ function RemoteService:BroadcastHitResult(data: RemoteProtocol.HitResultData)
 		return
 	end
 	map.HitResult:FireAllClients(RemoteProtocol.EncodeHitResult(data))
+end
+
+-- ส่งข้อมูลกระเป๋าตัวละครเฉพาะเจ้าของ (ตอนโหลดเสร็จและเมื่อเปลี่ยน)
+function RemoteService:SendInventorySnapshot(player: Player, data: RemoteProtocol.InventorySnapshotData)
+	local map = remotes
+	if map == nil then
+		return
+	end
+	map.InventorySnapshot:FireClient(player, RemoteProtocol.EncodeInventorySnapshot(data))
+end
+
+-- ส่งแจ้งเตือนผลดรอป (ได้ของ / กระเป๋าเต็ม) เฉพาะเจ้าของ
+function RemoteService:SendLootNotice(player: Player, data: RemoteProtocol.LootNoticeData)
+	local map = remotes
+	if map == nil then
+		return
+	end
+	map.LootNotice:FireClient(player, RemoteProtocol.EncodeLootNotice(data))
 end
 
 -- ส่ง snapshot เฉพาะเมื่อค่าเปลี่ยน — tick 10 Hz จึงไม่เกิน 10 ครั้ง/วินาที

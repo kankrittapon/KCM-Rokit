@@ -18,8 +18,10 @@ local Scheduler = require(Core:WaitForChild("Scheduler") :: ModuleScript)
 local ServiceRegistry = require(Core:WaitForChild("ServiceRegistry") :: ModuleScript)
 local Balance = require(Shared:WaitForChild("Config"):WaitForChild("Balance") :: ModuleScript)
 local MonstersConfig = require(Shared:WaitForChild("Config"):WaitForChild("Monsters") :: ModuleScript)
+local WorldConfig = require(Shared:WaitForChild("Config"):WaitForChild("World") :: ModuleScript)
 local MonsterStats = require(Shared:WaitForChild("Util"):WaitForChild("MonsterStats") :: ModuleScript)
 local MonsterAI = require(Shared:WaitForChild("Util"):WaitForChild("MonsterAI") :: ModuleScript)
+local WorldNodes = require(Shared:WaitForChild("Util"):WaitForChild("WorldNodes") :: ModuleScript)
 local StatModifiersModule = require(Shared:WaitForChild("Util"):WaitForChild("StatModifiers") :: ModuleScript)
 
 local log = Logger.scope("MonsterService")
@@ -67,6 +69,7 @@ local MonsterService = {
 
 local statsService: any = nil
 local combatService: any = nil
+local lootService: any = nil
 local remoteService: any = nil
 local monstersFolder: Folder? = nil
 local templates: { [string]: Model } = {}
@@ -181,6 +184,14 @@ local function getPlayerRoot(player: Player): BasePart?
 	return nil
 end
 
+local function isPlayerInSafeZone(player: Player): boolean
+	local root = getPlayerRoot(player)
+	if root == nil then
+		return false
+	end
+	return WorldNodes.IsInAnyNode(WorldConfig.NODES, root.Position.X, root.Position.Z)
+end
+
 local function setServerNetworkOwner(part: BasePart)
 	pcall(function()
 		part:SetNetworkOwner(nil)
@@ -212,6 +223,7 @@ function MonsterService:Start()
 	end
 
 	remoteService = ServiceRegistry.get("RemoteService")
+	lootService = ServiceRegistry.get("LootService")
 	self:_spawnConfiguredZones()
 
 	removingConn = Players.PlayerRemoving:Connect(function(player: Player)
@@ -420,6 +432,9 @@ function MonsterService:_attackPlayer(record: MonsterRecord, targetPlayer: Playe
 	if playerState == nil or playerDerived == nil or playerState.currentHp <= 0 then
 		return
 	end
+	if isPlayerInSafeZone(targetPlayer) then
+		return
+	end
 
 	record.nextAttackAt = now + record.attackCooldown
 	local effectiveAtk = record.modifiers:Evaluate("atk", record.baseAtk, now)
@@ -432,18 +447,21 @@ function MonsterService:_attackPlayer(record: MonsterRecord, targetPlayer: Playe
 		evasion = playerDerived.evasion,
 	})
 
+	local appliedDamage = 0
+	if result.hit and result.damage > 0 then
+		if statsService:DamagePlayer(targetPlayer, result.damage) then
+			appliedDamage = result.damage
+		end
+	end
+
 	if remoteService ~= nil then
 		remoteService:BroadcastHitResult({
 			attackerId = record.id,
 			targetId = tostring(targetPlayer.UserId),
-			damage = result.damage,
-			crit = result.crit,
+			damage = appliedDamage,
+			crit = result.crit and appliedDamage > 0,
 			miss = not result.hit,
 		})
-	end
-
-	if result.hit and result.damage > 0 then
-		statsService:DamagePlayer(targetPlayer, result.damage)
 	end
 end
 
@@ -485,6 +503,7 @@ function MonsterService:_tick(_dt: number)
 				x = root.Position.X,
 				z = root.Position.Z,
 				alive = pState.currentHp > 0,
+				inSafeZone = WorldNodes.IsInAnyNode(WorldConfig.NODES, root.Position.X, root.Position.Z),
 			})
 		end
 	end
@@ -592,6 +611,12 @@ function MonsterService:ApplyPlayerAttack(
 	if playerState == nil or playerDerived == nil or playerState.currentHp <= 0 then
 		return false, "player_dead"
 	end
+	if isPlayerInSafeZone(player) then
+		return false, "in_safe_zone"
+	end
+
+	-- โจมตีแล้วช่วงไม่โดนดาเมจหลังเกิดใหม่หลุดทันที
+	statsService:ClearSpawnProtection(player)
 
 	local now = os.clock()
 	local result = combatService:ResolveAttack({
@@ -633,6 +658,9 @@ function MonsterService:ApplyPlayerAttack(
 
 			-- ให้ EXP แก่ผู้เล่นที่ตีครั้งสุดท้าย (killing blow) — เรียบง่ายและชัดเจนสำหรับ core v1
 			statsService:AddExp(player, record.expReward)
+			if lootService ~= nil then
+				lootService:GrantMonsterLoot(player, record.archetype)
+			end
 			log.info("monster killed", {
 				userId = player.UserId,
 				monsterId = record.id,
@@ -663,6 +691,9 @@ function MonsterService:HandlePlayerBasicAttack(player: Player, targetId: string
 	local playerRoot = getPlayerRoot(player)
 	if playerState == nil or playerRoot == nil or playerState.currentHp <= 0 then
 		return false, "player_dead"
+	end
+	if WorldNodes.IsInAnyNode(WorldConfig.NODES, playerRoot.Position.X, playerRoot.Position.Z) then
+		return false, "in_safe_zone"
 	end
 
 	local now = os.clock()

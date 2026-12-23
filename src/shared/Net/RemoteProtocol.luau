@@ -16,6 +16,7 @@ RemoteProtocol.PAYLOAD_VERSION = 5
 
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
+export type RespawnChoice = "DeathPoint" | "SafeZone" | "Village"
 
 export type SprintIntentValidation = {
 	ok: boolean,
@@ -41,6 +42,23 @@ export type BasicAttackIntentValidation = {
 	reason: string?,
 }
 
+export type RespawnChooseIntentValidation = {
+	ok: boolean,
+	choice: RespawnChoice?,
+	reason: string?,
+}
+
+export type RespawnOptionsData = {
+	deathPointAvailable: boolean,
+	deathPointReason: string,
+	deathPointWait: number,
+	safeZoneName: string,
+	safeZoneWait: number,
+	villageName: string,
+	villageWait: number,
+	autoTimeout: number,
+}
+
 export type DodgeApprovedData = {
 	direction: DodgeDirection,
 	style: DodgeStyle,
@@ -52,6 +70,36 @@ export type HitResultData = {
 	damage: number,
 	crit: boolean,
 	miss: boolean,
+}
+
+export type InventoryItemPayload = {
+	uid: string,
+	itemId: string,
+	count: number,
+}
+
+export type InventorySnapshotData = {
+	items: { InventoryItemPayload },
+	usedSlots: number,
+	maxSlots: number,
+	usedWeight: number,
+	maxWeight: number,
+}
+
+export type LootGrantedPayload = {
+	itemId: string,
+	count: number,
+}
+
+export type LootRejectedPayload = {
+	itemId: string,
+	count: number,
+	reason: string,
+}
+
+export type LootNoticeData = {
+	granted: { LootGrantedPayload },
+	rejected: { LootRejectedPayload },
 }
 
 export type Snapshot = {
@@ -114,6 +162,32 @@ local CROUCH_KEYS = { v = true, crouching = true }
 local DODGE_KEYS = { v = true, direction = true }
 local BASIC_ATTACK_KEYS = { v = true, targetId = true }
 local HIT_RESULT_KEYS = { v = true, attackerId = true, targetId = true, damage = true, crit = true, miss = true }
+local INVENTORY_SNAPSHOT_KEYS = {
+	v = true,
+	items = true,
+	usedSlots = true,
+	maxSlots = true,
+	usedWeight = true,
+	maxWeight = true,
+}
+local LOOT_NOTICE_KEYS = { v = true, granted = true, rejected = true }
+local RESPAWN_CHOOSE_KEYS = { v = true, choice = true }
+local RESPAWN_OPTIONS_KEYS = {
+	v = true,
+	deathPointAvailable = true,
+	deathPointReason = true,
+	deathPointWait = true,
+	safeZoneName = true,
+	safeZoneWait = true,
+	villageName = true,
+	villageWait = true,
+	autoTimeout = true,
+}
+local RESPAWN_CHOICES: { [string]: boolean } = {
+	DeathPoint = true,
+	SafeZone = true,
+	Village = true,
+}
 local MAX_TARGET_ID_LENGTH = 64
 local DODGE_APPROVED_KEYS = { v = true, direction = true, style = true }
 local DODGE_STYLES: { [string]: boolean } = {
@@ -123,6 +197,10 @@ local DODGE_STYLES: { [string]: boolean } = {
 
 local function isDodgeStyle(value: any): boolean
 	return type(value) == "string" and DODGE_STYLES[value] == true
+end
+
+local function isRespawnChoice(value: any): boolean
+	return type(value) == "string" and RESPAWN_CHOICES[value] == true
 end
 
 local function fail(reason: string): SprintIntentValidation
@@ -226,6 +304,28 @@ function RemoteProtocol.ValidateBasicAttackIntent(payload: any): BasicAttackInte
 	return { ok = true, targetId = payload.targetId }
 end
 
+-- RespawnChooseIntent: ต้องเป็น { v = PAYLOAD_VERSION, choice = "DeathPoint" | "SafeZone" | "Village" } เท่านั้น (ห้ามส่งพิกัด)
+function RemoteProtocol.ValidateRespawnChooseIntent(payload: any): RespawnChooseIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+
+	local keysOk, keysReason = hasOnlyKeys(payload, RESPAWN_CHOOSE_KEYS)
+	if not keysOk then
+		return { ok = false, reason = keysReason or "unexpected_field" }
+	end
+
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "unsupported_version" }
+	end
+
+	if not isRespawnChoice(payload.choice) then
+		return { ok = false, reason = "invalid_choice" }
+	end
+
+	return { ok = true, choice = payload.choice :: RespawnChoice }
+end
+
 -- Client: สร้าง payload (ใช้ฟังก์ชันนี้แทนการเขียนตารางเอง)
 function RemoteProtocol.BuildSprintIntent(sprinting: boolean): { v: number, sprinting: boolean }
 	assert(type(sprinting) == "boolean", "RemoteProtocol.BuildSprintIntent: sprinting must be boolean")
@@ -248,6 +348,85 @@ function RemoteProtocol.BuildBasicAttackIntent(targetId: string): { v: number, t
 		"RemoteProtocol.BuildBasicAttackIntent: targetId must be a non-empty string"
 	)
 	return { v = RemoteProtocol.PAYLOAD_VERSION, targetId = targetId }
+end
+
+function RemoteProtocol.BuildRespawnChooseIntent(choice: RespawnChoice): { v: number, choice: RespawnChoice }
+	assert(isRespawnChoice(choice), "RemoteProtocol.BuildRespawnChooseIntent: invalid choice")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, choice = choice }
+end
+
+-- Server: ห่อตัวเลือกจุดเกิดใหม่เป็น payload Respawn:Options
+function RemoteProtocol.EncodeRespawnOptions(data: RespawnOptionsData): { [string]: any }
+	assert(
+		type(data.deathPointAvailable) == "boolean",
+		"RemoteProtocol.EncodeRespawnOptions: invalid deathPointAvailable"
+	)
+	assert(type(data.deathPointReason) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid deathPointReason")
+	assert(
+		type(data.deathPointWait) == "number" and data.deathPointWait >= 0,
+		"RemoteProtocol.EncodeRespawnOptions: invalid deathPointWait"
+	)
+	assert(type(data.safeZoneName) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid safeZoneName")
+	assert(
+		type(data.safeZoneWait) == "number" and data.safeZoneWait >= 0,
+		"RemoteProtocol.EncodeRespawnOptions: invalid safeZoneWait"
+	)
+	assert(type(data.villageName) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid villageName")
+	assert(
+		type(data.villageWait) == "number" and data.villageWait >= 0,
+		"RemoteProtocol.EncodeRespawnOptions: invalid villageWait"
+	)
+	assert(
+		type(data.autoTimeout) == "number" and data.autoTimeout > 0,
+		"RemoteProtocol.EncodeRespawnOptions: invalid autoTimeout"
+	)
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		deathPointAvailable = data.deathPointAvailable,
+		deathPointReason = data.deathPointReason,
+		deathPointWait = data.deathPointWait,
+		safeZoneName = data.safeZoneName,
+		safeZoneWait = data.safeZoneWait,
+		villageName = data.villageName,
+		villageWait = data.villageWait,
+		autoTimeout = data.autoTimeout,
+	}
+end
+
+-- Client: ตรวจ payload Respawn:Options — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeRespawnOptions(payload: any): RespawnOptionsData?
+	if type(payload) ~= "table" or not hasOnlyKeys(payload, RESPAWN_OPTIONS_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if
+		type(payload.deathPointAvailable) ~= "boolean"
+		or type(payload.deathPointReason) ~= "string"
+		or type(payload.deathPointWait) ~= "number"
+		or payload.deathPointWait < 0
+		or type(payload.safeZoneName) ~= "string"
+		or type(payload.safeZoneWait) ~= "number"
+		or payload.safeZoneWait < 0
+		or type(payload.villageName) ~= "string"
+		or type(payload.villageWait) ~= "number"
+		or payload.villageWait < 0
+		or type(payload.autoTimeout) ~= "number"
+		or payload.autoTimeout <= 0
+	then
+		return nil
+	end
+	return {
+		deathPointAvailable = payload.deathPointAvailable,
+		deathPointReason = payload.deathPointReason,
+		deathPointWait = payload.deathPointWait,
+		safeZoneName = payload.safeZoneName,
+		safeZoneWait = payload.safeZoneWait,
+		villageName = payload.villageName,
+		villageWait = payload.villageWait,
+		autoTimeout = payload.autoTimeout,
+	}
 end
 
 -- Server: ส่งคำอนุมัติการหลบให้ Client เจ้าของ พร้อมชนิดท่า ("Step" | "Roll") ที่ Server เลือกเอง
@@ -342,6 +521,151 @@ function RemoteProtocol.DecodeHitResult(payload: any): HitResultData?
 		damage = payload.damage,
 		crit = payload.crit,
 		miss = payload.miss,
+	}
+end
+
+-- Server: ห่อข้อมูลกระเป๋าตัวละครเป็น payload Inventory:Snapshot
+function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { [string]: any }
+	assert(type(data.items) == "table", "RemoteProtocol.EncodeInventorySnapshot: invalid items")
+	assert(
+		type(data.usedSlots) == "number" and data.usedSlots >= 0,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid usedSlots"
+	)
+	assert(
+		type(data.maxSlots) == "number" and data.maxSlots >= 1,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid maxSlots"
+	)
+	assert(
+		type(data.usedWeight) == "number" and data.usedWeight >= 0,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid usedWeight"
+	)
+	assert(
+		type(data.maxWeight) == "number" and data.maxWeight >= 1,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid maxWeight"
+	)
+
+	local itemsCopy: { InventoryItemPayload } = {}
+	for _, item in data.items do
+		table.insert(itemsCopy, {
+			uid = item.uid,
+			itemId = item.itemId,
+			count = item.count,
+		})
+	end
+
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		items = itemsCopy,
+		usedSlots = data.usedSlots,
+		maxSlots = data.maxSlots,
+		usedWeight = data.usedWeight,
+		maxWeight = data.maxWeight,
+	}
+end
+
+-- Client: ตรวจ payload Inventory:Snapshot — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshotData?
+	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_SNAPSHOT_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if
+		type(payload.items) ~= "table"
+		or type(payload.usedSlots) ~= "number"
+		or type(payload.maxSlots) ~= "number"
+		or type(payload.usedWeight) ~= "number"
+		or type(payload.maxWeight) ~= "number"
+	then
+		return nil
+	end
+
+	local items: { InventoryItemPayload } = {}
+	for _, entry in ipairs(payload.items) do
+		if
+			type(entry) ~= "table"
+			or type(entry.uid) ~= "string"
+			or type(entry.itemId) ~= "string"
+			or type(entry.count) ~= "number"
+			or entry.count < 1
+			or entry.count % 1 ~= 0
+		then
+			return nil
+		end
+		table.insert(items, {
+			uid = entry.uid,
+			itemId = entry.itemId,
+			count = entry.count,
+		})
+	end
+
+	return {
+		items = items,
+		usedSlots = payload.usedSlots,
+		maxSlots = payload.maxSlots,
+		usedWeight = payload.usedWeight,
+		maxWeight = payload.maxWeight,
+	}
+end
+
+-- Server: ห่อแจ้งเตือนผลดรอปเป็น payload Loot:Notice
+function RemoteProtocol.EncodeLootNotice(data: LootNoticeData): { [string]: any }
+	assert(type(data.granted) == "table", "RemoteProtocol.EncodeLootNotice: invalid granted")
+	assert(type(data.rejected) == "table", "RemoteProtocol.EncodeLootNotice: invalid rejected")
+
+	local grantedCopy: { LootGrantedPayload } = {}
+	for _, entry in data.granted do
+		table.insert(grantedCopy, { itemId = entry.itemId, count = entry.count })
+	end
+	local rejectedCopy: { LootRejectedPayload } = {}
+	for _, entry in data.rejected do
+		table.insert(rejectedCopy, { itemId = entry.itemId, count = entry.count, reason = entry.reason })
+	end
+
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		granted = grantedCopy,
+		rejected = rejectedCopy,
+	}
+end
+
+-- Client: ตรวจ payload Loot:Notice — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeLootNotice(payload: any): LootNoticeData?
+	if type(payload) ~= "table" or not hasOnlyKeys(payload, LOOT_NOTICE_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if type(payload.granted) ~= "table" or type(payload.rejected) ~= "table" then
+		return nil
+	end
+
+	local granted: { LootGrantedPayload } = {}
+	for _, entry in ipairs(payload.granted) do
+		if type(entry) ~= "table" or type(entry.itemId) ~= "string" or type(entry.count) ~= "number" then
+			return nil
+		end
+		table.insert(granted, { itemId = entry.itemId, count = entry.count })
+	end
+
+	local rejected: { LootRejectedPayload } = {}
+	for _, entry in ipairs(payload.rejected) do
+		if
+			type(entry) ~= "table"
+			or type(entry.itemId) ~= "string"
+			or type(entry.count) ~= "number"
+			or type(entry.reason) ~= "string"
+		then
+			return nil
+		end
+		table.insert(rejected, { itemId = entry.itemId, count = entry.count, reason = entry.reason })
+	end
+
+	return {
+		granted = granted,
+		rejected = rejected,
 	}
 end
 

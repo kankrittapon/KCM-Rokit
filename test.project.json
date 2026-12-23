@@ -1,0 +1,111 @@
+{
+  "name": "MMORPG-Test",
+  "globIgnorePaths": ["**/*.spec.luau", "**/__tests__/**", "src/tests/**"],
+  "tree": {
+    "$className": "DataModel",
+
+    "Workspace": {
+      "$className": "Workspace",
+      "TestArena": {
+        "$className": "Folder",
+        "TestGround": {
+          "$className": "Part",
+          "$properties": {
+            "Anchored": true,
+            "Size": [360, 2, 360],
+            "Position": [0, -1, -60],
+            "Color": [0.35, 0.42, 0.32],
+            "Material": "SmoothPlastic"
+          }
+        },
+        "Node_coastal_capital": {
+          "$className": "Part",
+          "$properties": {
+            "Anchored": true,
+            "CanCollide": false,
+            "Size": [48, 0.2, 48],
+            "Position": [0, 0.1, 20],
+            "Color": [0.27, 0.57, 0.86],
+            "Transparency": 0.45,
+            "Material": "SmoothPlastic"
+          }
+        },
+        "Node_north_fishing_village": {
+          "$className": "Part",
+          "$properties": {
+            "Anchored": true,
+            "CanCollide": false,
+            "Size": [44, 0.2, 44],
+            "Position": [0, 0.1, -140],
+            "Color": [0.27, 0.57, 0.86],
+            "Transparency": 0.45,
+            "Material": "SmoothPlastic"
+          }
+        },
+        "Node_east_outpost": {
+          "$className": "Part",
+          "$properties": {
+            "Anchored": true,
+            "CanCollide": false,
+            "Size": [32, 0.2, 32],
+            "Position": [65, 0.1, -60],
+            "Color": [0.29, 0.76, 0.47],
+            "Transparency": 0.45,
+            "Material": "SmoothPlastic"
+          }
+        },
+        "Node_west_outpost": {
+          "$className": "Part",
+          "$properties": {
+            "Anchored": true,
+            "CanCollide": false,
+            "Size": [32, 0.2, 32],
+            "Position": [-65, 0.1, -60],
+            "Color": [0.29, 0.76, 0.47],
+            "Transparency": 0.45,
+            "Material": "SmoothPlastic"
+          }
+        },
+        "Zone_starter_test_zone": {
+          "$className": "Part",
+          "$properties": {
+            "Anchored": true,
+            "CanCollide": false,
+            "Size": [36, 0.2, 36],
+            "Position": [0, 0.1, -60],
+            "Color": [0.78, 0.29, 0.29],
+            "Transparency": 0.55,
+            "Material": "SmoothPlastic"
+          }
+        }
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "CharacterUseJumpPower": false
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}
