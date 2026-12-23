@@ -50,6 +50,13 @@ export type DiscardResult = {
 	uid: string?,
 }
 
+export type StackTransfer = {
+	itemId: string,
+	sourceUid: string,
+	destUid: string,
+	count: number,
+}
+
 export type InventoryView = {
 	items: { InventoryStack },
 	usedSlots: number,
@@ -213,6 +220,127 @@ local function findStackByUid(entries: { any }, uid: string): (number?, any)
 		end
 	end
 	return nil, nil
+end
+
+-- คืนกระเป๋าใหม่ให้ Server เขียนทีเดียว น้ำหนักรวมเท่าเดิมจึงตรวจเฉพาะช่อง
+function InventoryModel.TrySplitStack(
+	entries: { any },
+	itemsConfig: any,
+	uid: string,
+	maxSlots: number?,
+	newUid: string
+): ({ any }?, string?)
+	local index, entry = findStackByUid(entries, uid)
+	if type(uid) ~= "string" or uid == "" or index == nil then
+		return nil, "not_found"
+	end
+	if not InventoryModel.IsValidEntry(entry) then
+		return nil, "malformed_entry"
+	end
+	local def = itemsConfig.DEFINITIONS[entry.itemId]
+	if def == nil then
+		return nil, "unknown_item"
+	end
+	if entry.count > def.maxStack then
+		return nil, "malformed_entry"
+	end
+	if entry.count < 2 then
+		return nil, "invalid_count"
+	end
+	if maxSlots ~= nil and InventoryModel.ComputeUsage(entries, itemsConfig).usedSlots >= maxSlots then
+		return nil, "inventory_full"
+	end
+	if type(newUid) ~= "string" or newUid == "" then
+		return nil, "invalid_uid"
+	end
+	for i, other in entries do
+		if type(other) == "table" and (other.uid == newUid or (i ~= index and other.uid == uid)) then
+			return nil, "malformed_entry"
+		end
+	end
+
+	local count = math.floor(entry.count / 2)
+	local result = table.clone(entries)
+	result[index] = table.clone(entry)
+	result[index].count -= count
+	table.insert(result, { uid = newUid, itemId = entry.itemId, count = count })
+	return result, nil
+end
+
+local RARITY_RANK: { [string]: number } = { Common = 1, Rare = 2, MiniBoss = 3 }
+
+function InventoryModel.SortBag(entries: { any }, itemsConfig: any): ({ any }, { StackTransfer })
+	local defs = itemsConfig.DEFINITIONS
+	local sorted: { any } = {}
+	local tail: { any } = {}
+	local transfers: { StackTransfer } = {}
+	local partial: { [string]: number } = {}
+	local uidCounts: { [string]: number } = {}
+	for _, entry in entries do
+		if type(entry) == "table" and type(entry.uid) == "string" then
+			uidCounts[entry.uid] = (uidCounts[entry.uid] or 0) + 1
+		end
+	end
+
+	-- เติมกองที่ยังไม่เต็มตามลำดับเดิม ข้ามกองเต็มเพื่อไม่สร้างรายการย้ายโดยไม่จำเป็น
+	for _, entry in entries do
+		local def = if InventoryModel.IsValidEntry(entry) then defs[entry.itemId] else nil
+		if def == nil or entry.count > def.maxStack or uidCounts[entry.uid] ~= 1 then
+			table.insert(tail, entry)
+			continue
+		end
+		local id = entry.itemId
+		local count = entry.count
+		local index = partial[id]
+		if index ~= nil and count < def.maxStack then
+			local dest = table.clone(sorted[index])
+			local moved = math.min(def.maxStack - dest.count, count)
+			dest.count += moved
+			sorted[index] = dest
+			count -= moved
+			table.insert(transfers, { itemId = id, sourceUid = entry.uid, destUid = dest.uid, count = moved })
+			if dest.count == def.maxStack then
+				partial[id] = nil
+			end
+		end
+		if count > 0 then
+			local stack = entry
+			if count ~= entry.count then
+				stack = table.clone(entry)
+				stack.count = count
+			end
+			table.insert(sorted, stack)
+			if count < def.maxStack then
+				partial[id] = #sorted
+			end
+		end
+	end
+
+	table.sort(sorted, function(a: InventoryStack, b: InventoryStack)
+		local left, right = defs[a.itemId], defs[b.itemId]
+		if left.category ~= right.category then
+			return left.category < right.category
+		end
+		if left.rarity ~= right.rarity then
+			return RARITY_RANK[left.rarity] > RARITY_RANK[right.rarity]
+		end
+		if a.itemId ~= b.itemId then
+			return a.itemId < b.itemId
+		end
+		if a.count ~= b.count then
+			return a.count > b.count
+		end
+		return a.uid < b.uid
+	end)
+	for _, entry in tail do
+		table.insert(sorted, entry)
+	end
+	for i, entry in sorted do
+		if entry ~= entries[i] then
+			return sorted, transfers
+		end
+	end
+	return entries, transfers
 end
 
 -- ย้ายทั้งกองแบบ all-or-nothing (ใช้ TryAddItem เดิม ไม่มียield ระหว่างเพิ่มกับตัด)

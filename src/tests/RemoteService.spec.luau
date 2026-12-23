@@ -27,7 +27,9 @@ local function makeSignal()
 		Connect = function(_, fn: (...any) -> ())
 			table.insert(listeners, fn)
 			return {
-				Disconnect = function() end,
+				Disconnect = function()
+					table.remove(listeners, table.find(listeners, fn))
+				end,
 			}
 		end,
 		Fire = function(_, ...: any)
@@ -49,6 +51,7 @@ local function loadRemoteService()
 	local loadedPlayers: { [any]: boolean } = {}
 	local dodgeApprovedCalls: { { player: any, payload: any } } = {}
 	local hitResultPayloads: { any } = {}
+	local inventoryCalls: { any } = {}
 	local allowConsume = true
 
 	local statsServiceStub = {
@@ -131,6 +134,14 @@ local function loadRemoteService()
 						end
 						return true, nil
 					end,
+					SplitItem = function(_, player: any, uid: string, bag: string)
+						table.insert(inventoryCalls, { player = player, uid = uid, bag = bag })
+						return true, nil
+					end,
+					SortBag = function(_, player: any, bag: string)
+						table.insert(inventoryCalls, { player = player, bag = bag })
+						return true, nil
+					end,
 				}
 			end
 			error("unknown service: " .. name)
@@ -144,6 +155,8 @@ local function loadRemoteService()
 	local respawnChooseSignal = makeSignal()
 	local inventoryMoveSignal = makeSignal()
 	local inventoryDiscardSignal = makeSignal()
+	local inventorySplitSignal = makeSignal()
+	local inventorySortSignal = makeSignal()
 	local playerRemovingSignal = makeSignal()
 
 	local remotesStub = {
@@ -157,6 +170,8 @@ local function loadRemoteService()
 			InventorySnapshot = "Inventory:Snapshot",
 			InventoryMoveIntent = "Inventory:MoveIntent",
 			InventoryDiscardIntent = "Inventory:DiscardIntent",
+			InventorySplitIntent = "Inventory:SplitIntent",
+			InventorySortIntent = "Inventory:SortIntent",
 			InventoryActionResult = "Inventory:ActionResult",
 			LootNotice = "Loot:Notice",
 			RespawnOptions = "Respawn:Options",
@@ -172,6 +187,8 @@ local function loadRemoteService()
 				RespawnChooseIntent = { OnServerEvent = respawnChooseSignal },
 				InventoryMoveIntent = { OnServerEvent = inventoryMoveSignal },
 				InventoryDiscardIntent = { OnServerEvent = inventoryDiscardSignal },
+				InventorySplitIntent = { OnServerEvent = inventorySplitSignal },
+				InventorySortIntent = { OnServerEvent = inventorySortSignal },
 				HitResult = {
 					FireAllClients = function(_, payload: any)
 						table.insert(hitResultPayloads, payload)
@@ -255,6 +272,10 @@ local function loadRemoteService()
 		respawnChooseSignal = respawnChooseSignal,
 		inventoryMoveSignal = inventoryMoveSignal,
 		inventoryDiscardSignal = inventoryDiscardSignal,
+		inventorySplitSignal = inventorySplitSignal,
+		inventorySortSignal = inventorySortSignal,
+		inventoryCalls = inventoryCalls,
+		playerRemovingSignal = playerRemovingSignal,
 		dodgeApprovedCalls = dodgeApprovedCalls,
 		hitResultPayloads = hitResultPayloads,
 		setAllowConsume = function(value: boolean)
@@ -366,6 +387,44 @@ function suite.run()
 	-- 9) RespawnChooseIntent: แอบส่งพิกัด → reject + log warn
 	ctx.respawnChooseSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, choice = "Village", x = 10 })
 	check(#ctx.warns == 8 and ctx.warns[8].fields.reason == "unexpected_field")
+
+	-- คำขอผิดรูป/ยังไม่โหลดไม่ถึง InventoryService และไม่ใช้ token
+	local split = RemoteProtocol.BuildInventorySplitIntent("u1", "family")
+	local sort = RemoteProtocol.BuildInventorySortIntent("enchant")
+	ctx.inventorySplitSignal:Fire(player, { v = split.v, uid = split.uid, bag = split.bag, count = 2 })
+	ctx.inventorySortSignal:Fire(player, { v = sort.v, bag = sort.bag, uid = "u1" })
+	check(ctx.warns[9].fields.reason == "unexpected_field" and ctx.warns[10].fields.reason == "unexpected_field")
+	ctx.loadedPlayers[player] = false
+	ctx.inventorySplitSignal:Fire(player, split)
+	ctx.inventorySortSignal:Fire(player, sort)
+	check(ctx.warns[11].fields.reason == "not_loaded" and ctx.warns[12].fields.reason == "not_loaded")
+	check(#ctx.inventoryCalls == 0)
+	ctx.loadedPlayers[player] = true
+
+	-- ใช้ bucket แยกกันทั้งสอง remote และคืนครบหลังออกเกมหรือหยุด service
+	local splitCap = Balance.Net.RATE_LIMITS.INVENTORY_SPLIT_INTENT.capacity
+	local sortCap = Balance.Net.RATE_LIMITS.INVENTORY_SORT_INTENT.capacity
+	for round = 1, 3 do
+		for _ = 1, splitCap + 1 do
+			ctx.inventorySplitSignal:Fire(player, split)
+		end
+		local splitCall = ctx.inventoryCalls[#ctx.inventoryCalls]
+		check(splitCall.player == player and splitCall.uid == "u1" and splitCall.bag == "family")
+		check(ctx.warns[#ctx.warns].fields.reason == "rate_limited")
+		for _ = 1, sortCap + 1 do
+			ctx.inventorySortSignal:Fire(player, sort)
+		end
+		local sortCall = ctx.inventoryCalls[#ctx.inventoryCalls]
+		check(sortCall.player == player and sortCall.uid == nil and sortCall.bag == "enchant")
+		check(ctx.warns[#ctx.warns].fields.reason == "rate_limited")
+		check(#ctx.inventoryCalls == round * (splitCap + sortCap) and #ctx.warns == 12 + round * 2)
+		if round == 1 then
+			ctx.playerRemovingSignal:Fire(player)
+		elseif round == 2 then
+			ctx.service:Stop()
+			ctx.service:Start()
+		end
+	end
 end
 
 return suite

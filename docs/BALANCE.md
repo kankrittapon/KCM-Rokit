@@ -436,6 +436,8 @@ end
 | `Respawn:ChooseIntent` | RE · C→S | token bucket capacity 4, refill 1 token/วินาที |
 | `Inventory:MoveIntent` | RE · C→S | token bucket capacity 6, refill 3 token/วินาที |
 | `Inventory:DiscardIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
+| `Inventory:SplitIntent` | RE · C→S | token bucket capacity 6, refill 3 token/วินาที |
+| `Inventory:SortIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
 | `Stats:Snapshot` | RE · S→C | ส่งทุก **0.1 วินาที (10 Hz)** เฉพาะเมื่อค่าเปลี่ยน · `FireClient` เฉพาะเจ้าของ |
 
 > token bucket: เริ่มเต็ม capacity, คำขอที่ถูกปฏิเสธไม่หัก token · ค่าทั้งหมดอยู่ใน `src/shared/Config/Balance.luau` (`Balance.Net`) · Rate limit เป็นเพียงด่านกัน spam — การตัดสินผลเกม (Stamina พอ/ไม่พอ, Exhausted) ยังเป็นของ `StatsService`

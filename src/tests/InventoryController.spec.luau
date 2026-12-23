@@ -141,6 +141,8 @@ local function loadInventoryController()
 	local focusedTextBox: any = nil
 	local movePayloads: { any } = {}
 	local discardPayloads: { any } = {}
+	local splitPayloads: { any } = {}
+	local sortPayloads: { any } = {}
 
 	local snapshotSignal = makeSignal()
 	local lootSignal = makeSignal()
@@ -194,6 +196,18 @@ local function loadInventoryController()
 				return {
 					FireServer = function(_, payload: any)
 						table.insert(discardPayloads, payload)
+					end,
+				}
+			elseif key == "InventorySplitIntent" then
+				return {
+					FireServer = function(_, payload: any)
+						table.insert(splitPayloads, payload)
+					end,
+				}
+			elseif key == "InventorySortIntent" then
+				return {
+					FireServer = function(_, payload: any)
+						table.insert(sortPayloads, payload)
 					end,
 				}
 			end
@@ -284,6 +298,8 @@ local function loadInventoryController()
 			actionResultSignal = actionResultSignal,
 			movePayloads = movePayloads,
 			discardPayloads = discardPayloads,
+			splitPayloads = splitPayloads,
+			sortPayloads = sortPayloads,
 		}
 end
 
@@ -455,11 +471,99 @@ local function run()
 	check(string.find(slotsLbl.Text, "ไม่จำกัด", 1, true) ~= nil)
 	check(string.find(weightLbl.Text, "ไม่จำกัด", 1, true) ~= nil)
 	ctrl:SelectUid("e1")
+	local splitBtn = findChild(actionBar, "SplitButton")
+	check(splitBtn ~= nil and splitBtn.Visible == false, "enchant must hide SplitButton")
+	ctrl:RequestSplitSelected()
+	check(#ctx.splitPayloads == 0, "must not send split intent from enchant tab")
 	ctrl:RequestMoveSelected()
 	check(#ctx.movePayloads == 1, "must not send move intent from enchant tab")
 	ctrl:RequestDiscardSelected()
 	check(cancelBtn.LayoutOrder == 1 and confirmBtn.LayoutOrder == 2, "enchant confirm must keep cancel at slot 1")
-	ctrl:CancelDiscard()
+	local sortBtn = findChild(panel, "SortButton")
+	sortBtn.Activated:Fire()
+	check(#ctx.sortPayloads == 1 and ctx.sortPayloads[1].bag == "enchant")
+
+	-- ซ่อนปุ่มแบ่งครึ่งเมื่อ count < 2 หรือของไม่รู้จัก
+	ctrl:SetActiveTab("personal")
+	ctx.snapshotSignal:Fire(
+		makeSnap(
+			{
+				{ uid = "u_one", itemId = "monster_hide", count = 1 },
+				{ uid = "u_unk", itemId = "unknown_legacy", count = 5 },
+				{ uid = "u_many", itemId = "monster_hide", count = 6 },
+			},
+			{ { uid = "e1", itemId = "enchant_stone", count = 2 } },
+			{ { uid = "f1", itemId = "guardian_core", count = 4 } },
+			12345
+		)
+	)
+	ctrl:SelectUid("u_one")
+	check(splitBtn.Visible == false, "count < 2 must hide SplitButton")
+	ctrl:RequestSplitSelected()
+	check(#ctx.splitPayloads == 0, "count < 2 must not fire SplitIntent")
+
+	ctrl:SelectUid("u_unk")
+	check(splitBtn.Visible == false, "unknown item must hide SplitButton")
+	ctrl:RequestSplitSelected()
+	check(#ctx.splitPayloads == 0, "unknown item must not fire SplitIntent")
+
+	ctrl:SelectUid("u_many")
+	check(splitBtn.Visible == true, "count >= 2 must show SplitButton")
+	-- ยืนยันว่าปุ่มทิ้งยังคงตำแหน่งเดิม (LayoutOrder 2) และปุ่มยกเลิกมาแทนที่ตำแหน่งเดิมเมื่อยืนยันทิ้ง
+	check(discardBtn.LayoutOrder == 2 and splitBtn.LayoutOrder == 3)
+	ctrl:RequestDiscardSelected()
+	check(splitBtn.Visible == false, "SplitButton must hide while confirming discard")
+	ctrl:RequestSplitSelected()
+	check(not ctrl:IsConfirmingDiscard(), "split must cancel discard confirmation")
+	check(#ctx.splitPayloads == 1 and ctx.splitPayloads[1].v == RemoteProtocol.PAYLOAD_VERSION)
+	check(ctx.splitPayloads[1].uid == "u_many" and ctx.splitPayloads[1].bag == "personal")
+	ctrl:RequestDiscardSelected()
+	check(cancelBtn.LayoutOrder == 2 and confirmBtn.LayoutOrder == 1)
+
+	-- กดปุ่มจัดเรียงระหว่างรอยืนยันทิ้ง → ยกเลิกการยืนยัน, ส่ง SortIntent และไม่แก้ snapshot เอง
+	check(sortBtn ~= nil and sortBtn.Text == "จัดเรียง")
+	sortBtn.Activated:Fire()
+	check(not ctrl:IsConfirmingDiscard(), "sort must cancel discard confirmation")
+	check(#ctx.sortPayloads == 2)
+	check(ctx.sortPayloads[2].v == RemoteProtocol.PAYLOAD_VERSION and ctx.sortPayloads[2].bag == "personal")
+	check(#ctrl:GetSnapshot().personal.items == 3, "client must not mutate snapshot before server replies")
+
+	-- แท็บแฟมิลี่ใช้ SplitButton และ SortButton ได้เช่นกัน
+	ctrl:SetActiveTab("family")
+	ctrl:SelectUid("f1")
+	check(splitBtn.Visible == true, "family stack count=4 must show SplitButton")
+	splitBtn.Activated:Fire()
+	check(#ctx.splitPayloads == 2 and ctx.splitPayloads[2].uid == "f1" and ctx.splitPayloads[2].bag == "family")
+	sortBtn.Activated:Fire()
+	check(#ctx.sortPayloads == 3 and ctx.sortPayloads[3].bag == "family")
+
+	-- Toast แจ้งเหตุผลที่แบ่งกองไม่ได้
+	local toast = findChild(gui, "LootToast")
+	ctx.actionResultSignal:Fire(
+		RemoteProtocol.EncodeInventoryActionResult({ ok = false, action = "split", reason = "invalid_count" })
+	)
+	check(
+		toast.Visible == true and string.find(toast.Text, "อย่างน้อย 2 ชิ้น", 1, true) ~= nil
+	)
+	ctx.actionResultSignal:Fire(
+		RemoteProtocol.EncodeInventoryActionResult({ ok = false, action = "split", reason = "bag_not_allowed" })
+	)
+	check(string.find(toast.Text, "แบ่งกอง", 1, true) ~= nil)
+	ctx.actionResultSignal:Fire(
+		RemoteProtocol.EncodeInventoryActionResult({ ok = false, action = "split", reason = "inventory_full" })
+	)
+	check(toast.Visible == true and string.find(toast.Text, "ช่องเต็ม", 1, true) ~= nil)
+
+	-- หลังจัดเรียง uid ที่เลือกหายไป → ล้างการเลือก
+	ctx.snapshotSignal:Fire(
+		makeSnap(
+			{},
+			{ { uid = "e1", itemId = "enchant_stone", count = 2 } },
+			{ { uid = "f_new", itemId = "guardian_core", count = 4 } },
+			12345
+		)
+	)
+	check(ctrl:GetSelectedUid() == nil, "missing selected uid after sort snapshot must clear selection")
 
 	-- 2b) Responsive layout: 844x390 → compact (ด้านขวา), 1280x720 / 375x812 → standard (ด้านล่าง)
 	ctrl:UpdateLayoutForViewport(844, 390)

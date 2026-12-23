@@ -11,6 +11,7 @@
 	   จำนวนรวมก่อน-หลังเท่ากันทุกกรณี, ส่งซ้ำไม่ dupe, from=to, ย้ายกระเป๋าตีบวกไม่ได้, uid คนละกระเป๋า
 	6) ตายอยู่ห้ามย้าย/ห้ามทิ้ง · ทิ้งซ้ำถูกปฏิเสธ · economy log บันทึกเฉพาะเมื่อสำเร็จ
 	7) FormatGold จัดรูปแบบคอมมาถูกต้อง
+	8) แบ่งและจัดเรียงทั้งสามกระเป๋า ตรวจจำนวนรวม, uid, log และการส่งซ้ำ
 ]]
 
 local fs = require("@lune/fs")
@@ -115,6 +116,17 @@ local function loadInventoryServiceHarness(maxWeight: number)
 				destGrants = destGrants,
 			})
 		end,
+		RecordStackTransfer = function(_, actorId, txType, itemId, itemUid, destUid, amount, bag)
+			table.insert(transactions, {
+				actorId = actorId,
+				type = txType,
+				itemId = itemId,
+				itemUid = itemUid,
+				destUid = destUid,
+				amount = amount,
+				bag = bag,
+			})
+		end,
 		RecordItemDiscard = function(
 			_,
 			actorId: number,
@@ -214,6 +226,149 @@ local function loadInventoryServiceHarness(maxWeight: number)
 		actionResults = actionResults,
 		warns = warns,
 	}
+end
+
+local function testSplitAndSort(h: any)
+	local player = { UserId = 99 }
+	local service, profile = h.service, h.profile
+
+	-- Model ต้องไม่แก้ input แม้สำเร็จ รวมถึงกองเดิมที่ถูกแบ่ง/เติม
+	for _, count in { 1, 2, 3, 100 } do
+		local source = table.freeze({ uid = "old", itemId = "monster_hide", count = count })
+		local original = table.freeze({ source })
+		local result, reason = InventoryModel.TrySplitStack(original, ItemsConfig, "old", 2, "new")
+		if count == 1 then
+			check(result == nil and reason == "invalid_count")
+		else
+			assert(result ~= nil and reason == nil, "split failed")
+			check(#result == 2 and result[1].uid == "old" and result[2].uid == "new")
+			check(result[1].count == math.ceil(count / 2) and result[2].count == math.floor(count / 2))
+			check(result[1].itemId == source.itemId and result[2].itemId == source.itemId)
+			table.freeze(result[1])
+			table.freeze(result[2])
+			local sorted, transfers = InventoryModel.SortBag(table.freeze(result), ItemsConfig)
+			check(#sorted == 1 and sorted[1].uid == "old" and sorted[1].count == count)
+			check(#transfers == 1 and transfers[1].count == result[2].count)
+		end
+	end
+
+	check(service:SortBag(player, "personal"))
+	check(not service:SplitItem(player, "missing", "personal"))
+	check(not service:SortBag(player, "storage") and not service:SplitItem(player, "a", "storage"))
+	profile.inventory = { { uid = "a", itemId = "guardian_core", count = 3 } }
+	h.setHp(0)
+	check(not service:SplitItem(player, "a", "personal"))
+	check(h.actionResults[#h.actionResults].action == "split" and h.actionResults[#h.actionResults].reason == "dead")
+	check(not service:SortBag(player, "personal"))
+	check(h.actionResults[#h.actionResults].action == "sort" and h.actionResults[#h.actionResults].reason == "dead")
+	h.setHp(1000)
+	check(not service:SplitItem(player, "a", "family"))
+	for i = 1, ItemsConfig.FAMILY_INVENTORY_SLOTS do
+		table.insert(profile.family, { uid = "f" .. i, itemId = "sharp_fang", count = 2 })
+	end
+	check(not service:SplitItem(player, "f1", "family"))
+	check(h.actionResults[#h.actionResults].reason == "inventory_full")
+	check(#profile.family == ItemsConfig.FAMILY_INVENTORY_SLOTS and profile.family[1].count == 2)
+	check(#profile.inventory == 1 and profile.inventory[1].count == 3)
+	check(h.getDirtyCount() == 0 and #h.syncedViews == 0 and #h.transactions == 0)
+
+	-- น้ำหนักเกิน แบ่งซ้ำ 3 → 2+1 → 1+1+1 แล้วปฏิเสธ ไม่เพิ่มของ
+	check(service:SplitItem(player, "a", "personal"))
+	local split = h.transactions[1]
+	check(split.type == "InventorySplit" and split.actorId == player.UserId and split.bag == "personal")
+	check(split.itemUid == "a" and split.destUid == profile.inventory[2].uid and split.amount == 1)
+	check(h.syncedViews[1].personal.usedWeight > h.syncedViews[1].personal.maxWeight)
+	check(service:SplitItem(player, "a", "personal"))
+	check(not service:SplitItem(player, "a", "personal"))
+	check(h.actionResults[#h.actionResults].reason == "invalid_count")
+	check(#profile.inventory == 3 and totalCountAcross(profile, "guardian_core") == 3)
+	check(h.getDirtyCount() == 2 and #h.syncedViews == 2 and #h.transactions == 2)
+	check(service:SortBag(player, "personal"))
+	check(#profile.inventory == 1 and profile.inventory[1].count == 3)
+	for i = 3, 4 do
+		local tx = h.transactions[i]
+		check(tx.type == "InventorySort" and tx.itemUid == h.transactions[i - 2].destUid)
+		check(tx.destUid == "a" and tx.itemId == "guardian_core" and tx.amount == 1)
+	end
+	check(service:SortBag(player, "personal"))
+	check(h.getDirtyCount() == 3 and #h.syncedViews == 3 and #h.transactions == 4)
+
+	-- กระเป๋าตีบวกห้ามแบ่ง แต่ยังจัดเรียงรวมกองได้
+	profile.enchant = {
+		{ uid = "stone", itemId = "enchant_stone", count = 50 },
+		{ uid = "stone2", itemId = "enchant_stone", count = 50 },
+	}
+	local ok, reason = service:SplitItem(player, "stone", "enchant")
+	check(not ok and reason == "bag_not_allowed")
+	local failure = h.actionResults[#h.actionResults]
+	check(failure.action == "split" and failure.reason == "bag_not_allowed")
+	check(#profile.enchant == 2 and profile.enchant[1].count == 50)
+	check(h.getDirtyCount() == 3 and #h.syncedViews == 3 and #h.transactions == 4)
+	check(service:SortBag(player, "enchant") and #profile.enchant == 1)
+	check(totalCountAcross(profile, "enchant_stone") == 100)
+
+	local broken = {
+		{ uid = "legacy", itemId = "legacy", count = 5 },
+		"bad",
+		{ uid = "bad", itemId = "monster_hide", count = -1 },
+		{ uid = "oversize", itemId = "monster_hide", count = 101 },
+		{ uid = "dup", itemId = "sharp_fang", count = 3 },
+		{ uid = "dup", itemId = "sharp_fang", count = 2 },
+	}
+	profile.family = table.clone(broken)
+	for _, uid in { "legacy", "bad", "oversize", "dup" } do
+		check(not service:SplitItem(player, uid, "family"))
+	end
+	for i, count in { 80, 60, 100, 70 } do
+		table.insert(profile.family, { uid = "m" .. i, itemId = "monster_hide", count = count })
+	end
+	table.insert(profile.family, { uid = "rare", itemId = "sharp_fang", count = 4 })
+	table.insert(profile.family, { uid = "boss", itemId = "guardian_core", count = 1 })
+	local before: { [string]: number } = {}
+	for _, id in { "monster_hide", "sharp_fang", "guardian_core", "legacy", "enchant_stone" } do
+		before[id] = totalCountAcross(profile, id)
+	end
+	local txCount = #h.transactions
+	check(service:SortBag(player, "family"))
+	local family = profile.family
+	check(#family == 6 + #broken and family[1].uid == "boss" and family[2].uid == "rare")
+	for i, count in { 100, 100, 100, 10 } do
+		check(family[i + 2].count == count and family[i + 2].uid == "m" .. i)
+	end
+	for i, entry in broken do
+		check(family[i + 6] == entry, "unknown and malformed entries must survive in order")
+	end
+	for id, count in before do
+		check(totalCountAcross(profile, id) == count, "count changed for " .. id)
+	end
+	local first, second = h.transactions[txCount + 1], h.transactions[txCount + 2]
+	check(first.itemUid == "m2" and first.destUid == "m1" and first.amount == 20)
+	check(second.itemUid == "m4" and second.destUid == "m2" and second.amount == 60)
+	check(service:SortBag(player, "family"))
+	check(profile.family == family and #h.transactions == txCount + 2)
+	check(service:SplitItem(player, "rare", "family"))
+	check(totalCountAcross(profile, "sharp_fang") == before.sharp_fang)
+
+	-- เรียงอย่างเดียวต้อง sync โดยไม่มี transaction
+	profile.inventory = {
+		{ uid = "hide", itemId = "monster_hide", count = 1 },
+		{ uid = "core", itemId = "guardian_core", count = 1 },
+	}
+	txCount = #h.transactions
+	local synced = #h.syncedViews
+	check(service:SortBag(player, "personal"))
+	check(#h.syncedViews == synced + 1 and #h.transactions == txCount and profile.inventory[1].uid == "core")
+
+	-- หมวดมาก่อนความหายาก และ itemId มาก่อนจำนวนเมื่ออยู่หมวดและระดับเดียวกัน
+	local defs = table.clone(ItemsConfig.DEFINITIONS)
+	defs.another_hide = table.clone(defs.monster_hide)
+	local sorted = InventoryModel.SortBag({
+		{ uid = "z", itemId = "monster_hide", count = 50 },
+		{ uid = "a", itemId = "another_hide", count = 1 },
+		{ uid = "b", itemId = "guardian_core", count = 1 },
+		{ uid = "c", itemId = "enchant_stone", count = 1 },
+	}, { DEFINITIONS = defs })
+	check(sorted[1].uid == "c" and sorted[2].uid == "b" and sorted[3].uid == "a" and sorted[4].uid == "z")
 end
 
 local suite = {}
@@ -438,6 +593,18 @@ function suite.run()
 		"log must list both dest grants"
 	)
 	check(string.find(loggedLines[1], "table:", 1, true) == nil, "log must not print raw table address")
+	for _, txType in { "InventorySplit", "InventorySort" } do
+		econService:RecordStackTransfer(99, txType, "monster_hide", "src", "dst", 2, "family")
+		local line = loggedLines[#loggedLines]
+		for _, part in { "type=" .. txType, "itemUid=src", "destUid=dst", "amount=2", "fromBag=family", "toBag=family" } do
+			check(string.find(line, part, 1, true) ~= nil, "missing log field " .. part)
+		end
+	end
+
+	-- โหลดไฟล์ของ harness ให้เสร็จก่อนตรวจการ yield ของธุรกรรม
+	local thread = coroutine.create(testSplitAndSort)
+	assert(coroutine.resume(thread, loadInventoryServiceHarness(1)))
+	check(coroutine.status(thread) == "dead", "split and sort must complete without yielding")
 end
 
 return suite

@@ -45,11 +45,13 @@ local ACTION_ERROR_LABELS: { [string]: string } = {
 	inventory_full = "กระเป๋าปลายทางช่องเต็ม",
 	overweight = "กระเป๋าปลายทางน้ำหนักเกิน",
 	dead = "ไม่สามารถจัดการกระเป๋าได้ขณะตาย",
-	bag_not_allowed = "ไม่สามารถย้ายเข้า/ออกกระเป๋าตีบวกได้",
+	bag_not_allowed = "กระเป๋าตีบวกไม่รองรับการย้ายไอเทมหรือแบ่งกอง",
 	same_bag = "กระเป๋าต้นทางและปลายทางเดียวกัน",
 	not_found = "ไม่พบไอเทมในกระเป๋าแล้ว",
-	unknown_item = "ไอเทมไม่รู้จัก ไม่สามารถย้ายหรือทิ้งได้",
-	malformed_entry = "ข้อมูลไอเทมผิดปกติ ไม่สามารถย้ายหรือทิ้งได้",
+	unknown_item = "ไอเทมไม่รู้จัก ไม่สามารถจัดการได้",
+	malformed_entry = "ข้อมูลไอเทมผิดปกติ ไม่สามารถจัดการได้",
+	invalid_count = "ต้องมีอย่างน้อย 2 ชิ้นจึงแบ่งครึ่งได้",
+	invalid_bag = "กระเป๋าไม่ถูกต้อง",
 }
 
 type SlotWidget = {
@@ -90,6 +92,7 @@ local detailInfoLabel: TextLabel? = nil
 local actionBarFrame: Frame? = nil
 local actionBarLayout: UIListLayout? = nil
 local moveButton: TextButton? = nil
+local splitButton: TextButton? = nil
 local discardButton: TextButton? = nil
 local confirmDiscardButton: TextButton? = nil
 local cancelDiscardButton: TextButton? = nil
@@ -261,6 +264,7 @@ local function applyResponsiveLayout(viewportHeight: number)
 		or actionBarFrame == nil
 		or actionBarLayout == nil
 		or moveButton == nil
+		or splitButton == nil
 		or discardButton == nil
 		or confirmDiscardButton == nil
 		or cancelDiscardButton == nil
@@ -276,19 +280,20 @@ local function applyResponsiveLayout(viewportHeight: number)
 		gridFrame.Size = UDim2.new(0.62, -14, 1, -150)
 		detailPanelFrame.Position = UDim2.new(0.62, 2, 0, 142)
 		detailPanelFrame.Size = UDim2.new(0.38, -12, 1, -150)
-		detailInfoLabel.Position = UDim2.fromOffset(6, 6)
-		detailInfoLabel.Size = UDim2.new(1, -12, 1, -100)
-		actionBarFrame.Position = UDim2.new(0, 6, 1, -90)
-		actionBarFrame.Size = UDim2.new(1, -12, 0, 86)
+		detailInfoLabel.Position = UDim2.fromOffset(6, 4)
+		detailInfoLabel.Size = UDim2.new(1, -12, 1, -138)
+		actionBarFrame.Position = UDim2.new(0, 6, 1, -132)
+		actionBarFrame.Size = UDim2.new(1, -12, 0, 128)
 		actionBarLayout.FillDirection = Enum.FillDirection.Vertical
-		actionBarLayout.Padding = UDim.new(0, 6)
+		actionBarLayout.Padding = UDim.new(0, 4)
 		local btnSize = UDim2.new(1, 0, 0, 40)
 		moveButton.Size = btnSize
+		splitButton.Size = btnSize
 		discardButton.Size = btnSize
 		confirmDiscardButton.Size = btnSize
 		cancelDiscardButton.Size = btnSize
 	else
-		-- จอปกติ/แนวตั้ง (เช่น 1280x720, 375x812): แผงรายละเอียดอยู่ด้านล่างตาราง
+		-- จอปกติ/แนวตั้ง (เช่น 1280x720, 375x812): แผงรายละเอียดอยู่ด้านล่างตาราง (3 ปุ่ม x 98 + 2x6 = 306 <= 309px ที่ 375px)
 		panelFrame.Size = UDim2.fromScale(0.92, 0.84)
 		panelSizeConstraint.MaxSize = Vector2.new(540, 560)
 		gridFrame.Position = UDim2.fromOffset(10, 146)
@@ -300,9 +305,10 @@ local function applyResponsiveLayout(viewportHeight: number)
 		actionBarFrame.Position = UDim2.fromOffset(8, 40)
 		actionBarFrame.Size = UDim2.new(1, -16, 0, 40)
 		actionBarLayout.FillDirection = Enum.FillDirection.Horizontal
-		actionBarLayout.Padding = UDim.new(0, 8)
-		local btnSize = UDim2.fromOffset(104, 40)
+		actionBarLayout.Padding = UDim.new(0, 6)
+		local btnSize = UDim2.fromOffset(98, 40)
 		moveButton.Size = btnSize
+		splitButton.Size = btnSize
 		discardButton.Size = btnSize
 		confirmDiscardButton.Size = btnSize
 		cancelDiscardButton.Size = btnSize
@@ -313,6 +319,7 @@ local function renderDetailPanel()
 	if
 		detailInfoLabel == nil
 		or moveButton == nil
+		or splitButton == nil
 		or discardButton == nil
 		or confirmDiscardButton == nil
 		or cancelDiscardButton == nil
@@ -328,6 +335,7 @@ local function renderDetailPanel()
 		confirmDiscardCount = nil
 		detailInfoLabel.Text = "แตะช่องไอเทมเพื่อดูรายละเอียด"
 		moveButton.Visible = false
+		splitButton.Visible = false
 		discardButton.Visible = false
 		confirmDiscardButton.Visible = false
 		cancelDiscardButton.Visible = false
@@ -341,6 +349,7 @@ local function renderDetailPanel()
 	local totalWeight = unitWeight * item.count
 
 	local canMove = def ~= nil and (activeTab == "personal" or activeTab == "family")
+	local canSplit = canMove and item.count >= 2
 	local canDiscard = def ~= nil
 	local isConfirming = canDiscard and confirmDiscardUid == item.uid and confirmDiscardCount == item.count
 
@@ -349,6 +358,7 @@ local function renderDetailPanel()
 		detailInfoLabel.Text =
 			string.format("ยืนยันทิ้ง %s x%d หรือไม่?", fullName, item.count)
 		moveButton.Visible = false
+		splitButton.Visible = false
 		discardButton.Visible = false
 		confirmDiscardButton.Visible = true
 		cancelDiscardButton.Visible = true
@@ -376,6 +386,7 @@ local function renderDetailPanel()
 		elseif activeTab == "family" then
 			moveButton.Text = "ย้ายไปส่วนตัว"
 		end
+		splitButton.Visible = canSplit
 		discardButton.Visible = canDiscard
 		confirmDiscardButton.Visible = false
 		cancelDiscardButton.Visible = false
@@ -552,7 +563,7 @@ local function buildGui()
 
 	local title = Instance.new("TextLabel")
 	title.Name = "Title"
-	title.Size = UDim2.new(1, -56, 0, 40)
+	title.Size = UDim2.new(1, -142, 0, 40)
 	title.Position = UDim2.fromOffset(12, 4)
 	title.BackgroundTransparency = 1
 	title.TextColor3 = Color3.fromRGB(250, 232, 180)
@@ -561,6 +572,18 @@ local function buildGui()
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.Text = "กระเป๋า"
 	title.Parent = panel
+
+	local sortBtn = Instance.new("TextButton")
+	sortBtn.Name = "SortButton"
+	sortBtn.Size = UDim2.fromOffset(76, 40)
+	sortBtn.Position = UDim2.new(1, -126, 0, 4)
+	sortBtn.BackgroundColor3 = Color3.fromRGB(44, 62, 88)
+	sortBtn.BorderSizePixel = 0
+	sortBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
+	sortBtn.Font = Enum.Font.SourceSansBold
+	sortBtn.TextSize = 14
+	sortBtn.Text = "จัดเรียง"
+	sortBtn.Parent = panel
 
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "CloseButton"
@@ -742,14 +765,14 @@ local function buildGui()
 
 	local actionLayout = Instance.new("UIListLayout")
 	actionLayout.FillDirection = Enum.FillDirection.Horizontal
-	actionLayout.Padding = UDim.new(0, 8)
+	actionLayout.Padding = UDim.new(0, 6)
 	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	actionLayout.Parent = actionBar
 
 	local moveBtn = Instance.new("TextButton")
 	moveBtn.Name = "MoveButton"
 	moveBtn.LayoutOrder = 1
-	moveBtn.Size = UDim2.fromOffset(104, 40)
+	moveBtn.Size = UDim2.fromOffset(98, 40)
 	moveBtn.BackgroundColor3 = Color3.fromRGB(48, 86, 130)
 	moveBtn.BorderSizePixel = 0
 	moveBtn.TextColor3 = Color3.fromRGB(245, 248, 255)
@@ -762,7 +785,7 @@ local function buildGui()
 	local discardBtn = Instance.new("TextButton")
 	discardBtn.Name = "DiscardButton"
 	discardBtn.LayoutOrder = 2
-	discardBtn.Size = UDim2.fromOffset(104, 40)
+	discardBtn.Size = UDim2.fromOffset(98, 40)
 	discardBtn.BackgroundColor3 = Color3.fromRGB(92, 40, 44)
 	discardBtn.BorderSizePixel = 0
 	discardBtn.TextColor3 = Color3.fromRGB(255, 235, 235)
@@ -772,10 +795,24 @@ local function buildGui()
 	discardBtn.Visible = false
 	discardBtn.Parent = actionBar
 
+	-- วางปุ่มแบ่งครึ่งหลังปุ่มทิ้ง (LayoutOrder 3) เพื่อให้ตำแหน่งปุ่มทิ้งคงที่เสมอเมื่อเทียบกับปุ่มยกเลิกตอนรอยืนยัน
+	local splitBtn = Instance.new("TextButton")
+	splitBtn.Name = "SplitButton"
+	splitBtn.LayoutOrder = 3
+	splitBtn.Size = UDim2.fromOffset(98, 40)
+	splitBtn.BackgroundColor3 = Color3.fromRGB(58, 92, 74)
+	splitBtn.BorderSizePixel = 0
+	splitBtn.TextColor3 = Color3.fromRGB(240, 252, 244)
+	splitBtn.Font = Enum.Font.SourceSansBold
+	splitBtn.TextSize = 14
+	splitBtn.Text = "แบ่งครึ่ง"
+	splitBtn.Visible = false
+	splitBtn.Parent = actionBar
+
 	local confirmBtn = Instance.new("TextButton")
 	confirmBtn.Name = "ConfirmDiscardButton"
 	confirmBtn.LayoutOrder = 1
-	confirmBtn.Size = UDim2.fromOffset(104, 40)
+	confirmBtn.Size = UDim2.fromOffset(98, 40)
 	confirmBtn.BackgroundColor3 = Color3.fromRGB(165, 42, 42)
 	confirmBtn.BorderSizePixel = 0
 	confirmBtn.TextColor3 = Color3.fromRGB(255, 240, 240)
@@ -788,7 +825,7 @@ local function buildGui()
 	local cancelBtn = Instance.new("TextButton")
 	cancelBtn.Name = "CancelDiscardButton"
 	cancelBtn.LayoutOrder = 2
-	cancelBtn.Size = UDim2.fromOffset(104, 40)
+	cancelBtn.Size = UDim2.fromOffset(98, 40)
 	cancelBtn.BackgroundColor3 = Color3.fromRGB(54, 58, 70)
 	cancelBtn.BorderSizePixel = 0
 	cancelBtn.TextColor3 = Color3.fromRGB(235, 238, 246)
@@ -842,8 +879,20 @@ local function buildGui()
 	)
 	table.insert(
 		connections,
+		sortBtn.Activated:Connect(function()
+			InventoryController:RequestSortActiveBag()
+		end)
+	)
+	table.insert(
+		connections,
 		moveBtn.Activated:Connect(function()
 			InventoryController:RequestMoveSelected()
+		end)
+	)
+	table.insert(
+		connections,
+		splitBtn.Activated:Connect(function()
+			InventoryController:RequestSplitSelected()
 		end)
 	)
 	table.insert(
@@ -880,6 +929,7 @@ local function buildGui()
 	actionBarFrame = actionBar
 	actionBarLayout = actionLayout
 	moveButton = moveBtn
+	splitButton = splitBtn
 	discardButton = discardBtn
 	confirmDiscardButton = confirmBtn
 	cancelDiscardButton = cancelBtn
@@ -962,11 +1012,18 @@ function InventoryController:Start()
 		connections,
 		actionResultRemote.OnClientEvent:Connect(function(payload: any)
 			local decoded = RemoteProtocol.DecodeInventoryActionResult(payload)
-			if decoded ~= nil and not decoded.ok then
-				local text = ACTION_ERROR_LABELS[decoded.reason or ""]
-					or "ไม่สามารถทำรายการได้"
-				showToast(text, true)
+			if decoded == nil or decoded.ok then
+				return
 			end
+			local reason = decoded.reason or ""
+			local text: string
+			if decoded.action == "split" and reason == "inventory_full" then
+				text =
+					"กระเป๋าช่องเต็ม ไม่สามารถแบ่งครึ่งได้"
+			else
+				text = ACTION_ERROR_LABELS[reason] or "ไม่สามารถทำรายการได้"
+			end
+			showToast(text, true)
 		end)
 	)
 
@@ -1027,6 +1084,7 @@ function InventoryController:Stop()
 	actionBarFrame = nil
 	actionBarLayout = nil
 	moveButton = nil
+	splitButton = nil
 	discardButton = nil
 	confirmDiscardButton = nil
 	cancelDiscardButton = nil
@@ -1105,6 +1163,36 @@ function InventoryController:RequestMoveSelected()
 	confirmDiscardCount = nil
 	local moveRemote = Remotes.Get("InventoryMoveIntent")
 	moveRemote:FireServer(RemoteProtocol.BuildInventoryMoveIntent(selectedUid, activeTab, toBag))
+end
+
+function InventoryController:RequestSplitSelected()
+	if selectedUid == nil or activeTab == "enchant" then
+		return
+	end
+	-- ยกเลิกการยืนยันทิ้งทันทีหากกดแบ่งครึ่งระหว่างรอยืนยัน
+	if confirmDiscardUid ~= nil then
+		confirmDiscardUid = nil
+		confirmDiscardCount = nil
+		renderDetailPanel()
+	end
+	local bag = getActiveBag()
+	local item = findItemInBag(bag, selectedUid)
+	if item == nil or getItemDef(item.itemId) == nil or item.count < 2 then
+		return
+	end
+	local splitRemote = Remotes.Get("InventorySplitIntent")
+	splitRemote:FireServer(RemoteProtocol.BuildInventorySplitIntent(item.uid, activeTab))
+end
+
+function InventoryController:RequestSortActiveBag()
+	-- ยกเลิกการยืนยันทิ้งทันทีหากกดจัดเรียงระหว่างรอยืนยัน
+	if confirmDiscardUid ~= nil then
+		confirmDiscardUid = nil
+		confirmDiscardCount = nil
+		renderDetailPanel()
+	end
+	local sortRemote = Remotes.Get("InventorySortIntent")
+	sortRemote:FireServer(RemoteProtocol.BuildInventorySortIntent(activeTab))
 end
 
 -- ขั้นที่ 1: เข้าโหมดรอยืนยันทิ้ง (ปุ่มทิ้งเดิมจะถูกแทนที่ด้วยปุ่มยกเลิก กันแตะรัว 2 ครั้งแล้วของหาย)
