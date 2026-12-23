@@ -412,6 +412,8 @@
     .edge-locked { stroke-width: 1.4; opacity: 0.3; }
     .edge.dimmed { opacity: 0.1; }
     .edge.highlighted { opacity: 1; stroke-width: 3.6; stroke: #f7dc88; }
+    .edge.glow { stroke-width: 10; opacity: 0.16; pointer-events: none; }
+    .edge.glow.dimmed { opacity: 0.02; }
 
     .node-group {
       cursor: pointer;
@@ -898,13 +900,6 @@
   <main id="stage" class="stage" aria-label="ผังความคืบหน้าโปรเจกต์">
     <svg id="tree" viewBox="-700 -500 1400 1000" role="img" aria-label="ผัง Work Tree">
       <defs>
-        <filter id="glowGold" x="-45%" y="-45%" width="190%" height="190%">
-          <feGaussianBlur stdDeviation="3.5" result="blur"></feGaussianBlur>
-          <feMerge>
-            <feMergeNode in="blur"></feMergeNode>
-            <feMergeNode in="SourceGraphic"></feMergeNode>
-          </feMerge>
-        </filter>
         <radialGradient id="rootBg" cx="50%" cy="38%" r="65%">
           <stop offset="0%" stop-color="#4e3819"></stop>
           <stop offset="65%" stop-color="#281c0e"></stop>
@@ -1749,7 +1744,11 @@
               "data-from": depId,
               "data-to": node.id
             });
-            if (isUnlockedPath) path.setAttribute("filter", "url(#glowGold)");
+            if (isUnlockedPath) {
+              const glow = path.cloneNode();
+              glow.classList.add("glow");
+              el.layerEdges.appendChild(glow);
+            }
             el.layerEdges.appendChild(path);
           }
         }
@@ -1776,6 +1775,12 @@
           group.appendChild(svgEl("circle", { r: r + 8, class: "node-focus-ring" }));
 
           // Prominent ornate medallion aura for root node
+          if (pos.isRoot || st === "done") {
+            group.appendChild(svgEl("circle", {
+              r: r + (pos.isRoot ? 5 : 2), fill: "none", stroke: "#e5b94c",
+              "stroke-width": pos.isRoot ? 16 : 10, opacity: 0.16, "pointer-events": "none"
+            }));
+          }
           if (pos.isRoot) {
             group.appendChild(svgEl("circle", {
               r: r + 10,
@@ -1783,8 +1788,7 @@
               stroke: "#e5b94c",
               "stroke-width": 1.6,
               "stroke-dasharray": "5 4",
-              opacity: "0.75",
-              filter: "url(#glowGold)"
+              opacity: "0.75"
             }));
             group.appendChild(svgEl("polygon", {
               points: octagonPoints(r + 5),
@@ -1799,8 +1803,7 @@
               fill: "none",
               stroke: "#e5b94c",
               "stroke-width": 1.4,
-              opacity: "0.45",
-              filter: "url(#glowGold)"
+              opacity: "0.45"
             }));
           } else if (st === "doing") {
             group.appendChild(svgEl("polygon", {
@@ -1825,7 +1828,6 @@
             ? svgEl("polygon", { points: octagonPoints(r), fill: fillUrl, stroke: frameStroke, "stroke-width": sw })
             : svgEl("circle", { r, fill: fillUrl, stroke: frameStroke, "stroke-width": sw });
           if (st === "available") shape.setAttribute("stroke-dasharray", "5 3");
-          if (pos.isRoot || st === "done") shape.setAttribute("filter", "url(#glowGold)");
           group.appendChild(shape);
 
           // Inner engraved bevel rim
@@ -2374,15 +2376,16 @@
       el.stage.addEventListener("pointerdown", (ev) => {
         if (el.feedbackDialog.open) return;
         if (ev.button !== 0 && ev.pointerType === "mouse") return;
-        el.stage.setPointerCapture(ev.pointerId);
         app.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-        app.movedDuringPointer = false;
 
         if (app.pointers.size === 1) {
+          app.movedDuringPointer = false;
           app.dragStart = { x: ev.clientX, y: ev.clientY, camX: app.cam.x, camY: app.cam.y };
           app.pinchStart = null;
-          el.stage.classList.add("dragging");
         } else if (app.pointers.size === 2) {
+          app.movedDuringPointer = true;
+          for (const id of app.pointers.keys()) el.stage.setPointerCapture(id);
+          el.stage.classList.add("dragging");
           const pts = Array.from(app.pointers.values());
           app.pinchStart = {
             dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1,
@@ -2396,12 +2399,12 @@
         }
       });
 
-      el.stage.addEventListener("pointermove", (ev) => {
+      window.addEventListener("pointermove", (ev) => {
         if (!app.pointers.has(ev.pointerId)) return;
+        if (ev.pointerType === "mouse" && ev.buttons === 0) return endPointer(ev);
         app.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 
         if (app.pointers.size === 2 && app.pinchStart) {
-          app.movedDuringPointer = true;
           const pts = Array.from(app.pointers.values());
           const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
           const midX = (pts[0].x + pts[1].x) / 2;
@@ -2417,7 +2420,12 @@
         } else if (app.pointers.size === 1 && app.dragStart) {
           const dx = ev.clientX - app.dragStart.x;
           const dy = ev.clientY - app.dragStart.y;
-          if (Math.hypot(dx, dy) > 5) app.movedDuringPointer = true;
+          if (!app.movedDuringPointer) {
+            if (Math.hypot(dx, dy) <= 5) return;
+            app.movedDuringPointer = true;
+            el.stage.setPointerCapture(ev.pointerId);
+            el.stage.classList.add("dragging");
+          }
           app.cam.x = app.dragStart.camX - dx / app.cam.scale;
           app.cam.y = app.dragStart.camY - dy / app.cam.scale;
           applyCamera();
@@ -2425,15 +2433,21 @@
       });
 
       function endPointer(ev) {
-        app.pointers.delete(ev.pointerId);
+        if (!app.pointers.delete(ev.pointerId)) return;
         if (app.pointers.size < 2) app.pinchStart = null;
-        if (app.pointers.size === 0) {
+        if (app.pointers.size === 1) {
+          const { x, y } = app.pointers.values().next().value;
+          app.dragStart = { x, y, camX: app.cam.x, camY: app.cam.y };
+        } else if (app.pointers.size === 0) {
           app.dragStart = null;
           el.stage.classList.remove("dragging");
         }
       }
-      el.stage.addEventListener("pointerup", endPointer);
-      el.stage.addEventListener("pointercancel", endPointer);
+      window.addEventListener("pointerup", endPointer);
+      window.addEventListener("pointercancel", endPointer);
+      window.addEventListener("blur", () => {
+        for (const pointerId of app.pointers.keys()) endPointer({ pointerId });
+      });
       el.stage.addEventListener("click", () => { if (!app.movedDuringPointer) clearSelection(); });
       el.stage.addEventListener("wheel", (ev) => {
         if (el.feedbackDialog.open) return;
@@ -2679,7 +2693,10 @@
         el.errorBanner.classList.remove("visible");
       }
 
+      let lastLoaded = 0;
+      let loading = false;
       async function loadData() {
+        if (loading) return;
         const target = resolveDataUrl();
         if (!target.ok) {
           showError(target.error);
@@ -2687,28 +2704,38 @@
           return;
         }
 
+        loading = true;
         try {
           const res = await fetch(target.url, { cache: "no-store" });
           if (!res.ok) throw new Error(`สถานะ ${res.status}`);
           const json = await res.json();
-          validateData(json);
-          app.data = json;
-          app.graph = buildGraphLayout(json);
-          pruneValueSelections();
+          if (JSON.stringify(json) !== JSON.stringify(app.data)) {
+            validateData(json);
+            const graph = buildGraphLayout(json);
+            app.data = json;
+            app.graph = graph;
+            pruneValueSelections();
+            renderGraph();
+          }
           hideError();
-          renderGraph();
 
           const now = new Date();
+          lastLoaded = now.getTime();
           el.lastUpdated.textContent = `อัปเดตล่าสุด ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")} (รีเฟรชทุก 5 นาที)`;
         } catch (_err) {
           showError(`ไม่สามารถโหลดข้อมูลผังความคืบหน้าได้${app.data ? " — แสดงข้อมูลล่าสุดที่โหลดไว้" : ""}`);
           if (!app.data) el.overallBadge.textContent = "โหลดข้อมูลไม่สำเร็จ";
+        } finally {
+          loading = false;
         }
       }
 
       el.retryBtn.addEventListener("click", loadData);
       loadData();
-      setInterval(loadData, REFRESH_MS);
+      setInterval(() => { if (!document.hidden) loadData(); }, REFRESH_MS);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && Date.now() - lastLoaded >= REFRESH_MS) loadData();
+      });
     })();
   </script>
 </body>
