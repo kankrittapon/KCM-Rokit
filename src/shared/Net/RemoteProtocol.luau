@@ -16,11 +16,6 @@ local RemoteProtocol = {}
 
 RemoteProtocol.PAYLOAD_VERSION = 9
 
--- อ่านรูปแบบเดิมได้อีกหนึ่งรุ่น (INTERFACES §7) ส่วนคำสั่งสวมใส่เริ่มที่ v9
-local function supportedVersion(v: any): boolean
-	return v == RemoteProtocol.PAYLOAD_VERSION or v == 8
-end
-
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
 export type RespawnChoice = "DeathPoint" | "SafeZone" | "Village"
@@ -216,6 +211,8 @@ local SNAPSHOT_SCHEMA: { [string]: string } = {
 	strengthLevel = "number",
 }
 
+local SNAPSHOT_KEYS = table.clone(SNAPSHOT_SCHEMA)
+SNAPSHOT_KEYS.v = "number"
 local SPRINT_KEYS = { v = true, sprinting = true }
 local CROUCH_KEYS = { v = true, crouching = true }
 local DODGE_KEYS = { v = true, direction = true }
@@ -308,36 +305,49 @@ local function isFiniteNonNegative(value: any): boolean
 	return type(value) == "number" and value >= 0 and value == value and value ~= math.huge
 end
 
-local function fail(reason: string): SprintIntentValidation
-	return { ok = false, reason = reason }
-end
-
-local function hasOnlyKeys(payload: { [any]: any }, allowed: { [string]: boolean }): (boolean, string?)
+local function hasOnlyKeys(payload: { [any]: any }, allowed: { [string]: any }): boolean
 	for key in pairs(payload) do
-		if type(key) ~= "string" or allowed[key] ~= true then
-			return false, "unexpected_field"
+		if type(key) ~= "string" or allowed[key] == nil then
+			return false
 		end
 	end
-	return true, nil
+	return true
+end
+
+local function headerError(payload: any, allowed: { [string]: any }): string?
+	if type(payload) ~= "table" then
+		return "payload_not_table"
+	end
+	if not hasOnlyKeys(payload, allowed) then
+		return "unexpected_field"
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return "unsupported_version"
+	end
+	return nil
+end
+
+local function isValidId(value: any): boolean
+	return type(value) == "string" and #value > 0 and #value <= MAX_TARGET_ID_LENGTH
+end
+
+-- Decode ตรวจและคัดลอกข้อมูลซ้อนก่อนส่ง จึงไม่แก้หรือแชร์ตารางต้นทาง
+local function encode(data: any, decode: (any) -> any, label: string): { [string]: any }
+	local payload = table.clone(data)
+	payload.v = RemoteProtocol.PAYLOAD_VERSION
+	local copy = assert(decode(payload), "RemoteProtocol: invalid " .. label)
+	copy.v = RemoteProtocol.PAYLOAD_VERSION
+	return copy
 end
 
 -- SprintIntent: ต้องเป็น { v = PAYLOAD_VERSION, sprinting = boolean } เท่านั้น
 function RemoteProtocol.ValidateSprintIntent(payload: any): SprintIntentValidation
-	if type(payload) ~= "table" then
-		return fail("payload_not_table")
+	local reason = headerError(payload, SPRINT_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
-
-	local keysOk, keysReason = hasOnlyKeys(payload, SPRINT_KEYS)
-	if not keysOk then
-		return fail(keysReason or "unexpected_field")
-	end
-
-	if not supportedVersion(payload.v) then
-		return fail("unsupported_version")
-	end
-
 	if type(payload.sprinting) ~= "boolean" then
-		return fail("invalid_sprinting")
+		return { ok = false, reason = "invalid_sprinting" }
 	end
 
 	return { ok = true, sprinting = payload.sprinting }
@@ -345,19 +355,10 @@ end
 
 -- CrouchIntent: ต้องเป็น { v = PAYLOAD_VERSION, crouching = boolean } เท่านั้น
 function RemoteProtocol.ValidateCrouchIntent(payload: any): CrouchIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
+	local reason = headerError(payload, CROUCH_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
-
-	local keysOk, keysReason = hasOnlyKeys(payload, CROUCH_KEYS)
-	if not keysOk then
-		return { ok = false, reason = keysReason or "unexpected_field" }
-	end
-
-	if not supportedVersion(payload.v) then
-		return { ok = false, reason = "unsupported_version" }
-	end
-
 	if type(payload.crouching) ~= "boolean" then
 		return { ok = false, reason = "invalid_crouching" }
 	end
@@ -367,19 +368,10 @@ end
 
 -- DodgeIntent: ต้องเป็น { v = PAYLOAD_VERSION, direction = "Forward" | "Back" | "Left" | "Right" } เท่านั้น
 function RemoteProtocol.ValidateDodgeIntent(payload: any): DodgeIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
+	local reason = headerError(payload, DODGE_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
-
-	local keysOk, keysReason = hasOnlyKeys(payload, DODGE_KEYS)
-	if not keysOk then
-		return { ok = false, reason = keysReason or "unexpected_field" }
-	end
-
-	if not supportedVersion(payload.v) then
-		return { ok = false, reason = "unsupported_version" }
-	end
-
 	if not DodgeMath.IsDirection(payload.direction) then
 		return { ok = false, reason = "invalid_direction" }
 	end
@@ -389,20 +381,11 @@ end
 
 -- BasicAttackIntent: ต้องเป็น { v = PAYLOAD_VERSION, targetId = non-empty string } เท่านั้น
 function RemoteProtocol.ValidateBasicAttackIntent(payload: any): BasicAttackIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
+	local reason = headerError(payload, BASIC_ATTACK_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
-
-	local keysOk, keysReason = hasOnlyKeys(payload, BASIC_ATTACK_KEYS)
-	if not keysOk then
-		return { ok = false, reason = keysReason or "unexpected_field" }
-	end
-
-	if not supportedVersion(payload.v) then
-		return { ok = false, reason = "unsupported_version" }
-	end
-
-	if type(payload.targetId) ~= "string" or #payload.targetId == 0 or #payload.targetId > MAX_TARGET_ID_LENGTH then
+	if not isValidId(payload.targetId) then
 		return { ok = false, reason = "invalid_target_id" }
 	end
 
@@ -411,19 +394,10 @@ end
 
 -- RespawnChooseIntent: ต้องเป็น { v = PAYLOAD_VERSION, choice = "DeathPoint" | "SafeZone" | "Village" } เท่านั้น (ห้ามส่งพิกัด)
 function RemoteProtocol.ValidateRespawnChooseIntent(payload: any): RespawnChooseIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
+	local reason = headerError(payload, RESPAWN_CHOOSE_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
-
-	local keysOk, keysReason = hasOnlyKeys(payload, RESPAWN_CHOOSE_KEYS)
-	if not keysOk then
-		return { ok = false, reason = keysReason or "unexpected_field" }
-	end
-
-	if not supportedVersion(payload.v) then
-		return { ok = false, reason = "unsupported_version" }
-	end
-
 	if not isRespawnChoice(payload.choice) then
 		return { ok = false, reason = "invalid_choice" }
 	end
@@ -448,10 +422,7 @@ function RemoteProtocol.BuildDodgeIntent(direction: DodgeDirection): { v: number
 end
 
 function RemoteProtocol.BuildBasicAttackIntent(targetId: string): { v: number, targetId: string }
-	assert(
-		type(targetId) == "string" and #targetId > 0 and #targetId <= MAX_TARGET_ID_LENGTH,
-		"RemoteProtocol.BuildBasicAttackIntent: targetId must be a non-empty string"
-	)
+	assert(isValidId(targetId), "RemoteProtocol.BuildBasicAttackIntent: targetId must be a non-empty string")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, targetId = targetId }
 end
 
@@ -474,68 +445,12 @@ local function validReviveCost(data: any): boolean
 		and (not data.deathPointAvailable or data.reviveItemOwned >= data.reviveItemRequired)
 end
 
--- Server: ห่อตัวเลือกจุดเกิดใหม่เป็น payload Respawn:Options
-function RemoteProtocol.EncodeRespawnOptions(data: RespawnOptionsData): { [string]: any }
-	assert(validReviveCost(data), "RemoteProtocol.EncodeRespawnOptions: invalid revive cost")
-	assert(
-		type(data.deathPointAvailable) == "boolean",
-		"RemoteProtocol.EncodeRespawnOptions: invalid deathPointAvailable"
-	)
-	assert(type(data.deathPointReason) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid deathPointReason")
-	assert(
-		type(data.deathPointWait) == "number" and data.deathPointWait >= 0,
-		"RemoteProtocol.EncodeRespawnOptions: invalid deathPointWait"
-	)
-	assert(type(data.safeZoneName) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid safeZoneName")
-	assert(
-		type(data.safeZoneWait) == "number" and data.safeZoneWait >= 0,
-		"RemoteProtocol.EncodeRespawnOptions: invalid safeZoneWait"
-	)
-	assert(type(data.villageName) == "string", "RemoteProtocol.EncodeRespawnOptions: invalid villageName")
-	assert(
-		type(data.villageWait) == "number" and data.villageWait >= 0,
-		"RemoteProtocol.EncodeRespawnOptions: invalid villageWait"
-	)
-	assert(
-		type(data.autoTimeout) == "number" and data.autoTimeout > 0,
-		"RemoteProtocol.EncodeRespawnOptions: invalid autoTimeout"
-	)
-	return {
-		v = RemoteProtocol.PAYLOAD_VERSION,
-		deathPointAvailable = data.deathPointAvailable,
-		deathPointReason = data.deathPointReason,
-		deathPointWait = data.deathPointWait,
-		reviveItemName = data.reviveItemName,
-		reviveItemRequired = data.reviveItemRequired,
-		reviveItemOwned = data.reviveItemOwned,
-		expLost = data.expLost,
-		safeZoneName = data.safeZoneName,
-		safeZoneWait = data.safeZoneWait,
-		villageName = data.villageName,
-		villageWait = data.villageWait,
-		autoTimeout = data.autoTimeout,
-	}
-end
-
 -- Client: ตรวจ payload Respawn:Options — คืน nil ถ้าไม่ผ่าน
 function RemoteProtocol.DecodeRespawnOptions(payload: any): RespawnOptionsData?
-	if type(payload) ~= "table" or not hasOnlyKeys(payload, RESPAWN_OPTIONS_KEYS) then
+	if headerError(payload, RESPAWN_OPTIONS_KEYS) then
 		return nil
 	end
-	if not supportedVersion(payload.v) then
-		return nil
-	end
-	local legacy = payload.v == 8
-	if legacy then
-		if
-			payload.reviveItemName ~= nil
-			or payload.reviveItemRequired ~= nil
-			or payload.reviveItemOwned ~= nil
-			or payload.expLost ~= nil
-		then
-			return nil
-		end
-	elseif not validReviveCost(payload) then
+	if not validReviveCost(payload) then
 		return nil
 	end
 	if
@@ -555,16 +470,21 @@ function RemoteProtocol.DecodeRespawnOptions(payload: any): RespawnOptionsData?
 		deathPointAvailable = payload.deathPointAvailable,
 		deathPointReason = payload.deathPointReason,
 		deathPointWait = payload.deathPointWait,
-		reviveItemName = if legacy then "" else payload.reviveItemName,
-		reviveItemRequired = if legacy then 0 else payload.reviveItemRequired,
-		reviveItemOwned = if legacy then 0 else payload.reviveItemOwned,
-		expLost = if legacy then 0 else payload.expLost,
+		reviveItemName = payload.reviveItemName,
+		reviveItemRequired = payload.reviveItemRequired,
+		reviveItemOwned = payload.reviveItemOwned,
+		expLost = payload.expLost,
 		safeZoneName = payload.safeZoneName,
 		safeZoneWait = payload.safeZoneWait,
 		villageName = payload.villageName,
 		villageWait = payload.villageWait,
 		autoTimeout = payload.autoTimeout,
 	}
+end
+
+-- Server: ห่อตัวเลือกจุดเกิดใหม่เป็น payload Respawn:Options
+function RemoteProtocol.EncodeRespawnOptions(data: RespawnOptionsData): { [string]: any }
+	return encode(data, RemoteProtocol.DecodeRespawnOptions, "RespawnOptions")
 end
 
 -- Server: ส่งคำอนุมัติการหลบให้ Client เจ้าของ พร้อมชนิดท่า ("Step" | "Roll") ที่ Server เลือกเอง
@@ -579,19 +499,9 @@ end
 
 -- Client: ตรวจ payload DodgeApproved ก่อนเคลื่อนที่ — คืน nil ถ้าไม่ผ่าน
 function RemoteProtocol.DecodeDodgeApproved(payload: any): DodgeApprovedData?
-	if type(payload) ~= "table" then
+	if headerError(payload, DODGE_APPROVED_KEYS) then
 		return nil
 	end
-
-	local keysOk = hasOnlyKeys(payload, DODGE_APPROVED_KEYS)
-	if not keysOk then
-		return nil
-	end
-
-	if not supportedVersion(payload.v) then
-		return nil
-	end
-
 	if not DodgeMath.IsDirection(payload.direction) or not isDodgeStyle(payload.style) then
 		return nil
 	end
@@ -602,38 +512,9 @@ function RemoteProtocol.DecodeDodgeApproved(payload: any): DodgeApprovedData?
 	}
 end
 
--- Server: ห่อผลการโจมตีเป็น payload Combat:HitResult
-function RemoteProtocol.EncodeHitResult(data: HitResultData): { [string]: any }
-	assert(
-		type(data.attackerId) == "string" and #data.attackerId > 0,
-		"RemoteProtocol.EncodeHitResult: invalid attackerId"
-	)
-	assert(type(data.targetId) == "string" and #data.targetId > 0, "RemoteProtocol.EncodeHitResult: invalid targetId")
-	assert(
-		type(data.damage) == "number" and data.damage >= 0 and data.damage == data.damage and data.damage ~= math.huge,
-		"RemoteProtocol.EncodeHitResult: invalid damage"
-	)
-	assert(type(data.crit) == "boolean", "RemoteProtocol.EncodeHitResult: invalid crit")
-	assert(type(data.miss) == "boolean", "RemoteProtocol.EncodeHitResult: invalid miss")
-	return {
-		v = RemoteProtocol.PAYLOAD_VERSION,
-		attackerId = data.attackerId,
-		targetId = data.targetId,
-		damage = data.damage,
-		crit = data.crit,
-		miss = data.miss,
-	}
-end
-
 -- Client: ตรวจ payload Combat:HitResult ก่อนแสดงตัวเลขดาเมจ — คืน nil ถ้าไม่ผ่าน
 function RemoteProtocol.DecodeHitResult(payload: any): HitResultData?
-	if type(payload) ~= "table" then
-		return nil
-	end
-	if not hasOnlyKeys(payload, HIT_RESULT_KEYS) then
-		return nil
-	end
-	if not supportedVersion(payload.v) then
+	if headerError(payload, HIT_RESULT_KEYS) then
 		return nil
 	end
 	if type(payload.attackerId) ~= "string" or #payload.attackerId == 0 then
@@ -642,12 +523,7 @@ function RemoteProtocol.DecodeHitResult(payload: any): HitResultData?
 	if type(payload.targetId) ~= "string" or #payload.targetId == 0 then
 		return nil
 	end
-	if
-		type(payload.damage) ~= "number"
-		or payload.damage < 0
-		or payload.damage ~= payload.damage
-		or payload.damage == math.huge
-	then
+	if not isFiniteNonNegative(payload.damage) then
 		return nil
 	end
 	if type(payload.crit) ~= "boolean" or type(payload.miss) ~= "boolean" then
@@ -662,42 +538,9 @@ function RemoteProtocol.DecodeHitResult(payload: any): HitResultData?
 	}
 end
 
-local function encodeBagSnapshot(bag: BagSnapshotPayload, bagLabel: string): BagSnapshotPayload
-	assert(type(bag) == "table", "RemoteProtocol.EncodeInventorySnapshot: invalid " .. bagLabel)
-	assert(type(bag.items) == "table", "RemoteProtocol.EncodeInventorySnapshot: invalid items in " .. bagLabel)
-	assert(
-		isFiniteNonNegative(bag.usedSlots),
-		"RemoteProtocol.EncodeInventorySnapshot: invalid usedSlots in " .. bagLabel
-	)
-	assert(
-		bag.maxSlots == nil or (type(bag.maxSlots) == "number" and bag.maxSlots >= 1),
-		"RemoteProtocol.EncodeInventorySnapshot: invalid maxSlots in " .. bagLabel
-	)
-	assert(
-		isFiniteNonNegative(bag.usedWeight),
-		"RemoteProtocol.EncodeInventorySnapshot: invalid usedWeight in " .. bagLabel
-	)
-	assert(
-		bag.maxWeight == nil or (type(bag.maxWeight) == "number" and bag.maxWeight >= 1),
-		"RemoteProtocol.EncodeInventorySnapshot: invalid maxWeight in " .. bagLabel
-	)
-
-	local itemsCopy: { InventoryItemPayload } = {}
-	for _, item in bag.items do
-		table.insert(itemsCopy, {
-			uid = item.uid,
-			itemId = item.itemId,
-			count = item.count,
-		})
-	end
-
-	return {
-		items = itemsCopy,
-		usedSlots = bag.usedSlots,
-		maxSlots = bag.maxSlots,
-		usedWeight = bag.usedWeight,
-		maxWeight = bag.maxWeight,
-	}
+-- Server: ห่อผลการโจมตีเป็น payload Combat:HitResult
+function RemoteProtocol.EncodeHitResult(data: HitResultData): { [string]: any }
+	return encode(data, RemoteProtocol.DecodeHitResult, "HitResult")
 end
 
 local function decodeBagSnapshot(raw: any): BagSnapshotPayload?
@@ -711,12 +554,10 @@ local function decodeBagSnapshot(raw: any): BagSnapshotPayload?
 	then
 		return nil
 	end
-	if raw.maxSlots ~= nil and (type(raw.maxSlots) ~= "number" or raw.maxSlots < 1 or raw.maxSlots == math.huge) then
+	if raw.maxSlots ~= nil and (not isFiniteNonNegative(raw.maxSlots) or raw.maxSlots < 1) then
 		return nil
 	end
-	if
-		raw.maxWeight ~= nil and (type(raw.maxWeight) ~= "number" or raw.maxWeight < 1 or raw.maxWeight == math.huge)
-	then
+	if raw.maxWeight ~= nil and (not isFiniteNonNegative(raw.maxWeight) or raw.maxWeight < 1) then
 		return nil
 	end
 
@@ -755,17 +596,11 @@ end
 
 -- Server: ตรวจ payload Inventory:MoveIntent จาก Client
 function RemoteProtocol.ValidateInventoryMoveIntent(payload: any): InventoryMoveIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
+	local reason = headerError(payload, INVENTORY_MOVE_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
-	local keysOk, keysReason = hasOnlyKeys(payload, INVENTORY_MOVE_KEYS)
-	if not keysOk then
-		return { ok = false, reason = keysReason }
-	end
-	if not supportedVersion(payload.v) then
-		return { ok = false, reason = "invalid_version" }
-	end
-	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
+	if not isValidId(payload.uid) then
 		return { ok = false, reason = "invalid_uid" }
 	end
 	if not isBagName(payload.from) or not isBagName(payload.to) then
@@ -784,24 +619,18 @@ function RemoteProtocol.BuildInventoryMoveIntent(
 	from: BagName,
 	to: BagName
 ): { v: number, uid: string, from: BagName, to: BagName }
-	assert(type(uid) == "string" and #uid > 0 and #uid <= MAX_TARGET_ID_LENGTH, "invalid uid")
+	assert(isValidId(uid), "invalid uid")
 	assert(isBagName(from) and isBagName(to), "invalid bag")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, uid = uid, from = from, to = to }
 end
 
 -- Server: ตรวจ payload Inventory:DiscardIntent จาก Client
 function RemoteProtocol.ValidateInventoryDiscardIntent(payload: any): InventoryDiscardIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
+	local reason = headerError(payload, INVENTORY_DISCARD_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
-	local keysOk, keysReason = hasOnlyKeys(payload, INVENTORY_DISCARD_KEYS)
-	if not keysOk then
-		return { ok = false, reason = keysReason }
-	end
-	if not supportedVersion(payload.v) then
-		return { ok = false, reason = "invalid_version" }
-	end
-	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
+	if not isValidId(payload.uid) then
 		return { ok = false, reason = "invalid_uid" }
 	end
 	if not isBagName(payload.from) then
@@ -818,24 +647,18 @@ function RemoteProtocol.BuildInventoryDiscardIntent(
 	uid: string,
 	from: BagName
 ): { v: number, uid: string, from: BagName }
-	assert(type(uid) == "string" and #uid > 0 and #uid <= MAX_TARGET_ID_LENGTH, "invalid uid")
+	assert(isValidId(uid), "invalid uid")
 	assert(isBagName(from), "invalid bag")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, uid = uid, from = from }
 end
 
 -- Server: ตรวจ payload Inventory:SplitIntent จาก Client
 function RemoteProtocol.ValidateInventorySplitIntent(payload: any): InventorySplitIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
+	local reason = headerError(payload, INVENTORY_SPLIT_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
-	local keysOk, keysReason = hasOnlyKeys(payload, INVENTORY_SPLIT_KEYS)
-	if not keysOk then
-		return { ok = false, reason = keysReason }
-	end
-	if not supportedVersion(payload.v) then
-		return { ok = false, reason = "invalid_version" }
-	end
-	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
+	if not isValidId(payload.uid) then
 		return { ok = false, reason = "invalid_uid" }
 	end
 	if not isBagName(payload.bag) then
@@ -849,22 +672,16 @@ function RemoteProtocol.ValidateInventorySplitIntent(payload: any): InventorySpl
 end
 
 function RemoteProtocol.BuildInventorySplitIntent(uid: string, bag: BagName): { v: number, uid: string, bag: BagName }
-	assert(type(uid) == "string" and #uid > 0 and #uid <= MAX_TARGET_ID_LENGTH, "invalid uid")
+	assert(isValidId(uid), "invalid uid")
 	assert(isBagName(bag), "invalid bag")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, uid = uid, bag = bag }
 end
 
 -- Server: ตรวจ payload Inventory:SortIntent จาก Client
 function RemoteProtocol.ValidateInventorySortIntent(payload: any): InventorySortIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
-	end
-	local keysOk, keysReason = hasOnlyKeys(payload, INVENTORY_SORT_KEYS)
-	if not keysOk then
-		return { ok = false, reason = keysReason }
-	end
-	if not supportedVersion(payload.v) then
-		return { ok = false, reason = "invalid_version" }
+	local reason = headerError(payload, INVENTORY_SORT_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
 	if not isBagName(payload.bag) then
 		return { ok = false, reason = "invalid_bag" }
@@ -881,19 +698,14 @@ function RemoteProtocol.BuildInventorySortIntent(bag: BagName): { v: number, bag
 end
 
 local function validateEquipment(payload: any, equip: boolean): EquipmentIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
-	end
-	if not hasOnlyKeys(payload, if equip then EQUIP_KEYS else UNEQUIP_KEYS) then
-		return { ok = false, reason = "unexpected_field" }
-	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
-		return { ok = false, reason = "invalid_version" }
+	local reason = headerError(payload, if equip then EQUIP_KEYS else UNEQUIP_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
 	if type(payload.slot) ~= "string" or not Equipment.BY_ID[payload.slot] then
 		return { ok = false, reason = "invalid_slot" }
 	end
-	if equip and (type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH) then
+	if equip and not isValidId(payload.uid) then
 		return { ok = false, reason = "invalid_uid" }
 	end
 	return { ok = true, uid = payload.uid, slot = payload.slot }
@@ -920,14 +732,9 @@ function RemoteProtocol.BuildUnequipIntent(slot: string)
 end
 
 function RemoteProtocol.ValidateCloseOnHitIntent(payload: any): CloseOnHitIntentValidation
-	if type(payload) ~= "table" then
-		return { ok = false, reason = "payload_not_table" }
-	end
-	if not hasOnlyKeys(payload, CLOSE_ON_HIT_KEYS) then
-		return { ok = false, reason = "unexpected_field" }
-	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
-		return { ok = false, reason = "invalid_version" }
+	local reason = headerError(payload, CLOSE_ON_HIT_KEYS)
+	if reason then
+		return { ok = false, reason = reason }
 	end
 	if type(payload.enabled) ~= "boolean" then
 		return { ok = false, reason = "invalid_enabled" }
@@ -941,31 +748,9 @@ function RemoteProtocol.BuildCloseOnHitIntent(enabled: boolean): { v: number, en
 	return payload
 end
 
--- Server: ห่อผลการจัดการไอเทมเป็น payload Inventory:ActionResult
-function RemoteProtocol.EncodeInventoryActionResult(data: InventoryActionResultData): { [string]: any }
-	assert(type(data.ok) == "boolean", "RemoteProtocol.EncodeInventoryActionResult: invalid ok")
-	assert(isInventoryActionKind(data.action), "RemoteProtocol.EncodeInventoryActionResult: invalid action")
-	assert(
-		data.reason == nil or (type(data.reason) == "string" and #data.reason > 0),
-		"RemoteProtocol.EncodeInventoryActionResult: invalid reason"
-	)
-	return {
-		v = RemoteProtocol.PAYLOAD_VERSION,
-		ok = data.ok,
-		action = data.action,
-		reason = data.reason,
-	}
-end
-
 -- Client: ตรวจ payload Inventory:ActionResult — คืน nil ถ้าไม่ผ่าน
 function RemoteProtocol.DecodeInventoryActionResult(payload: any): InventoryActionResultData?
-	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_ACTION_RESULT_KEYS) then
-		return nil
-	end
-	if payload.v == 8 and (payload.action == "equip" or payload.action == "unequip") then
-		return nil
-	end
-	if not supportedVersion(payload.v) then
+	if headerError(payload, INVENTORY_ACTION_RESULT_KEYS) then
 		return nil
 	end
 	if type(payload.ok) ~= "boolean" or not isInventoryActionKind(payload.action) then
@@ -979,6 +764,11 @@ function RemoteProtocol.DecodeInventoryActionResult(payload: any): InventoryActi
 		action = payload.action :: InventoryActionKind,
 		reason = payload.reason,
 	}
+end
+
+-- Server: ห่อผลการจัดการไอเทมเป็น payload Inventory:ActionResult
+function RemoteProtocol.EncodeInventoryActionResult(data: InventoryActionResultData): { [string]: any }
+	return encode(data, RemoteProtocol.DecodeInventoryActionResult, "InventoryActionResult")
 end
 
 local function copyEquipped(
@@ -1009,34 +799,9 @@ local function copyEquipped(
 	return result
 end
 
--- Server: ห่อข้อมูลกระเป๋า 3 ชนิด + อุปกรณ์ + เงิน เป็น payload Inventory:Snapshot
-function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { [string]: any }
-	assert(
-		isFiniteNonNegative(data.gold) and data.gold % 1 == 0,
-		"RemoteProtocol.EncodeInventorySnapshot: invalid gold"
-	)
-	assert(
-		isFiniteNonNegative(data.travelerCoins) and data.travelerCoins % 1 == 0,
-		"RemoteProtocol.EncodeInventorySnapshot: invalid travelerCoins"
-	)
-
-	return {
-		v = RemoteProtocol.PAYLOAD_VERSION,
-		personal = encodeBagSnapshot(data.personal, "personal"),
-		enchant = encodeBagSnapshot(data.enchant, "enchant"),
-		family = encodeBagSnapshot(data.family, "family"),
-		equipped = assert(copyEquipped(data.equipped, data.personal, data.enchant, data.family), "invalid equipment"),
-		gold = data.gold,
-		travelerCoins = data.travelerCoins,
-	}
-end
-
 -- Client: ตรวจ payload Inventory:Snapshot — คืน nil ถ้าไม่ผ่าน
 function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshotData?
-	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_SNAPSHOT_KEYS) then
-		return nil
-	end
-	if not supportedVersion(payload.v) then
+	if headerError(payload, INVENTORY_SNAPSHOT_KEYS) then
 		return nil
 	end
 	if not isFiniteNonNegative(payload.gold) or payload.gold % 1 ~= 0 then
@@ -1052,10 +817,7 @@ function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshot
 	if personal == nil or enchant == nil or family == nil then
 		return nil
 	end
-	if payload.v == 8 and payload.equipped ~= nil then
-		return nil
-	end
-	local equipped = if payload.v == 8 then {} else copyEquipped(payload.equipped, personal, enchant, family)
+	local equipped = copyEquipped(payload.equipped, personal, enchant, family)
 	if not equipped then
 		return nil
 	end
@@ -1070,33 +832,22 @@ function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshot
 	}
 end
 
--- Server: ห่อแจ้งเตือนผลดรอปเป็น payload Loot:Notice
-function RemoteProtocol.EncodeLootNotice(data: LootNoticeData): { [string]: any }
-	assert(type(data.granted) == "table", "RemoteProtocol.EncodeLootNotice: invalid granted")
-	assert(type(data.rejected) == "table", "RemoteProtocol.EncodeLootNotice: invalid rejected")
-
-	local grantedCopy: { LootGrantedPayload } = {}
-	for _, entry in data.granted do
-		table.insert(grantedCopy, { itemId = entry.itemId, count = entry.count })
+-- Server: ห่อข้อมูลกระเป๋า 3 ชนิด + อุปกรณ์ + เงิน เป็น payload Inventory:Snapshot
+function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { [string]: any }
+	local copy: { [string]: any } = table.clone(data :: any)
+	for bag in BAG_NAMES do
+		-- view ฝั่ง Server มีฟิลด์ภายในติดมา (เช่น malformedIndices) ส่งเฉพาะฟิลด์ใน payload
+		copy[bag] = {}
+		for key in BAG_SNAPSHOT_KEYS do
+			copy[bag][key] = (data :: any)[bag][key]
+		end
 	end
-	local rejectedCopy: { LootRejectedPayload } = {}
-	for _, entry in data.rejected do
-		table.insert(rejectedCopy, { itemId = entry.itemId, count = entry.count, reason = entry.reason })
-	end
-
-	return {
-		v = RemoteProtocol.PAYLOAD_VERSION,
-		granted = grantedCopy,
-		rejected = rejectedCopy,
-	}
+	return encode(copy, RemoteProtocol.DecodeInventorySnapshot, "InventorySnapshot")
 end
 
 -- Client: ตรวจ payload Loot:Notice — คืน nil ถ้าไม่ผ่าน
 function RemoteProtocol.DecodeLootNotice(payload: any): LootNoticeData?
-	if type(payload) ~= "table" or not hasOnlyKeys(payload, LOOT_NOTICE_KEYS) then
-		return nil
-	end
-	if not supportedVersion(payload.v) then
+	if headerError(payload, LOOT_NOTICE_KEYS) then
 		return nil
 	end
 	if type(payload.granted) ~= "table" or type(payload.rejected) ~= "table" then
@@ -1104,17 +855,23 @@ function RemoteProtocol.DecodeLootNotice(payload: any): LootNoticeData?
 	end
 
 	local granted: { LootGrantedPayload } = {}
-	for _, entry: any in ipairs(payload.granted) do
-		if type(entry) ~= "table" or type(entry.itemId) ~= "string" or type(entry.count) ~= "number" then
+	for index, entry in payload.granted do
+		if
+			index ~= #granted + 1
+			or type(entry) ~= "table"
+			or type(entry.itemId) ~= "string"
+			or type(entry.count) ~= "number"
+		then
 			return nil
 		end
 		table.insert(granted, { itemId = entry.itemId, count = entry.count })
 	end
 
 	local rejected: { LootRejectedPayload } = {}
-	for _, entry: any in ipairs(payload.rejected) do
+	for index, entry in payload.rejected do
 		if
-			type(entry) ~= "table"
+			index ~= #rejected + 1
+			or type(entry) ~= "table"
 			or type(entry.itemId) ~= "string"
 			or type(entry.count) ~= "number"
 			or type(entry.reason) ~= "string"
@@ -1128,6 +885,11 @@ function RemoteProtocol.DecodeLootNotice(payload: any): LootNoticeData?
 		granted = granted,
 		rejected = rejected,
 	}
+end
+
+-- Server: ห่อแจ้งเตือนผลดรอปเป็น payload Loot:Notice
+function RemoteProtocol.EncodeLootNotice(data: LootNoticeData): { [string]: any }
+	return encode(data, RemoteProtocol.DecodeLootNotice, "LootNotice")
 end
 
 -- Server: ห่อ snapshot เป็น payload (assert ถ้า snapshot ขาด field/ชนิดผิด = programmer error)
@@ -1145,20 +907,9 @@ end
 
 -- Client: ตรวจ payload snapshot ก่อนเก็บ — คืน nil ถ้าไม่ผ่าน (reject เงียบ ๆ)
 function RemoteProtocol.DecodeSnapshot(payload: any): Snapshot?
-	if type(payload) ~= "table" then
+	if headerError(payload, SNAPSHOT_KEYS) then
 		return nil
 	end
-
-	for key in pairs(payload) do
-		if key ~= "v" and (type(key) ~= "string" or SNAPSHOT_SCHEMA[key] == nil) then
-			return nil
-		end
-	end
-
-	if not supportedVersion(payload.v) then
-		return nil
-	end
-
 	local snapshot: { [string]: any } = {}
 	for field, expectedType in pairs(SNAPSHOT_SCHEMA) do
 		local value = payload[field]

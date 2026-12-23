@@ -9,13 +9,11 @@ end
 local function makeContext(
 	archetype: string,
 	candidates: { MonsterAI.TargetCandidate },
-	now: number,
-	hasAllyInBuffRadius: boolean?
+	now: number
 ): MonsterAI.StepContext
 	return {
 		now = now,
 		candidates = candidates,
-		hasAllyInBuffRadius = hasAllyInBuffRadius == true,
 		aggroRange = MonstersConfig.GLOBAL.AGGRO_RANGE,
 		leashRange = MonstersConfig.GLOBAL.LEASH_RANGE,
 		returnStopDistance = MonstersConfig.GLOBAL.RETURN_STOP_DISTANCE,
@@ -74,7 +72,7 @@ function suite.run()
 	check(dRangeKite.nextState == "Attack" and dRangeKite.attackTargetId == "p1")
 	check(dRangeKite.moveTarget ~= nil and dRangeKite.moveTarget.x < 0, "ranged must kite away from target")
 
-	-- 4) Support: บัฟเพื่อนเมื่อถึงคูลดาวน์และมีเพื่อนในรัศมี 25
+	-- 4) Support: ร่ายบัฟเมื่อครบคูลดาวน์แม้อยู่ตัวเดียว
 	local support: MonsterAI.MonsterSnapshot = {
 		archetype = "Support",
 		state = "Chase",
@@ -87,7 +85,7 @@ function suite.run()
 		nextBuffAt = 10,
 	}
 	local dSupportBuff =
-		MonsterAI.Step(support, makeContext("Support", { { id = "p1", x = 18, z = 0, alive = true } }, 10, true))
+		MonsterAI.Step(support, makeContext("Support", { { id = "p1", x = 18, z = 0, alive = true } }, 10))
 	check(dSupportBuff.castSupportBuff == true)
 
 	-- 5) Leash: มอนหรือเป้าไกลจากบ้านเกิน 80 → Return + resetHp = true

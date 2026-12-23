@@ -467,36 +467,21 @@ function InventoryModel.BuildView(
 	maxSlots: number?,
 	maxWeight: number?
 ): InventoryView
+	local usage = InventoryModel.ComputeUsage(entries, itemsConfig)
 	local items: { InventoryStack } = {}
-	local usedSlots = 0
-	local usedWeight = 0
-	local malformedIndices: { number } = {}
-	local defs = itemsConfig.DEFINITIONS
-
-	for index, entry in ipairs(entries) do
+	for _, entry in ipairs(entries) do
 		if InventoryModel.IsValidEntry(entry) then
-			usedSlots += 1
-			local def = defs[entry.itemId]
-			if def ~= nil then
-				usedWeight += def.weight * entry.count
-			end
-			table.insert(items, {
-				uid = entry.uid,
-				itemId = entry.itemId,
-				count = entry.count,
-			})
-		else
-			table.insert(malformedIndices, index)
+			table.insert(items, { uid = entry.uid, itemId = entry.itemId, count = entry.count })
 		end
 	end
 
 	return {
 		items = items,
-		usedSlots = usedSlots,
+		usedSlots = usage.usedSlots,
 		maxSlots = maxSlots,
-		usedWeight = usedWeight,
+		usedWeight = usage.usedWeight,
 		maxWeight = maxWeight,
-		malformedIndices = malformedIndices,
+		malformedIndices = usage.malformedIndices,
 	}
 end
 

@@ -36,7 +36,6 @@ export type MonsterSnapshot = {
 export type StepContext = {
 	now: number,
 	candidates: { TargetCandidate },
-	hasAllyInBuffRadius: boolean,
 	aggroRange: number,
 	leashRange: number,
 	returnStopDistance: number,
@@ -167,7 +166,8 @@ local function supportCombat(
 	distToTarget: number
 ): StepDecision
 	local decision = meleeCombat(monster, target, ctx, distToTarget)
-	if ctx.hasAllyInBuffRadius and ctx.now >= monster.nextBuffAt then
+	-- Support อยู่ในรัศมีบัฟของตัวเองเสมอ
+	if ctx.now >= monster.nextBuffAt then
 		decision.castSupportBuff = true
 	end
 	return decision

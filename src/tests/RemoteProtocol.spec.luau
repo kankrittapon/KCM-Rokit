@@ -206,12 +206,20 @@ function suite.run()
 	check(RemoteProtocol.DecodeInventorySnapshot(bad) == nil)
 	local legacy = table.clone(bad)
 	legacy.v = 8
-	local oldView = RemoteProtocol.DecodeInventorySnapshot(legacy)
-	check(oldView ~= nil and next(oldView.equipped) == nil)
+	check(RemoteProtocol.DecodeInventorySnapshot(legacy) == nil)
 	legacy.equipped = {}
 	check(RemoteProtocol.DecodeInventorySnapshot(legacy) == nil)
-	check(RemoteProtocol.ValidateInventorySortIntent({ v = 8, bag = "personal" }).ok)
+	local oldSort = RemoteProtocol.ValidateInventorySortIntent({ v = 8, bag = "personal" })
+	check(not oldSort.ok and oldSort.reason == "unsupported_version")
+	check(RemoteProtocol.ValidateInventorySortIntent({ v = 8, extra = true }).reason == "unexpected_field")
+	check(RemoteProtocol.DecodeInventoryActionResult({ v = 8, ok = false, action = "sort" }) == nil)
 	check(RemoteProtocol.DecodeInventoryActionResult({ v = 8, ok = false, action = "equip" }) == nil)
+	for _, field in { "maxSlots", "maxWeight" } do
+		local invalid = table.clone(invEnc)
+		invalid.personal = table.clone(invEnc.personal)
+		invalid.personal[field] = 0 / 0
+		check(not pcall(RemoteProtocol.EncodeInventorySnapshot, invalid))
+	end
 	local ring = invEnc.equipped.Ring2
 	for _, equipped in
 		{
@@ -341,6 +349,8 @@ function suite.run()
 	wrongType.crouching = 1
 	check(RemoteProtocol.DecodeSnapshot(wrongType) == nil)
 	local wrongVersion = RemoteProtocol.EncodeSnapshot(snapshot)
+	wrongVersion.v = 8
+	check(RemoteProtocol.DecodeSnapshot(wrongVersion) == nil)
 	wrongVersion.v = 2
 	check(RemoteProtocol.DecodeSnapshot(wrongVersion) == nil)
 

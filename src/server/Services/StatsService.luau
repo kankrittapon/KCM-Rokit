@@ -72,7 +72,7 @@ type RuntimeState = {
 	stamina: StaminaModelModule.State,
 	sprinting: boolean,
 	crouching: boolean,
-	attacking: boolean,
+	attackingUntil: number,
 	moveSpeed: number,
 	invulnerableUntil: number,
 	characterConnection: RBXScriptConnection?,
@@ -264,6 +264,7 @@ function StatsService:_bindHumanoid(state: RuntimeState, humanoid: Humanoid)
 			return
 		end
 		state.currentHp = 0
+		state.attackingUntil = 0
 		state.invulnerableUntil = 0
 		state.crouching = false
 		if state.sprinting then
@@ -287,6 +288,7 @@ function StatsService:_onCharacterAdded(state: RuntimeState, character: Model)
 	-- ตาย/เกิดใหม่ → กลับเป็นยืนและฟื้น HP/MP เต็ม (ไม่มี passive regen ระหว่างเล่น — AGENT §1 ข้อ 4)
 	state.crouching = false
 	state.sprinting = false
+	state.attackingUntil = 0
 	state.currentHp = state.derived.maxHp
 	state.currentMp = state.derived.maxMp
 
@@ -339,7 +341,7 @@ function StatsService:AttachPlayer(player: Player, data: PlayerData.PlayerData)
 		stamina = StaminaModel:New(derived.maxStamina),
 		sprinting = false,
 		crouching = false,
-		attacking = false,
+		attackingUntil = 0,
 		moveSpeed = Balance.Movement.WALK_SPEED,
 		invulnerableUntil = 0,
 		characterConnection = nil,
@@ -405,7 +407,7 @@ function StatsService:GetState(player: Player): RuntimeSnapshot?
 		exhausted = state.stamina.exhausted,
 		sprinting = state.sprinting,
 		crouching = state.crouching,
-		attacking = state.attacking,
+		attacking = os.clock() < state.attackingUntil,
 		moveSpeed = state.moveSpeed,
 		ap = state.derived.ap,
 		dp = state.derived.dp,
@@ -618,13 +620,11 @@ function StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
 	return true
 end
 
-function StatsService:SetAttacking(player: Player, attacking: boolean): boolean
+function StatsService:MarkBasicAttack(player: Player)
 	local state = states[player]
-	if state == nil then
-		return false
+	if state and state.currentHp > 0 then
+		state.attackingUntil = os.clock() + Balance.Stamina.ATTACK_WINDOW_SECONDS
 	end
-	state.attacking = attacking
-	return true
 end
 
 -- ให้ช่วงไม่โดนดาเมจหลังเกิดใหม่ (หลุดทันทีเมื่อโจมตีหรือครบเวลา)
@@ -674,6 +674,9 @@ function StatsService:DamagePlayer(player: Player, amount: number): boolean
 	end
 
 	state.currentHp = math.max(0, state.currentHp - amount)
+	if state.currentHp == 0 then
+		state.attackingUntil = 0
+	end
 	self:_syncHealth(state)
 	return true
 end
@@ -712,7 +715,7 @@ function StatsService:_tick(dt: number)
 				state.sprinting = false
 			end
 		else
-			StaminaModel:Tick(state.stamina, dt, state.attacking)
+			StaminaModel:Tick(state.stamina, dt, now < state.attackingUntil)
 		end
 
 		self:_syncWalkSpeed(state, now)

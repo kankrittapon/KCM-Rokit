@@ -532,8 +532,7 @@ function suite.run()
 	check(RemoteProtocol.DecodeRespawnOptions(payload) == nil)
 	payload.reviveItemName, payload.reviveItemRequired, payload.reviveItemOwned, payload.expLost = nil, nil, nil, nil
 	payload.v = 8
-	local legacy = RemoteProtocol.DecodeRespawnOptions(payload)
-	check(legacy ~= nil and legacy.reviveItemRequired == 0)
+	check(RemoteProtocol.DecodeRespawnOptions(payload) == nil)
 	check(not RemoteProtocol.ValidateRespawnChooseIntent({ v = v, choice = "DeathPoint", expLost = 100 }).ok)
 
 	ctx.advance(WorldConfig.RESPAWN_WAIT_DEATH_POINT - 1)
@@ -769,7 +768,6 @@ function suite.run()
 	local decision = MonsterAI.Step(chasingMonster, {
 		now = 10,
 		candidates = { safeCandidate },
-		hasAllyInBuffRadius = false,
 		aggroRange = 40,
 		leashRange = 80,
 		returnStopDistance = 3,

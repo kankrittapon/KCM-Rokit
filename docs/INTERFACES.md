@@ -3,7 +3,7 @@
 > ไฟล์นี้คือ **สัญญาที่ทุก Agent ต้องถือปฏิบัติ** ตามกฎ *Do Not Break Interfaces* ใน `AGENT.md §11`
 > การเปลี่ยนชื่อฟังก์ชัน, พารามิเตอร์, payload หรือ schema ในไฟล์นี้ **ต้องอัปเดตไฟล์นี้ใน commit เดียวกันเสมอ**
 
-**สถานะของเอกสาร:** v0.6 (Core Services + Remote/Controller layer: DataService, StatsService, PlayerService, CombatService, RemoteService, controllers ใน `src/client/Controllers/`)
+**สถานะของเอกสาร:** v0.7 (Core Services + Remote/Controller layer: DataService, StatsService, PlayerService, CombatService, RemoteService, controllers ใน `src/client/Controllers/`)
 **อัปเดตล่าสุด:** 2026-12-23
 
 ---
@@ -143,7 +143,7 @@ StatsService:CanSprint(player: Player): boolean
 StatsService:IsCrouching(player: Player): boolean
 StatsService:SetCrouching(player: Player, crouching: boolean): boolean
 StatsService:SetSprinting(player: Player, sprinting: boolean): boolean
-StatsService:SetAttacking(player: Player, attacking: boolean): boolean
+StatsService:MarkBasicAttack(player: Player) -- เริ่มนับช่วง attacking ใหม่เมื่อ Server รับการตีปกติ รวมตีพลาด (BALANCE §2.1.4)
 StatsService:ConsumeStamina(player: Player, action: "Dodge" | "MobilitySkill", mobilityCost: number?): boolean
 StatsService:DamagePlayer(player: Player, amount: number): boolean
 StatsService:GrantSpawnProtection(player: Player, durationSeconds: number): boolean
@@ -200,9 +200,6 @@ type AttackResult = {
 ```lua
 MonsterService:HandlePlayerBasicAttack(player: Player, targetId: string): (boolean, string?)
 MonsterService:ApplyPlayerAttack(player: Player, targetId: string, options?): (boolean, string?)
-MonsterService:GetMonsterSnapshot(targetId: string): { [string]: any }?
-MonsterService:GetMonsterCount(): number
-MonsterService:GetAverageTickMs(): number
 ```
 
 - Spawn มอนสเตอร์เป็นฝูงจาก `Config/Monsters.SPAWN_ZONES` (4 archetype: `Melee`, `Ranged`, `Support`, `MiniBoss`) จำกัดสูงสุด `MAX_MONSTERS_PER_SERVER = 200` · แชร์ template `Model` ต่อ archetype (clone) พร้อม `Humanoid:MoveTo()` + `SetNetworkOwner(nil)` และแถบ HP (`BillboardGui`)
@@ -336,7 +333,7 @@ InventoryService:ConsumeReviveItem(player: Player, payment: { paid: boolean }): 
 
 ### 3.3 กฎที่บังคับทุก Remote (AGENT §5, §8)
 
-รุ่นนี้ส่ง v9 รับข้อมูลรูปแบบเดิม v8 ได้อีกหนึ่งรุ่นตาม §7 โดย snapshot v8 ไม่มี equipped และถอดรหัสเป็นตารางว่าง ส่วน intent และ action ใหม่ของอุปกรณ์ใช้ v9 เท่านั้น
+Client และ Server ใช้โค้ดชุดเดียวกัน รับเฉพาะ v9 รวมถึง snapshot และตัวเลือกเกิดใหม่ ปฏิเสธ v8 ทุกกรณี ตัวตรวจ intent ตรวจตาราง → ฟิลด์ที่อนุญาต → รุ่น ถ้ารุ่นไม่ตรงคืน `unsupported_version` ส่วน Decode คืน `nil`
 
 1. ต้องมี **rate limit** ต่อผู้เล่นต่อ remote (ค่าอยู่ใน `docs/BALANCE.md §12`)
 2. ต้องมี **server-side validation**: ชนิดข้อมูล, ช่วงค่า, ระยะทาง, สถานะตัวละคร, จำนวนเงิน/ไอเทม
@@ -363,7 +360,7 @@ InventoryService:ConsumeReviveItem(player: Player, payment: { paid: boolean }): 
 | `UnequipIntent` | `Equipment:UnequipIntent` | RE | C→S | `{ v = 9, slot }` | capacity 6, refill 3/s | เฉพาะ 2 field นี้ · slot เป็น key ของ `Equipment.BY_ID` · loaded · rate limit แยกจาก Equip → `InventoryService:Unequip` |
 | `InventoryActionResult` | `Inventory:ActionResult` | RE | S→C | `{ v = 9, ok, action: "move" \| "discard" \| "split" \| "sort" \| "equip" \| "unequip", reason? }` | ส่งเฉพาะ `ok = false` เมื่อย้าย/ทิ้ง/แบ่ง/จัดเรียง/ใส่/ถอดล้มเหลว · ดูผลสำเร็จจาก snapshot · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventoryActionResult` เพื่อแสดงเหตุผล (เช่น ช่องเต็ม / น้ำหนักเกิน / ตาย) |
 | `LootNotice` | `Loot:Notice` | RE | S→C | `{ v = 9, granted: { { itemId, count } }, rejected: { { itemId, count, reason } } }` | ส่งเมื่อฆ่ามอนแล้วมีของดรอป · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeLootNotice` ก่อนแสดงข้อความสั้น ๆ (payload เสีย = ignore) |
-| `RespawnOptions` | `Respawn:Options` | RE | S→C | `{ v = 9, deathPointAvailable, deathPointReason, deathPointWait, reviveItemName, reviveItemRequired, reviveItemOwned, expLost, safeZoneName, safeZoneWait, villageName, villageWait, autoTimeout }` | ส่งเจ้าของเมื่อตายและเมื่อหินไม่พอตอนเลือก เวลาทั้งหมดเป็นวินาทีที่เหลือ | `DecodeRespawnOptions` ตรวจชื่อ 1–64 ไบต์ จำนวนที่ใช้เป็นจำนวนเต็มบวก จำนวนที่มีและ EXP ที่เสียเป็นจำนวนเต็ม ≥ 0 ถ้าไม่มีตำแหน่งหรือหินไม่พอปิดปุ่มด้วย `no_ground_position` หรือ `no_revive_item` ตามลำดับ รุ่น v8 ไม่มี 4 ฟิลด์ใหม่ ถอดเป็นชื่อว่างและค่า 0 เพื่อแสดงแบบเดิม |
+| `RespawnOptions` | `Respawn:Options` | RE | S→C | `{ v = 9, deathPointAvailable, deathPointReason, deathPointWait, reviveItemName, reviveItemRequired, reviveItemOwned, expLost, safeZoneName, safeZoneWait, villageName, villageWait, autoTimeout }` | ส่งเจ้าของเมื่อตายและเมื่อหินไม่พอตอนเลือก เวลาทั้งหมดเป็นวินาทีที่เหลือ | `DecodeRespawnOptions` ตรวจชื่อ 1–64 ไบต์ จำนวนที่ใช้เป็นจำนวนเต็มบวก จำนวนที่มีและ EXP ที่เสียเป็นจำนวนเต็ม ≥ 0 ถ้าไม่มีตำแหน่งหรือหินไม่พอปิดปุ่มด้วย `no_ground_position` หรือ `no_revive_item` ตามลำดับ |
 | `RespawnChooseIntent` | `Respawn:ChooseIntent` | RE | C→S | `{ v = 9, choice = "DeathPoint" \| "SafeZone" \| "Village" }` | capacity 4, refill 1/s | ตารางต้องมีแค่ `v`, `choice` (ห้ามส่งพิกัด) · loaded · rate limit → `RespawnService:HandleRespawnChoice` (ตรวจว่าตายอยู่จริง, ครบเวลารอ, ใช้ได้ครั้งเดียว) |
 | `CloseOnHitIntent` | `Settings:CloseOnHitIntent` | RE | C→S | `{ v = 9, enabled = boolean }` | capacity 6, refill 3/s | ตารางต้องมีแค่ `v`, `enabled` — `v == 9`, `enabled` เป็น boolean · loaded · rate limit → `PlayerService:SetCloseOnHit` (บันทึก `profile.closeOnHit`, MarkDirty และตั้ง `player:SetAttribute("CloseOnHit", enabled)`) |
 | `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 9, level, exp, skillPoints, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
@@ -478,4 +475,4 @@ export type Transaction = {
 เมื่อต้องเปลี่ยน interface ใด ๆ ในไฟล์นี้:
 1. อัปเดต `INTERFACES.md` **ใน commit เดียวกัน** กับโค้ด
 2. bump version ของเอกสาร (ด้านบน) + ระบุใน commit message ว่า `interface:`
-3. ถ้าเป็น breaking change ต่อ remote: bump `v` ใน envelope และรองรับทั้งสอง version อย่างน้อย 1 release
+3. ถ้าเป็น breaking change ต่อ remote: bump `v` ใน envelope และรองรับทั้งสอง version อย่างน้อย 1 release (ก่อนเปิดเกมจริงรับเฉพาะรุ่นปัจจุบัน)

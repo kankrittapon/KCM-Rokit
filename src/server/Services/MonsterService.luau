@@ -79,8 +79,6 @@ local lastPlayerAttackAt: { [Player]: number } = {}
 local cancelTick: (() -> ())? = nil
 local removingConn: RBXScriptConnection? = nil
 local nextIdCounter = 0
-local tickTimeSumMs = 0
-local tickSamples = 0
 
 local function buildTemplate(archetype: string, cfg: MonstersConfig.ArchetypeConfig): Model
 	local model = Instance.new("Model")
@@ -398,24 +396,6 @@ function MonsterService:_applySupportBuff(caster: MonsterRecord, now: number)
 	end
 end
 
-function MonsterService:_hasAllyInBuffRadius(caster: MonsterRecord): boolean
-	local cfg = MonstersConfig.ARCHETYPES[caster.archetype]
-	if cfg.buffRadius == nil then
-		return false
-	end
-	local radiusSq = cfg.buffRadius * cfg.buffRadius
-	for _, ally in monsterList do
-		if ally.zoneId == caster.zoneId and ally.state ~= "Dead" then
-			local dx = ally.x - caster.x
-			local dz = ally.z - caster.z
-			if dx * dx + dz * dz <= radiusSq then
-				return true
-			end
-		end
-	end
-	return false
-end
-
 function MonsterService:_faceTarget(record: MonsterRecord, targetX: number, targetZ: number)
 	local pos = record.rootPart.Position
 	local dx = targetX - pos.X
@@ -486,8 +466,7 @@ function MonsterService:_respawn(record: MonsterRecord, now: number)
 end
 
 function MonsterService:_tick(_dt: number)
-	local t0 = os.clock()
-	local now = t0
+	local now = os.clock()
 
 	-- เก็บตำแหน่งผู้เล่นที่มีชีวิตครั้งเดียวต่อ tick
 	local candidates: { MonsterAI.TargetCandidate } = {}
@@ -541,7 +520,6 @@ function MonsterService:_tick(_dt: number)
 		}, {
 			now = now,
 			candidates = candidates,
-			hasAllyInBuffRadius = archCfg.buffRadius ~= nil and self:_hasAllyInBuffRadius(record),
 			aggroRange = globalCfg.AGGRO_RANGE,
 			leashRange = globalCfg.LEASH_RANGE,
 			returnStopDistance = globalCfg.RETURN_STOP_DISTANCE,
@@ -587,9 +565,6 @@ function MonsterService:_tick(_dt: number)
 			updateMonsterVisual(record, now)
 		end
 	end
-
-	tickTimeSumMs += (os.clock() - t0) * 1000
-	tickSamples += 1
 end
 
 -- ใช้ร่วมกันทั้ง Basic Attack และสกิลในอนาคต (Server-only) — อ่าน stat ผู้เล่นจาก StatsService:GetDerivedStats
@@ -711,44 +686,11 @@ function MonsterService:HandlePlayerBasicAttack(player: Player, targetId: string
 	end
 
 	lastPlayerAttackAt[player] = now
-	return self:ApplyPlayerAttack(player, targetId)
-end
-
-function MonsterService:GetMonsterSnapshot(targetId: string): { [string]: any }?
-	local record = monstersById[targetId]
-	if record == nil then
-		return nil
+	local ok, reason = self:ApplyPlayerAttack(player, targetId)
+	if ok then
+		statsService:MarkBasicAttack(player) -- รวมการตีพลาด
 	end
-	local now = os.clock()
-	local pos = record.rootPart.Position
-	return {
-		id = record.id,
-		zoneId = record.zoneId,
-		archetype = record.archetype,
-		level = record.level,
-		hp = record.hp,
-		maxHp = record.maxHp,
-		atk = record.modifiers:Evaluate("atk", record.baseAtk, now),
-		baseAtk = record.baseAtk,
-		def = record.def,
-		state = record.state,
-		x = pos.X,
-		z = pos.Z,
-		homeX = record.homeX,
-		homeZ = record.homeZ,
-		atkBuffed = record.modifiers:Get(SUPPORT_BUFF_ID) ~= nil,
-	}
-end
-
-function MonsterService:GetMonsterCount(): number
-	return #monsterList
-end
-
-function MonsterService:GetAverageTickMs(): number
-	if tickSamples == 0 then
-		return 0
-	end
-	return tickTimeSumMs / tickSamples
+	return ok, reason
 end
 
 return MonsterService

@@ -98,6 +98,12 @@ local function validate()
 		"ค่าไม่น้อยกว่า MOVE_SPEED_MIN"
 	)
 	check(
+		"Stamina.ATTACK_WINDOW_SECONDS",
+		stamina.ATTACK_WINDOW_SECONDS,
+		stamina.ATTACK_WINDOW_SECONDS > Config.Character.BASIC_ATTACK_COOLDOWN,
+		"ค่าที่มากกว่าคูลดาวน์ตีปกติ"
+	)
+	check(
 		"Stamina.COST_MOBILITY_SKILL_MAX",
 		stamina.COST_MOBILITY_SKILL_MAX,
 		stamina.COST_MOBILITY_SKILL_MAX >= stamina.COST_MOBILITY_SKILL_MIN,

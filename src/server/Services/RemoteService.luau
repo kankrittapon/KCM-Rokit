@@ -3,8 +3,7 @@
 	RemoteService — รับ intent จาก Client + ส่ง StatsSnapshot (docs/INTERFACES.md §3.4)
 
 	- Remote ทุกตัวมาจาก src/shared/Net/Remotes.luau เท่านั้น (สร้างครั้งเดียวใน Init)
-	- Client ส่งได้แค่ intent (boolean / intent ว่าง) — Server ตรวจตามลำดับ:
-	  type ของ argument -> ผู้เล่น loaded แล้ว -> rate limit -> เรียก StatsService
+	- Server ตรวจ payload → โหลดข้อมูลแล้ว → rate limit → เรียก Service
 	- reject เงียบ ๆ + log ผ่าน Logger (AntiCheatService ยังเป็น planned — เมื่อมีแล้วให้ย้าย logging ไปที่นั่น)
 	- StatsSnapshot ส่งผ่าน Scheduler.every ตาม BALANCE.Net.SNAPSHOT_INTERVAL_SECONDS
 	  เฉพาะเมื่อค่าเปลี่ยน — FireClient เฉพาะเจ้าของข้อมูล
@@ -36,23 +35,47 @@ local inventoryService: any = nil
 local playerService: any = nil
 local remotes: Remotes.RemoteMap? = nil
 local connections: { RBXScriptConnection } = {}
-local sprintLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local crouchLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local dodgeLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local basicAttackLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local respawnChooseLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local inventoryMoveLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local inventoryDiscardLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local inventorySplitLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local inventorySortLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
-local equipLimiter = RateLimiterModule.new()
-local unequipLimiter = RateLimiterModule.new()
-local closeOnHitLimiter = RateLimiterModule.new()
+local limiters: { RateLimiterModule.RateLimiter } = {}
 local lastSnapshots: { [Player]: RemoteProtocol.Snapshot } = {}
 local cancelSnapshotTick: (() -> ())? = nil
 
-local function userKey(player: Player): string
-	return tostring(player.UserId)
+local function reject(player: Player, remoteName: string, reason: string)
+	log.warn("remote rejected", { userId = player.UserId, remote = remoteName, reason = reason })
+end
+
+local function bind(
+	key: Remotes.RemoteKey,
+	service: any,
+	limit: RateLimiterModule.Limit,
+	validate: (any) -> any,
+	handle: (Player, any) -> (boolean, string?),
+	quiet: { [string]: boolean }?
+)
+	local limiter = RateLimiterModule.new()
+	table.insert(limiters, limiter)
+	local remote = (remotes :: Remotes.RemoteMap)[key]
+	local name = Remotes.Names[key]
+	table.insert(
+		connections,
+		remote.OnServerEvent:Connect(function(player: Player, payload: any)
+			local intent = validate(payload)
+			if not intent.ok then
+				return reject(player, name, intent.reason or "invalid_payload")
+			end
+			if statsService:GetState(player) == nil or service == nil then
+				return reject(player, name, "not_loaded")
+			end
+			-- ให้หยุดวิ่งและลุกยืนได้เสมอ แม้ใช้ token หมดแล้ว
+			local stopping = intent.sprinting == false or intent.crouching == false
+			if not stopping and not limiter:Check(tostring(player.UserId), limit, os.clock()) then
+				return reject(player, name, "rate_limited")
+			end
+			local ok, reason = handle(player, intent)
+			if not ok and reason and not (quiet and quiet[reason]) then
+				reject(player, name, reason)
+			end
+		end)
+	)
 end
 
 function RemoteService:Init()
@@ -78,79 +101,119 @@ function RemoteService:Start()
 		return
 	end
 
-	local map = remotes :: Remotes.RemoteMap
-
-	table.insert(
-		connections,
-		map.SprintIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onSprintIntent(player, payload)
-		end)
+	local limits = Balance.Net.RATE_LIMITS
+	bind(
+		"SprintIntent",
+		statsService,
+		limits.SPRINT_INTENT,
+		RemoteProtocol.ValidateSprintIntent,
+		function(player, intent)
+			return statsService:SetSprinting(player, intent.sprinting), nil
+		end
 	)
-	table.insert(
-		connections,
-		map.CrouchIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onCrouchIntent(player, payload)
-		end)
+	bind(
+		"CrouchIntent",
+		statsService,
+		limits.CROUCH_INTENT,
+		RemoteProtocol.ValidateCrouchIntent,
+		function(player, intent)
+			return statsService:SetCrouching(player, intent.crouching), nil
+		end
 	)
-	table.insert(
-		connections,
-		map.DodgeIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onDodgeIntent(player, payload)
-		end)
+	bind("DodgeIntent", statsService, limits.DODGE_INTENT, RemoteProtocol.ValidateDodgeIntent, function(player, intent)
+		local approved = statsService:ConsumeStamina(player, "Dodge")
+		if approved then
+			local style: RemoteProtocol.DodgeStyle = if statsService:IsCrouching(player) then "Roll" else "Step"
+			local map = remotes :: Remotes.RemoteMap
+			map.DodgeApproved:FireClient(player, RemoteProtocol.EncodeDodgeApproved(intent.direction, style))
+		end
+		return approved, nil
+	end)
+	bind(
+		"BasicAttackIntent",
+		monsterService,
+		limits.BASIC_ATTACK_INTENT,
+		RemoteProtocol.ValidateBasicAttackIntent,
+		function(player, intent)
+			return monsterService:HandlePlayerBasicAttack(player, intent.targetId)
+		end,
+		{ cooldown = true, in_safe_zone = true }
 	)
-	table.insert(
-		connections,
-		map.BasicAttackIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onBasicAttackIntent(player, payload)
-		end)
+	bind(
+		"RespawnChooseIntent",
+		respawnService,
+		limits.RESPAWN_CHOOSE_INTENT,
+		RemoteProtocol.ValidateRespawnChooseIntent,
+		function(player, intent)
+			return respawnService:HandleRespawnChoice(player, intent.choice)
+		end
 	)
-	table.insert(
-		connections,
-		map.RespawnChooseIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onRespawnChooseIntent(player, payload)
-		end)
+	bind(
+		"InventoryMoveIntent",
+		inventoryService,
+		limits.INVENTORY_MOVE_INTENT,
+		RemoteProtocol.ValidateInventoryMoveIntent,
+		function(player, intent)
+			return inventoryService:MoveItem(player, intent.uid, intent.from, intent.to)
+		end,
+		{ inventory_full = true, overweight = true }
 	)
-	table.insert(
-		connections,
-		map.InventoryMoveIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onInventoryMoveIntent(player, payload)
-		end)
+	bind(
+		"InventoryDiscardIntent",
+		inventoryService,
+		limits.INVENTORY_DISCARD_INTENT,
+		RemoteProtocol.ValidateInventoryDiscardIntent,
+		function(player, intent)
+			return inventoryService:DiscardItem(player, intent.uid, intent.from)
+		end
 	)
-	table.insert(
-		connections,
-		map.InventoryDiscardIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onInventoryDiscardIntent(player, payload)
-		end)
+	bind(
+		"InventorySplitIntent",
+		inventoryService,
+		limits.INVENTORY_SPLIT_INTENT,
+		RemoteProtocol.ValidateInventorySplitIntent,
+		function(player, intent)
+			return inventoryService:SplitItem(player, intent.uid, intent.bag)
+		end,
+		{ inventory_full = true, invalid_count = true }
 	)
-	table.insert(
-		connections,
-		map.InventorySplitIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onInventorySplitIntent(player, payload)
-		end)
+	bind(
+		"InventorySortIntent",
+		inventoryService,
+		limits.INVENTORY_SORT_INTENT,
+		RemoteProtocol.ValidateInventorySortIntent,
+		function(player, intent)
+			return inventoryService:SortBag(player, intent.bag)
+		end
 	)
-	table.insert(
-		connections,
-		map.InventorySortIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onInventorySortIntent(player, payload)
-		end)
+	bind(
+		"EquipIntent",
+		inventoryService,
+		limits.EQUIP_INTENT,
+		RemoteProtocol.ValidateEquipIntent,
+		function(player, intent)
+			return inventoryService:Equip(player, intent.uid, intent.slot)
+		end,
+		{ inventory_full = true }
 	)
-	table.insert(
-		connections,
-		map.EquipIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onEquipmentIntent(player, RemoteProtocol.ValidateEquipIntent(payload), true)
-		end)
+	bind(
+		"UnequipIntent",
+		inventoryService,
+		limits.UNEQUIP_INTENT,
+		RemoteProtocol.ValidateUnequipIntent,
+		function(player, intent)
+			return inventoryService:Unequip(player, intent.slot)
+		end,
+		{ inventory_full = true }
 	)
-	table.insert(
-		connections,
-		map.UnequipIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onEquipmentIntent(player, RemoteProtocol.ValidateUnequipIntent(payload), false)
-		end)
-	)
-	table.insert(
-		connections,
-		map.CloseOnHitIntent.OnServerEvent:Connect(function(player: Player, payload: any)
-			self:_onCloseOnHitIntent(player, payload)
-		end)
+	bind(
+		"CloseOnHitIntent",
+		playerService,
+		limits.SETTINGS_CLOSE_ON_HIT_INTENT,
+		RemoteProtocol.ValidateCloseOnHitIntent,
+		function(player, intent)
+			return playerService:SetCloseOnHit(player, intent.enabled)
+		end
 	)
 	table.insert(
 		connections,
@@ -176,333 +239,17 @@ function RemoteService:Stop()
 	end
 
 	table.clear(lastSnapshots)
-	sprintLimiter:Clear()
-	crouchLimiter:Clear()
-	dodgeLimiter:Clear()
-	basicAttackLimiter:Clear()
-	respawnChooseLimiter:Clear()
-	inventoryMoveLimiter:Clear()
-	inventoryDiscardLimiter:Clear()
-	inventorySplitLimiter:Clear()
-	inventorySortLimiter:Clear()
-	equipLimiter:Clear()
-	unequipLimiter:Clear()
-	closeOnHitLimiter:Clear()
+	for _, limiter in limiters do
+		limiter:Clear()
+	end
+	table.clear(limiters)
 end
 
 function RemoteService:_clearPlayer(player: Player)
 	lastSnapshots[player] = nil
-	local key = userKey(player)
-	sprintLimiter:Remove(key)
-	crouchLimiter:Remove(key)
-	dodgeLimiter:Remove(key)
-	basicAttackLimiter:Remove(key)
-	respawnChooseLimiter:Remove(key)
-	inventoryMoveLimiter:Remove(key)
-	inventoryDiscardLimiter:Remove(key)
-	inventorySplitLimiter:Remove(key)
-	inventorySortLimiter:Remove(key)
-	equipLimiter:Remove(key)
-	unequipLimiter:Remove(key)
-	closeOnHitLimiter:Remove(key)
-end
-
--- reject เงียบ ๆ ต่อ Client + log ฝั่ง Server เท่านั้น (ไม่ error กลับไปหา Client)
-function RemoteService:_reject(player: Player, remoteName: string, reason: string)
-	log.warn("remote rejected", { userId = player.UserId, remote = remoteName, reason = reason })
-end
-
--- ลำดับตรวจตาม INTERFACES §3.3: type -> loaded -> rate limit -> StatsService
-function RemoteService:_onSprintIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.SprintIntent
-
-	local validation = RemoteProtocol.ValidateSprintIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-
-	if statsService:GetState(player) == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.SPRINT_INTENT
-	-- ข้าม rate limit ตอนหยุดวิ่ง (sprinting == false) กันผู้เล่นค้างสถานะวิ่งจน Stamina หมด
-	if validation.sprinting and not sprintLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	statsService:SetSprinting(player, validation.sprinting :: boolean)
-end
-
-function RemoteService:_onCrouchIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.CrouchIntent
-
-	local validation = RemoteProtocol.ValidateCrouchIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-
-	if statsService:GetState(player) == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.CROUCH_INTENT
-	-- ข้าม rate limit ตอนลุกขึ้น (crouching == false) กันผู้เล่นค้างสถานะนั่งย่อ
-	if validation.crouching and not crouchLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	statsService:SetCrouching(player, validation.crouching :: boolean)
-end
-
-function RemoteService:_onDodgeIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.DodgeIntent
-
-	local validation = RemoteProtocol.ValidateDodgeIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-
-	if statsService:GetState(player) == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.DODGE_INTENT
-	if not dodgeLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	-- Stamina ไม่พอ/ติด Exhausted = ผลปกติของเกม (StatsService คืน false) — ไม่ต้องส่งกลับและไม่ต้อง log ว่า reject
-	local approved = statsService:ConsumeStamina(player, "Dodge")
-	if approved then
-		local map = remotes :: Remotes.RemoteMap
-		-- Server เลือกชนิดท่าเองจากสถานะนั่งย่อ (Client ห้ามส่งชนิดท่า)
-		local style: RemoteProtocol.DodgeStyle = if statsService:IsCrouching(player) then "Roll" else "Step"
-		map.DodgeApproved:FireClient(
-			player,
-			RemoteProtocol.EncodeDodgeApproved(validation.direction :: RemoteProtocol.DodgeDirection, style)
-		)
-	end
-end
-
-function RemoteService:_onBasicAttackIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.BasicAttackIntent
-
-	local validation = RemoteProtocol.ValidateBasicAttackIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-
-	if statsService:GetState(player) == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.BASIC_ATTACK_INTENT
-	if not basicAttackLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	local ok, reason = monsterService:HandlePlayerBasicAttack(player, validation.targetId :: string)
-	if not ok and reason ~= nil and reason ~= "cooldown" and reason ~= "in_safe_zone" then
-		self:_reject(player, remoteName, reason)
-	end
-end
-
-function RemoteService:_onRespawnChooseIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.RespawnChooseIntent
-
-	local validation = RemoteProtocol.ValidateRespawnChooseIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-
-	if statsService:GetState(player) == nil or respawnService == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.RESPAWN_CHOOSE_INTENT
-	if not respawnChooseLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	local ok, reason = respawnService:HandleRespawnChoice(player, validation.choice :: RemoteProtocol.RespawnChoice)
-	if not ok and reason ~= nil then
-		self:_reject(player, remoteName, reason)
-	end
-end
-
-function RemoteService:_onInventoryMoveIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.InventoryMoveIntent
-
-	local validation = RemoteProtocol.ValidateInventoryMoveIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-
-	if statsService:GetState(player) == nil or inventoryService == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.INVENTORY_MOVE_INTENT
-	if not inventoryMoveLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	local ok, reason = inventoryService:MoveItem(
-		player,
-		validation.uid :: string,
-		validation.from :: RemoteProtocol.BagName,
-		validation.to :: RemoteProtocol.BagName
-	)
-	if not ok and reason ~= nil and reason ~= "inventory_full" and reason ~= "overweight" then
-		self:_reject(player, remoteName, reason)
-	end
-end
-
-function RemoteService:_onInventoryDiscardIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.InventoryDiscardIntent
-
-	local validation = RemoteProtocol.ValidateInventoryDiscardIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-
-	if statsService:GetState(player) == nil or inventoryService == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.INVENTORY_DISCARD_INTENT
-	if not inventoryDiscardLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	local ok, reason =
-		inventoryService:DiscardItem(player, validation.uid :: string, validation.from :: RemoteProtocol.BagName)
-	if not ok and reason ~= nil then
-		self:_reject(player, remoteName, reason)
-	end
-end
-
-function RemoteService:_onInventorySplitIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.InventorySplitIntent
-	local validation = RemoteProtocol.ValidateInventorySplitIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-	if statsService:GetState(player) == nil or inventoryService == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.INVENTORY_SPLIT_INTENT
-	if not inventorySplitLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	local ok, reason =
-		inventoryService:SplitItem(player, validation.uid :: string, validation.bag :: RemoteProtocol.BagName)
-	if not ok and reason ~= nil and reason ~= "inventory_full" and reason ~= "invalid_count" then
-		self:_reject(player, remoteName, reason)
-	end
-end
-
-function RemoteService:_onEquipmentIntent(
-	player: Player,
-	validation: RemoteProtocol.EquipmentIntentValidation,
-	equip: boolean
-)
-	local name = if equip then Remotes.Names.EquipIntent else Remotes.Names.UnequipIntent
-	if not validation.ok then
-		self:_reject(player, name, validation.reason or "invalid_payload")
-		return
-	end
-	if statsService:GetState(player) == nil or inventoryService == nil then
-		self:_reject(player, name, "not_loaded")
-		return
-	end
-	local limiter = if equip then equipLimiter else unequipLimiter
-	local limit = if equip then Balance.Net.RATE_LIMITS.EQUIP_INTENT else Balance.Net.RATE_LIMITS.UNEQUIP_INTENT
-	if not limiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, name, "rate_limited")
-		return
-	end
-	local ok, reason
-	if equip then
-		ok, reason = inventoryService:Equip(player, validation.uid, validation.slot)
-	else
-		ok, reason = inventoryService:Unequip(player, validation.slot)
-	end
-	if not ok and reason and reason ~= "inventory_full" then
-		self:_reject(player, name, reason)
-	end
-end
-
-function RemoteService:_onInventorySortIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.InventorySortIntent
-	local validation = RemoteProtocol.ValidateInventorySortIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-	if statsService:GetState(player) == nil or inventoryService == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-
-	local limit = Balance.Net.RATE_LIMITS.INVENTORY_SORT_INTENT
-	if not inventorySortLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-
-	local ok, reason = inventoryService:SortBag(player, validation.bag :: RemoteProtocol.BagName)
-	if not ok and reason ~= nil then
-		self:_reject(player, remoteName, reason)
-	end
-end
-
-function RemoteService:_onCloseOnHitIntent(player: Player, payload: any)
-	local remoteName = Remotes.Names.CloseOnHitIntent
-	local validation = RemoteProtocol.ValidateCloseOnHitIntent(payload)
-	if not validation.ok then
-		self:_reject(player, remoteName, validation.reason or "invalid_payload")
-		return
-	end
-	if statsService:GetState(player) == nil or playerService == nil then
-		self:_reject(player, remoteName, "not_loaded")
-		return
-	end
-	local limit = Balance.Net.RATE_LIMITS.SETTINGS_CLOSE_ON_HIT_INTENT
-	if not closeOnHitLimiter:Check(userKey(player), limit, os.clock()) then
-		self:_reject(player, remoteName, "rate_limited")
-		return
-	end
-	local ok, reason = playerService:SetCloseOnHit(player, validation.enabled :: boolean)
-	if not ok and reason ~= nil then
-		self:_reject(player, remoteName, reason)
+	local key = tostring(player.UserId)
+	for _, limiter in limiters do
+		limiter:Remove(key)
 	end
 end
 

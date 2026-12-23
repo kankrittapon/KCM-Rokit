@@ -68,27 +68,13 @@ local function bagLimits(bag: InventoryModel.BagName, derived: any): (number?, n
 		return ItemsConfig.CHARACTER_INVENTORY_SLOTS, derived.maxWeight
 	elseif bag == "family" then
 		return ItemsConfig.FAMILY_INVENTORY_SLOTS, ItemsConfig.FAMILY_INVENTORY_MAX_WEIGHT
-	elseif bag == "enchant" then
-		return nil, nil
 	end
 	return nil, nil
 end
 
-local function toBagPayload(view: InventoryModel.InventoryView)
-	return {
-		items = view.items,
-		usedSlots = view.usedSlots,
-		maxSlots = view.maxSlots,
-		usedWeight = view.usedWeight,
-		maxWeight = view.maxWeight,
-	}
-end
+type Action = "move" | "discard" | "split" | "sort" | "equip" | "unequip"
 
-local function notifyFailure(
-	player: Player,
-	action: "move" | "discard" | "split" | "sort" | "equip" | "unequip",
-	reason: string
-)
+local function fail(player: Player, action: Action, reason: string): (boolean, string?)
 	if remoteService ~= nil then
 		remoteService:SendInventoryActionResult(player, {
 			ok = false,
@@ -96,6 +82,7 @@ local function notifyFailure(
 			reason = reason,
 		})
 	end
+	return false, reason
 end
 
 local function isPlayerAlive(player: Player): boolean
@@ -110,6 +97,20 @@ local function isPlayerAlive(player: Player): boolean
 		return true
 	end
 	return state.currentHp > 0
+end
+
+-- ด่านแรกของ ย้าย/ทิ้ง/แบ่ง/จัดเรียง: คืน profile, derived หรือเหตุผลที่ทำไม่ได้
+local function ready(player: Player, action: Action): (any, any, string?)
+	local profile = dataService:GetProfile(player)
+	local derived = statsService:GetDerivedStats(player)
+	if profile == nil or derived == nil then
+		return nil, nil, "not_loaded"
+	end
+	if not isPlayerAlive(player) then
+		fail(player, action, "dead")
+		return nil, nil, "dead"
+	end
+	return profile, derived, nil
 end
 
 function InventoryService:Init()
@@ -129,19 +130,10 @@ function InventoryService:GetFullView(player: Player): FullInventoryView?
 		return nil
 	end
 
-	local personalEntries = ensureBagTable(profile, "personal") :: { any }
-	local enchantEntries = ensureBagTable(profile, "enchant") :: { any }
-	local familyEntries = ensureBagTable(profile, "family") :: { any }
-
-	local personal =
-		InventoryModel.BuildView(personalEntries, ItemsConfig, ItemsConfig.CHARACTER_INVENTORY_SLOTS, derived.maxWeight)
-	local enchant = InventoryModel.BuildView(enchantEntries, ItemsConfig, nil, nil)
-	local family = InventoryModel.BuildView(
-		familyEntries,
-		ItemsConfig,
-		ItemsConfig.FAMILY_INVENTORY_SLOTS,
-		ItemsConfig.FAMILY_INVENTORY_MAX_WEIGHT
-	)
+	local function view(bag: InventoryModel.BagName): InventoryModel.InventoryView
+		return InventoryModel.BuildView(ensureBagTable(profile, bag) :: { any }, ItemsConfig, bagLimits(bag, derived))
+	end
+	local personal, enchant, family = view("personal"), view("enchant"), view("family")
 
 	local totalMalformed = #personal.malformedIndices + #enchant.malformedIndices + #family.malformedIndices
 	if totalMalformed > 0 then
@@ -181,14 +173,7 @@ function InventoryService:SyncPlayer(player: Player)
 	if full == nil then
 		return
 	end
-	remoteService:SendInventorySnapshot(player, {
-		personal = toBagPayload(full.personal),
-		enchant = toBagPayload(full.enchant),
-		family = toBagPayload(full.family),
-		equipped = full.equipped,
-		gold = full.gold,
-		travelerCoins = full.travelerCoins,
-	})
+	remoteService:SendInventorySnapshot(player, full)
 end
 
 function InventoryService:AddItem(player: Player, itemId: string, count: number, txType: string): (boolean, string?)
@@ -296,26 +281,18 @@ function InventoryService:MoveItem(
 	fromBag: InventoryModel.BagName,
 	toBag: InventoryModel.BagName
 ): (boolean, string?)
-	local profile = dataService:GetProfile(player)
-	local derived = statsService:GetDerivedStats(player)
-	if profile == nil or derived == nil then
-		return false, "not_loaded"
-	end
-
-	if not isPlayerAlive(player) then
-		notifyFailure(player, "move", "dead")
-		return false, "dead"
+	local profile, derived, blocked = ready(player, "move")
+	if blocked then
+		return false, blocked
 	end
 
 	if fromBag == toBag then
-		notifyFailure(player, "move", "same_bag")
-		return false, "same_bag"
+		return fail(player, "move", "same_bag")
 	end
 
 	local allowedPair = (fromBag == "personal" and toBag == "family") or (fromBag == "family" and toBag == "personal")
 	if not allowedPair then
-		notifyFailure(player, "move", "bag_not_allowed")
-		return false, "bag_not_allowed"
+		return fail(player, "move", "bag_not_allowed")
 	end
 
 	local sourceEntries = ensureBagTable(profile, fromBag) :: { any }
@@ -326,8 +303,7 @@ function InventoryService:MoveItem(
 		if type(entry) == "table" and entry.uid == uid and InventoryModel.IsValidEntry(entry) then
 			local def = ItemsConfig.DEFINITIONS[entry.itemId]
 			if def ~= nil and def.category == "Enchant" then
-				notifyFailure(player, "move", "bag_not_allowed")
-				return false, "bag_not_allowed"
+				return fail(player, "move", "bag_not_allowed")
 			end
 			break
 		end
@@ -346,9 +322,7 @@ function InventoryService:MoveItem(
 		counts
 	)
 	if not result.ok then
-		local reason = result.reason or "move_failed"
-		notifyFailure(player, "move", reason)
-		return false, reason
+		return fail(player, "move", result.reason or "move_failed")
 	end
 
 	dataService:MarkDirty(player)
@@ -370,32 +344,22 @@ function InventoryService:MoveItem(
 end
 
 function InventoryService:DiscardItem(player: Player, uid: string, fromBag: InventoryModel.BagName): (boolean, string?)
-	local profile = dataService:GetProfile(player)
-	local derived = statsService:GetDerivedStats(player)
-	if profile == nil or derived == nil then
-		return false, "not_loaded"
-	end
-
-	if not isPlayerAlive(player) then
-		notifyFailure(player, "discard", "dead")
-		return false, "dead"
+	local profile, _, blocked = ready(player, "discard")
+	if blocked then
+		return false, blocked
 	end
 
 	local entries = ensureBagTable(profile, fromBag)
 	if entries == nil then
-		notifyFailure(player, "discard", "invalid_bag")
-		return false, "invalid_bag"
+		return fail(player, "discard", "invalid_bag")
 	end
 
 	if (InventoryModel.CountUids(profile)[uid] or 0) > 1 then
-		notifyFailure(player, "discard", "malformed_entry")
-		return false, "malformed_entry"
+		return fail(player, "discard", "malformed_entry")
 	end
 	local result = InventoryModel.TryDiscardStack(entries, ItemsConfig, uid)
 	if not result.ok then
-		local reason = result.reason or "discard_failed"
-		notifyFailure(player, "discard", reason)
-		return false, reason
+		return fail(player, "discard", result.reason or "discard_failed")
 	end
 
 	dataService:MarkDirty(player)
@@ -411,36 +375,27 @@ function InventoryService:DiscardItem(player: Player, uid: string, fromBag: Inve
 end
 
 function InventoryService:SplitItem(player: Player, uid: string, bag: InventoryModel.BagName): (boolean, string?)
-	local profile = dataService:GetProfile(player)
-	local derived = statsService:GetDerivedStats(player)
-	if profile == nil or derived == nil then
-		return false, "not_loaded"
-	end
-	if not isPlayerAlive(player) then
-		notifyFailure(player, "split", "dead")
-		return false, "dead"
+	local profile, derived, blocked = ready(player, "split")
+	if blocked then
+		return false, blocked
 	end
 	if bag == "enchant" then
-		notifyFailure(player, "split", "bag_not_allowed")
-		return false, "bag_not_allowed"
+		return fail(player, "split", "bag_not_allowed")
 	end
 	local field = BAG_FIELDS[bag]
 	if field == nil or type(profile[field]) ~= "table" then
-		notifyFailure(player, "split", "invalid_bag")
-		return false, "invalid_bag"
+		return fail(player, "split", "invalid_bag")
 	end
 
 	local maxSlots = bagLimits(bag, derived)
 	local counts = InventoryModel.CountUids(profile)
 	if (counts[uid] or 0) > 1 then
-		notifyFailure(player, "split", "malformed_entry")
-		return false, "malformed_entry"
+		return fail(player, "split", "malformed_entry")
 	end
 	local entries, reason =
 		InventoryModel.TrySplitStack(profile[field], ItemsConfig, uid, maxSlots, uidGenerator(counts)())
 	if entries == nil then
-		notifyFailure(player, "split", reason :: string)
-		return false, reason
+		return fail(player, "split", reason :: string)
 	end
 
 	profile[field] = entries
@@ -452,18 +407,13 @@ function InventoryService:SplitItem(player: Player, uid: string, bag: InventoryM
 end
 
 function InventoryService:SortBag(player: Player, bag: InventoryModel.BagName): (boolean, string?)
-	local profile = dataService:GetProfile(player)
-	if profile == nil or statsService:GetDerivedStats(player) == nil then
-		return false, "not_loaded"
-	end
-	if not isPlayerAlive(player) then
-		notifyFailure(player, "sort", "dead")
-		return false, "dead"
+	local profile, _, blocked = ready(player, "sort")
+	if blocked then
+		return false, blocked
 	end
 	local field = BAG_FIELDS[bag]
 	if field == nil or type(profile[field]) ~= "table" then
-		notifyFailure(player, "sort", "invalid_bag")
-		return false, "invalid_bag"
+		return fail(player, "sort", "invalid_bag")
 	end
 
 	local sorted, transfers = InventoryModel.SortBag(profile[field], ItemsConfig, InventoryModel.CountUids(profile))
@@ -508,8 +458,7 @@ local function changeEquipment(
 		reason = EquipmentModel.TryChange(profile, slot, uid)
 	end
 	if reason then
-		notifyFailure(player, action, reason)
-		return false, reason
+		return fail(player, action, reason)
 	end
 
 	dataService:MarkDirty(player)

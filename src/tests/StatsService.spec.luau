@@ -327,6 +327,22 @@ function suite.run()
 	for _ = 1, 30 do
 		ctx.stepTick() -- ฟื้น Stamina ให้พ้น exhausted
 	end
+	-- ตีต่อเนื่องข้ามเวลาหมดของครั้งแรก ฟื้น 40/s จนครบเวลาครั้งล่าสุด แล้วกลับเป็น 120/s
+	local beforeAttack = statsService:GetState(player).currentStamina
+	statsService:MarkBasicAttack(player)
+	ctx.stepTick()
+	check(statsService:GetState(player).currentStamina == beforeAttack + 40 * 0.1)
+	local secondAttack = ctx.getNow() + Balance.Character.BASIC_ATTACK_COOLDOWN
+	ctx.setNow(secondAttack)
+	check(statsService:GetState(player).attacking)
+	statsService:MarkBasicAttack(player)
+	ctx.setNow(secondAttack + 0.5)
+	check(statsService:GetState(player).attacking)
+	ctx.setNow(secondAttack + Balance.Stamina.ATTACK_WINDOW_SECONDS)
+	check(not statsService:GetState(player).attacking)
+	ctx.stepTick()
+	check(statsService:GetState(player).currentStamina == beforeAttack + 40 * 0.1 + 120 * 0.1)
+
 	check(statsService:SetSprinting(player, true))
 	check(hum1Raw.WalkSpeed == Balance.Movement.SPRINT_SPEED)
 	check(statsService:SetCrouching(player, true))
@@ -338,7 +354,9 @@ function suite.run()
 	check(statsService:GetState(player).currentHp == hum1Raw.Health)
 	check(hum1Raw.Health == statsService:GetState(player).maxHp - 200)
 
+	statsService:MarkBasicAttack(player)
 	hum1Raw.Died:Fire()
+	check(not statsService:GetState(player).attacking)
 	check(not statsService:IsCrouching(player))
 	check(statsService:GetState(player).currentHp == 0)
 	check(statsService:AddModifier(player, { id = "respawn_buff", stat = "moveSpeed", kind = "mul", value = 1.25 }))
@@ -346,6 +364,7 @@ function suite.run()
 	local char2 = makeCharacter(hum2)
 	player.Character = char2
 	charAddedSignal:Fire(char2)
+	check(not statsService:GetState(player).attacking)
 	check(not statsService:IsCrouching(player))
 	check(hum2Raw.WalkSpeed == 20 and hum2Raw.writes == 1)
 	check(hum2Raw.Health == statsService:GetState(player).maxHp)

@@ -114,7 +114,11 @@ local function testDoubleKillNoDoubleLoot()
 		end,
 	}
 
+	local attacks = 0
 	local statsStub = {
+		MarkBasicAttack = function()
+			attacks += 1
+		end,
 		GetState = function()
 			return { currentHp = 1000 }
 		end,
@@ -128,7 +132,7 @@ local function testDoubleKillNoDoubleLoot()
 	}
 	local combatStub = {
 		ResolveAttack = function()
-			return { hit = true, crit = false, damage = 9999 }
+			return { hit = attacks > 0, crit = false, damage = if attacks > 0 then 9999 else 0 }
 		end,
 	}
 	local lootStub = {
@@ -245,7 +249,18 @@ local function testDoubleKillNoDoubleLoot()
 
 	-- หา id มอนตัวแรกที่เกิด (starter_test_zone_Melee_1)
 	local targetId = "starter_test_zone_Melee_1"
-	local player = { UserId = 7 }
+	local root = makeFakePart()
+	root.Position.Z = -6 -- พ้นเขตปลอดภัย แต่อยู่ในระยะตีมอนจำลองที่จุดกำเนิด
+	local player = { UserId = 7, Character = {
+		FindFirstChild = function()
+			return root
+		end,
+	} }
+
+	-- ตีพลาดยังนับเป็นการโจมตี แต่คำสั่งที่ติดคูลดาวน์ไม่ต่อเวลา
+	check(monsterService:HandlePlayerBasicAttack(player, targetId) and attacks == 1)
+	local accepted, reason = monsterService:HandlePlayerBasicAttack(player, targetId)
+	check(not accepted and reason == "cooldown" and attacks == 1)
 
 	-- ตีตายครั้งที่ 1 → ให้ EXP และดรอป 1 ครั้ง
 	local ok1 = monsterService:ApplyPlayerAttack(player, targetId)

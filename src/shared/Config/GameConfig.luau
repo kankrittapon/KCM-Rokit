@@ -64,6 +64,7 @@ return {
 	Stamina = { -- การใช้และฟื้นแรง
 		REGEN_IDLE_PER_SECOND = 120, -- ฟื้นเมื่อยืนหรือเดิน แต้ม/วินาที ≥ 0
 		REGEN_ATTACKING_PER_SECOND = 40, -- ฟื้นเมื่อตีปกติ แต้ม/วินาที ≥ 0
+		ATTACK_WINDOW_SECONDS = 1, -- PLACEHOLDER นับว่ากำลังตีหลัง Server รับการตีปกติล่าสุด วินาที > คูลดาวน์ตี
 		REGEN_DELAY_SECONDS = 0.8, -- รอก่อนเริ่มฟื้น วินาที ≥ 0
 		EXHAUSTED_RECOVERY_THRESHOLD_PCT = 20, -- ต้องฟื้นเกินค่านี้จึงหายหมดแรง 0 ถึงต่ำกว่า 100%
 		COST_SPRINT_PER_SECOND = 65, -- วิ่งใช้แรง แต้ม/วินาที ≥ 0
