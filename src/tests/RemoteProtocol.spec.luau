@@ -39,7 +39,7 @@ local suite = {}
 
 function suite.run()
 	local v = RemoteProtocol.PAYLOAD_VERSION
-	check(v == 6)
+	check(v == 7)
 	check(Balance.Net.SNAPSHOT_INTERVAL_SECONDS > 0)
 
 	-- SprintIntent: payload ถูกต้อง
@@ -196,6 +196,7 @@ function suite.run()
 			maxWeight = 500,
 		},
 		gold = 1250,
+		travelerCoins = 340,
 	})
 	local invDec = RemoteProtocol.DecodeInventorySnapshot(invEnc)
 	check(
@@ -204,8 +205,12 @@ function suite.run()
 			and invDec.enchant.maxSlots == nil
 			and invDec.family.maxWeight == 500
 			and invDec.gold == 1250
+			and invDec.travelerCoins == 340
 	)
 	check(RemoteProtocol.DecodeInventorySnapshot({ v = v, personal = "bad" }) == nil)
+	local badCoins = table.clone(invEnc)
+	badCoins.travelerCoins = -1
+	check(RemoteProtocol.DecodeInventorySnapshot(badCoins) == nil)
 
 	-- MoveIntent & DiscardIntent: ผ่าน + ปฏิเสธ payload แปลกปลอม
 	local moveOk =

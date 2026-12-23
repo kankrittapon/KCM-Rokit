@@ -25,6 +25,7 @@ export type FullInventoryView = {
 	enchant: InventoryModel.InventoryView,
 	family: InventoryModel.InventoryView,
 	gold: number,
+	travelerCoins: number,
 }
 
 local InventoryService = {
@@ -145,11 +146,15 @@ function InventoryService:GetFullView(player: Player): FullInventoryView?
 	end
 
 	local gold = if type(profile.gold) == "number" and profile.gold >= 0 then math.floor(profile.gold) else 0
+	local travelerCoins = if type(profile.travelerCoins) == "number" and profile.travelerCoins >= 0
+		then math.floor(profile.travelerCoins)
+		else 0
 	return {
 		personal = personal,
 		enchant = enchant,
 		family = family,
 		gold = gold,
+		travelerCoins = travelerCoins,
 	}
 end
 
@@ -174,6 +179,7 @@ function InventoryService:SyncPlayer(player: Player)
 		enchant = toBagPayload(full.enchant),
 		family = toBagPayload(full.family),
 		gold = full.gold,
+		travelerCoins = full.travelerCoins,
 	})
 end
 

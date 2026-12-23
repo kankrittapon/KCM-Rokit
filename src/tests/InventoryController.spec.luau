@@ -296,7 +296,13 @@ local function findChild(parent: any, name: string): any
 	return nil
 end
 
-local function makeSnap(personalItems: { any }, enchantItems: { any }, familyItems: { any }, gold: number)
+local function makeSnap(
+	personalItems: { any },
+	enchantItems: { any },
+	familyItems: { any },
+	gold: number,
+	travelerCoins: number?
+)
 	return RemoteProtocol.EncodeInventorySnapshot({
 		personal = {
 			items = personalItems,
@@ -320,6 +326,7 @@ local function makeSnap(personalItems: { any }, enchantItems: { any }, familyIte
 			maxWeight = 500,
 		},
 		gold = gold,
+		travelerCoins = travelerCoins or 0,
 	})
 end
 
@@ -349,18 +356,21 @@ local function run()
 	check(panel.Visible == true)
 	ctx.setFocusedTextBox(nil)
 
-	-- 2) Snapshot 3 กระเป๋า + เงิน Gold มีคอมมา + slot pool ไม่สร้างซ้ำ
+	-- 2) Snapshot 3 กระเป๋า + เงิน Gold & เหรียญนักเดินทาง มีคอมมา + slot pool ไม่สร้างซ้ำ
 	ctx.snapshotSignal:Fire(
 		makeSnap(
 			{ { uid = "u1", itemId = "monster_hide", count = 10 }, { uid = "u2", itemId = "sharp_fang", count = 1 } },
 			{ { uid = "e1", itemId = "enchant_stone", count = 2 } },
 			{ { uid = "f1", itemId = "guardian_core", count = 1 } },
-			12345
+			12345,
+			1500
 		)
 	)
 	local summaryRow = findChild(panel, "SummaryRow")
 	local goldLbl = findChild(summaryRow, "GoldLabel")
+	local coinsLbl = findChild(summaryRow, "TravelerCoinsLabel")
 	check(goldLbl.Text == "เงิน: 12,345 Gold")
+	check(coinsLbl.Text == "เหรียญนักเดินทาง: 1,500")
 
 	local grid = findChild(panel, "ItemGrid")
 	local slot1Before = findChild(grid, "Slot_1")

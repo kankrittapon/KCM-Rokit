@@ -254,7 +254,7 @@ RespawnService:IsPlayerDead(player: Player): boolean
 | Module | หน้าที่ |
 |---|---|
 | `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`InventorySnapshot`/`InventoryMoveIntent`/`InventoryDiscardIntent`/`InventoryActionResult`/`LootNotice`/`RespawnOptions`/`RespawnChooseIntent`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
-| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 6` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `ValidateRespawnChooseIntent`, `ValidateInventoryMoveIntent`, `ValidateInventoryDiscardIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `BuildRespawnChooseIntent`, `BuildInventoryMoveIntent`, `BuildInventoryDiscardIntent`, `EncodeDodgeApproved`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeInventorySnapshot`, `DecodeInventorySnapshot`, `EncodeInventoryActionResult`, `DecodeInventoryActionResult`, `EncodeLootNotice`, `DecodeLootNotice`, `EncodeRespawnOptions`, `DecodeRespawnOptions`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
+| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 7` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `ValidateRespawnChooseIntent`, `ValidateInventoryMoveIntent`, `ValidateInventoryDiscardIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `BuildRespawnChooseIntent`, `BuildInventoryMoveIntent`, `BuildInventoryDiscardIntent`, `EncodeDodgeApproved`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeInventorySnapshot`, `DecodeInventorySnapshot`, `EncodeInventoryActionResult`, `DecodeInventoryActionResult`, `EncodeLootNotice`, `DecodeLootNotice`, `EncodeRespawnOptions`, `DecodeRespawnOptions`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
 | `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
 - Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
@@ -274,7 +274,7 @@ RespawnService:IsPlayerDead(player: Player): boolean
 | `StatsController` | ฟัง `Stats:Snapshot` → ตรวจด้วย `RemoteProtocol.DecodeSnapshot` → เก็บ snapshot ล่าสุด (payload เสีย = ignore) | `GetSnapshot(): Snapshot?` |
 | `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint, Q = นั่งย่อแบบกดสลับ, กดทิศเบิ้ล WW/SS/DD/AA ภายใน 0.3s = ส่ง DodgeIntent พร้อมทิศ enum เมื่ออยู่บนพื้น และเคลื่อนที่ด้วย `LinearVelocity` เฉพาะเมื่อได้รับ `Movement:DodgeApproved` พร้อมชนิดท่า `"Step"\|"Roll"` จาก Server, ไม่รับ dodge ซ้อนระหว่างรออนุมัติ/กำลังหลบ, เก็บ constraint และรีเซ็ตนั่งย่อเมื่อตาย/ลบตัวละคร/Stop) | `SetSprinting(sprinting: boolean)`, `SetCrouching(crouching: boolean)`, `ToggleCrouch()`, `RequestDodge(direction)`, `GetLastDodgeStyle()` |
 | `CombatController` | รับคลิกซ้าย (`MouseButton1`) เลือกมอนสเตอร์ที่คลิกหรือใกล้สุดในระยะ `Balance.Character.BASIC_ATTACK_RANGE` ส่ง `Combat:BasicAttackIntent` และฟัง `Combat:HitResult` แสดงตัวเลขดาเมจลอย (`BillboardGui` แยกสี ปกติ/คริ/MISS) | `FindNearestMonsterId()`, `RequestBasicAttack(targetId)` |
-| `InventoryController` | กด `I` (ผ่าน `ContextActionService`) หรือแตะปุ่มบนจอเพื่อเปิด/ปิดหน้าต่างกระเป๋า 3 แท็บ (ส่วนตัว / ตีบวก / แฟมิลี่) แบบตาราง MMORPG พร้อมแถบน้ำหนัก, เงิน Gold, รายละเอียดไอเทม, ย้ายทั้งกอง, ยืนยันทิ้งทั้งกอง และแจ้งเตือนจาก `Loot:Notice` / `Inventory:ActionResult` | `Toggle()`, `SetOpen(isOpen)`, `SetActiveTab(tab)`, `SelectUid(uid)`, `RequestMoveSelected()`, `RequestDiscardSelected()`, `CancelDiscard()`, `GetSnapshot()` |
+| `InventoryController` | กด `I` (ผ่าน `ContextActionService`) หรือแตะปุ่มบนจอเพื่อเปิด/ปิดหน้าต่างกระเป๋า 3 แท็บ (ส่วนตัว / ตีบวก / แฟมิลี่) แบบตาราง MMORPG พร้อมแถบน้ำหนัก, เงิน Gold, ยอดเหรียญนักเดินทาง (แสดงอย่างเดียว), รายละเอียดไอเทม, ย้ายทั้งกอง, ยืนยันทิ้งทั้งกอง และแจ้งเตือนจาก `Loot:Notice` / `Inventory:ActionResult` | `Toggle()`, `SetOpen(isOpen)`, `SetActiveTab(tab)`, `SelectUid(uid)`, `RequestMoveSelected()`, `RequestDiscardSelected()`, `CancelDiscard()`, `GetSnapshot()` |
 | `RespawnController` | รับ `Respawn:Options` แสดงหน้าต่างเลือกจุดเกิด 3 ปุ่มภาษาไทยพร้อมชื่อสถานที่/เวลานับถอยหลัง/เหตุผลเมื่อปิด ส่ง `Respawn:ChooseIntent` และซ่อนทันทีเมื่อเกิดใหม่ | `IsVisible()` |
 
 > `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · UI แถบ Stamina, WalkSpeed ตอน sprint, แรงผลัก/ท่า Dodge และ MobilitySkill ยังไม่ทำ
@@ -316,7 +316,7 @@ RespawnService:IsPlayerDead(player: Player): boolean
 | `DodgeApproved` | `Movement:DodgeApproved` | RE | S→C | `{ v = 3, direction = "Forward" \| "Back" \| "Left" \| "Right", style = "Step" \| "Roll" }` | ส่งเฉพาะเมื่อ `ConsumeStamina("Dodge")` สำเร็จ · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeDodgeApproved` ก่อนเคลื่อนที่ด้วย `LinearVelocity` (`"Roll"` เมื่อนั่งย่อ, `"Step"` เมื่อยืน — payload เสีย = ignore) |
 | `BasicAttackIntent` | `Combat:BasicAttackIntent` | RE | C→S | `{ v = 5, targetId = string }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `targetId` — `v == 5`, `targetId` เป็น string 1..64 ตัวอักษร · loaded · rate limit → `MonsterService:HandlePlayerBasicAttack` (ตรวจเป้ามีจริง, ยังไม่ตาย, ระยะ, คูลดาวน์) |
 | `HitResult` | `Combat:HitResult` | RE | S→C | `{ v = 5, attackerId, targetId, damage, crit, miss }` | broadcast เมื่อเกิดการโจมตี (`FireAllClients` ใน core v1) | Client ตรวจด้วย `RemoteProtocol.DecodeHitResult` ก่อนแสดงตัวเลขดาเมจลอย (payload เสีย = ignore) |
-| `InventorySnapshot` | `Inventory:Snapshot` | RE | S→C | `{ v = 6, personal, enchant, family, gold }` (แต่ละกระเป๋า `{ items, usedSlots, maxSlots?, usedWeight, maxWeight? }`) | ส่งเมื่อโหลดเสร็จและเมื่อกระเป๋า/maxWeight เปลี่ยน · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventorySnapshot` (payload เสีย = ignore) |
+| `InventorySnapshot` | `Inventory:Snapshot` | RE | S→C | `{ v = 7, personal, enchant, family, gold, travelerCoins }` (แต่ละกระเป๋า `{ items, usedSlots, maxSlots?, usedWeight, maxWeight? }`) | ส่งเมื่อโหลดเสร็จและเมื่อกระเป๋า/maxWeight เปลี่ยน · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventorySnapshot` (payload เสีย = ignore) |
 | `InventoryMoveIntent` | `Inventory:MoveIntent` | RE | C→S | `{ v = 6, uid, from, to }` (ทั้งกองเท่านั้น) | capacity 6, refill 3/s | ตารางต้องมีแค่ `v`, `uid`, `from`, `to` · loaded · alive · rate limit → `InventoryService:MoveItem` (ย้ายได้เฉพาะ `personal ↔ family`, all-or-nothing, มี economy log) |
 | `InventoryDiscardIntent` | `Inventory:DiscardIntent` | RE | C→S | `{ v = 6, uid, from }` (ทั้งกองเท่านั้น) | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `uid`, `from` · loaded · alive · rate limit → `InventoryService:DiscardItem` (ห้ามทิ้งของไม่รู้จัก/เสีย, มี economy log) |
 | `InventoryActionResult` | `Inventory:ActionResult` | RE | S→C | `{ v = 6, ok, action: "move" \| "discard", reason? }` | ส่งเมื่อย้าย/ทิ้งล้มเหลว · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventoryActionResult` เพื่อแสดงเหตุผล (เช่น ช่องเต็ม / น้ำหนักเกิน / ตาย) |
@@ -343,7 +343,7 @@ RespawnService:IsPlayerDead(player: Player): boolean
 
 ## 4. Data Schema (PlayerData profile)
 
-> Schema ของ `DataService` — **มีโค้ดแล้วใน `src/shared/Types/PlayerData.luau`** (`SCHEMA_VERSION = 2`)
+> Schema ของ `DataService` — **มีโค้ดแล้วใน `src/shared/Types/PlayerData.luau`** (`SCHEMA_VERSION = 3`)
 > ค่า HP / MP / Stamina ปัจจุบัน, ค่า max และ `skillPoints` คงเหลือ **ไม่เก็บใน profile** — คำนวณจาก `level` + `stats` + `skillPointsSpent` ผ่าน `StatsService`/`StatsCalc`
 
 ```lua
@@ -354,7 +354,7 @@ export type SecondaryStats = {
 }
 
 export type PlayerData = {
-	schemaVersion: number,     -- ปัจจุบัน = 2 (v1→v2 เพิ่ม skillPointsSpent) — ต้อง bump ทุกครั้งที่แก้ schema
+	schemaVersion: number,     -- ปัจจุบัน = 3 (v1→v2 เพิ่ม skillPointsSpent, v2→v3 เพิ่ม travelerCoins) — ต้อง bump ทุกครั้งที่แก้ schema
 	createdAt: number,
 	lastSeenAt: number,
 	level: number,             -- 1..70 (BALANCE §1)
@@ -362,7 +362,8 @@ export type PlayerData = {
 	skillPointsSpent: number,  -- integer >= 0 (แต้มที่ใช้ไป; คงเหลือคำนวณจาก level และ SKILL_POINTS_PER_LEVEL)
 	stats: SecondaryStats,     -- ค่าเสริมเท่านั้น (BALANCE §2.1.2)
 	karma: number,
-	gold: number,              -- integer เท่านั้น (AGENT §7)
+	gold: number,              -- integer >= 0 (AGENT §7)
+	travelerCoins: number,     -- integer >= 0 ("เหรียญนักเดินทาง" — สกุลเงินพิเศษซื้อด้วย Robux, ค่าเริ่มต้น 0)
 	inventory: { any },
 	storage: { any },
 	family: { any },

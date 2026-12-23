@@ -76,6 +76,7 @@ local slotsLabel: TextLabel? = nil
 local weightLabel: TextLabel? = nil
 local weightBarFill: Frame? = nil
 local goldLabel: TextLabel? = nil
+local travelerCoinsLabel: TextLabel? = nil
 local gridFrame: ScrollingFrame? = nil
 local slotPool: { SlotWidget } = {}
 local detailInfoLabel: TextLabel? = nil
@@ -295,7 +296,14 @@ local function renderDetailPanel()
 end
 
 local function renderInventory()
-	if slotsLabel == nil or weightLabel == nil or weightBarFill == nil or goldLabel == nil or gridFrame == nil then
+	if
+		slotsLabel == nil
+		or weightLabel == nil
+		or weightBarFill == nil
+		or goldLabel == nil
+		or travelerCoinsLabel == nil
+		or gridFrame == nil
+	then
 		return
 	end
 
@@ -315,11 +323,16 @@ local function renderInventory()
 		weightLabel.Text = "น้ำหนัก: กำลังโหลด..."
 		weightBarFill.Size = UDim2.fromScale(0, 1)
 		goldLabel.Text = "เงิน: 0 Gold"
+		travelerCoinsLabel.Text = "เหรียญนักเดินทาง: 0"
 		renderDetailPanel()
 		return
 	end
 
 	goldLabel.Text = string.format("เงิน: %s Gold", InventoryModel.FormatGold(snap.gold))
+	travelerCoinsLabel.Text = string.format(
+		"เหรียญนักเดินทาง: %s",
+		InventoryModel.FormatGold(snap.travelerCoins)
+	)
 
 	local bag = getActiveBag() :: RemoteProtocol.BagSnapshotPayload
 
@@ -553,23 +566,28 @@ local function buildGui()
 
 	local goldLbl = Instance.new("TextLabel")
 	goldLbl.Name = "GoldLabel"
-	goldLbl.Size = UDim2.new(0.55, -8, 0, 20)
+	goldLbl.Size = UDim2.new(0.42, -8, 0, 20)
 	goldLbl.Position = UDim2.fromOffset(8, 27)
 	goldLbl.BackgroundTransparency = 1
 	goldLbl.TextColor3 = Color3.fromRGB(250, 215, 105)
 	goldLbl.Font = Enum.Font.SourceSansBold
-	goldLbl.TextSize = 15
+	goldLbl.TextSize = 14
 	goldLbl.TextXAlignment = Enum.TextXAlignment.Left
 	goldLbl.Text = "เงิน: 0 Gold"
 	goldLbl.Parent = summaryFrame
 
-	-- พื้นที่ว่างด้านขวาของแถวเงิน เว้นไว้สำหรับสกุลเงินอื่นในอนาคต (ไม่แสดง Robux)
-	local currencyReserved = Instance.new("Frame")
-	currencyReserved.Name = "CurrencySlotReserved"
-	currencyReserved.Size = UDim2.new(0.45, -8, 0, 20)
-	currencyReserved.Position = UDim2.new(0.55, 0, 0, 27)
-	currencyReserved.BackgroundTransparency = 1
-	currencyReserved.Parent = summaryFrame
+	-- ยอดเหรียญนักเดินทาง (แสดงอย่างเดียว ไม่มีปุ่มซื้อ/ทางได้/ใช้ในรอบนี้)
+	local coinsLbl = Instance.new("TextLabel")
+	coinsLbl.Name = "TravelerCoinsLabel"
+	coinsLbl.Size = UDim2.new(0.58, -8, 0, 20)
+	coinsLbl.Position = UDim2.new(0.42, 0, 0, 27)
+	coinsLbl.BackgroundTransparency = 1
+	coinsLbl.TextColor3 = Color3.fromRGB(145, 220, 255)
+	coinsLbl.Font = Enum.Font.SourceSansBold
+	coinsLbl.TextSize = 13
+	coinsLbl.TextXAlignment = Enum.TextXAlignment.Right
+	coinsLbl.Text = "เหรียญนักเดินทาง: 0"
+	coinsLbl.Parent = summaryFrame
 
 	-- ตารางช่องแบบ MMORPG
 	local scroll = Instance.new("ScrollingFrame")
@@ -739,6 +757,7 @@ local function buildGui()
 	weightLabel = weightLbl
 	weightBarFill = weightFill
 	goldLabel = goldLbl
+	travelerCoinsLabel = coinsLbl
 	gridFrame = scroll
 	detailInfoLabel = detailLbl
 	moveButton = moveBtn
@@ -847,6 +866,7 @@ function InventoryController:Stop()
 	weightLabel = nil
 	weightBarFill = nil
 	goldLabel = nil
+	travelerCoinsLabel = nil
 	gridFrame = nil
 	detailInfoLabel = nil
 	moveButton = nil

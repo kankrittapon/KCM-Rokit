@@ -15,12 +15,13 @@ function suite.run()
 
 	-- profile ใหม่ (raw = {}) → ได้ default ครบ
 	local result = migrator:Migrate({}, now)
-	check(result.schemaVersion == 2 and result.createdAt == now and result.lastSeenAt == now)
+	check(result.schemaVersion == 3 and result.createdAt == now and result.lastSeenAt == now)
 	check(
 		result.level == 1
 			and result.exp == 0
 			and result.skillPointsSpent == 0
 			and result.gold == 0
+			and result.travelerCoins == 0
 			and result.karma == 0
 	)
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
@@ -28,13 +29,14 @@ function suite.run()
 	check(type(result.family) == "table" and type(result.enchant) == "table")
 	check(type(result.pets) == "table" and type(result.fairy) == "table")
 
-	-- NaN / ±inf ต้องไม่หลุดเข้า level/exp/skillPointsSpent/gold/karma/stats
+	-- NaN / ±inf ต้องไม่หลุดเข้า level/exp/skillPointsSpent/gold/travelerCoins/karma/stats
 	local nan = 0 / 0
 	result = migrator:Migrate({
 		level = nan,
 		exp = nan,
 		skillPointsSpent = nan,
 		gold = nan,
+		travelerCoins = nan,
 		karma = nan,
 		stats = { health = nan, breath = nan, strength = nan },
 	}, now)
@@ -43,6 +45,7 @@ function suite.run()
 			and result.exp == 0
 			and result.skillPointsSpent == 0
 			and result.gold == 0
+			and result.travelerCoins == 0
 			and result.karma == 0
 	)
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
@@ -52,6 +55,7 @@ function suite.run()
 		exp = math.huge,
 		skillPointsSpent = -5,
 		gold = -math.huge,
+		travelerCoins = -math.huge,
 		karma = math.huge,
 		stats = { health = math.huge, breath = -math.huge, strength = "bad" },
 	}, now)
@@ -61,6 +65,7 @@ function suite.run()
 			and result.exp == 0
 			and result.skillPointsSpent == 0
 			and result.gold == 0
+			and result.travelerCoins == 0
 			and result.karma == 0
 	)
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
@@ -88,27 +93,36 @@ function suite.run()
 	check(result.level == 70 and result.exp == 0 and result.gold == 0)
 	check(result.stats.health == 50 and result.stats.breath == 1 and result.stats.strength == 12)
 
-	result = migrator:Migrate({ level = -5, exp = 12.9, gold = 99.7 }, now)
-	check(result.level == 1 and result.exp == 12 and result.gold == 99)
+	result = migrator:Migrate({ level = -5, exp = 12.9, gold = 99.7, travelerCoins = 42.9 }, now)
+	check(result.level == 1 and result.exp == 12 and result.gold == 99 and result.travelerCoins == 42)
+	result = migrator:Migrate({ travelerCoins = -10 }, now)
+	check(result.travelerCoins == 0)
 
 	-- ชนิดผิด → ค่า default / {}
 	result = migrator:Migrate({
 		level = "high",
 		exp = {},
 		gold = true,
+		travelerCoins = "free",
 		stats = "broken",
 		inventory = "broken",
 		storage = 5,
 	}, now)
-	check(result.level == 1 and result.exp == 0 and result.gold == 0)
+	check(result.level == 1 and result.exp == 0 and result.gold == 0 and result.travelerCoins == 0)
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
 	check(type(result.inventory) == "table" and type(result.storage) == "table")
 
-	-- schemaVersion เสีย (NaN/ต่ำกว่า 1) → migrate ขึ้นมาเป็น schemaVersion ปัจจุบัน (2)
+	-- schemaVersion เก่า/เสีย (v2 ไม่มี travelerCoins, NaN, ต่ำกว่า 1) → migrate ขึ้นมาเป็น schemaVersion ปัจจุบัน (3)
+	result = migrator:Migrate({ schemaVersion = 2, level = 8, gold = 250 }, now)
+	check(result.schemaVersion == 3 and result.level == 8 and result.gold == 250 and result.travelerCoins == 0)
 	result = migrator:Migrate({ schemaVersion = nan, level = 3 }, now)
-	check(result.schemaVersion == 2 and result.level == 3 and result.skillPointsSpent == 0)
+	check(
+		result.schemaVersion == 3 and result.level == 3 and result.skillPointsSpent == 0 and result.travelerCoins == 0
+	)
 	result = migrator:Migrate({ schemaVersion = 0, level = 3, skillPointsSpent = 4.9 }, now)
-	check(result.schemaVersion == 2 and result.level == 3 and result.skillPointsSpent == 4)
+	check(
+		result.schemaVersion == 3 and result.level == 3 and result.skillPointsSpent == 4 and result.travelerCoins == 0
+	)
 
 	-- createdAt เดิมต้องไม่ถูกเขียนทับ
 	result = migrator:Migrate({ createdAt = 111 }, now)
@@ -116,7 +130,7 @@ function suite.run()
 
 	-- future schemaVersion → error
 	check(not pcall(function()
-		migrator:Migrate({ schemaVersion = 3 }, now)
+		migrator:Migrate({ schemaVersion = 4 }, now)
 	end))
 	check(not pcall(function()
 		migrator:Migrate("not a table", now)

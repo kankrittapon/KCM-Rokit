@@ -21,6 +21,7 @@ export type PlayerData = {
 	stats: SecondaryStats,
 	karma: number,
 	gold: number,
+	travelerCoins: number,
 	inventory: { any },
 	storage: { any },
 	family: { any },
@@ -31,7 +32,7 @@ export type PlayerData = {
 
 local PlayerData = {}
 
-PlayerData.SCHEMA_VERSION = 2
+PlayerData.SCHEMA_VERSION = 3
 
 function PlayerData.CreateDefault(now: number): PlayerData
 	return {
@@ -48,6 +49,7 @@ function PlayerData.CreateDefault(now: number): PlayerData
 		},
 		karma = 0,
 		gold = 0,
+		travelerCoins = 0,
 		inventory = {},
 		storage = {},
 		family = {},

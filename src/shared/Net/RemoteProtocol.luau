@@ -12,7 +12,7 @@ local DodgeMath = require("../Util/DodgeMath")
 
 local RemoteProtocol = {}
 
-RemoteProtocol.PAYLOAD_VERSION = 6
+RemoteProtocol.PAYLOAD_VERSION = 7
 
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
@@ -93,6 +93,7 @@ export type InventorySnapshotData = {
 	enchant: BagSnapshotPayload,
 	family: BagSnapshotPayload,
 	gold: number,
+	travelerCoins: number,
 }
 
 export type InventoryMoveIntentValidation = {
@@ -198,6 +199,7 @@ local INVENTORY_SNAPSHOT_KEYS = {
 	enchant = true,
 	family = true,
 	gold = true,
+	travelerCoins = true,
 }
 local BAG_SNAPSHOT_KEYS = {
 	items = true,
@@ -780,11 +782,15 @@ function RemoteProtocol.DecodeInventoryActionResult(payload: any): InventoryActi
 	}
 end
 
--- Server: ห่อข้อมูลกระเป๋า 3 ชนิด + เงิน เป็น payload Inventory:Snapshot
+-- Server: ห่อข้อมูลกระเป๋า 3 ชนิด + เงิน + เหรียญนักเดินทาง เป็น payload Inventory:Snapshot
 function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { [string]: any }
 	assert(
 		isFiniteNonNegative(data.gold) and data.gold % 1 == 0,
 		"RemoteProtocol.EncodeInventorySnapshot: invalid gold"
+	)
+	assert(
+		isFiniteNonNegative(data.travelerCoins) and data.travelerCoins % 1 == 0,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid travelerCoins"
 	)
 
 	return {
@@ -793,6 +799,7 @@ function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { 
 		enchant = encodeBagSnapshot(data.enchant, "enchant"),
 		family = encodeBagSnapshot(data.family, "family"),
 		gold = data.gold,
+		travelerCoins = data.travelerCoins,
 	}
 end
 
@@ -805,6 +812,9 @@ function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshot
 		return nil
 	end
 	if not isFiniteNonNegative(payload.gold) or payload.gold % 1 ~= 0 then
+		return nil
+	end
+	if not isFiniteNonNegative(payload.travelerCoins) or payload.travelerCoins % 1 ~= 0 then
 		return nil
 	end
 
@@ -820,6 +830,7 @@ function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshot
 		enchant = enchant,
 		family = family,
 		gold = payload.gold,
+		travelerCoins = payload.travelerCoins,
 	}
 end
 
