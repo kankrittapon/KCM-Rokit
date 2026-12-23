@@ -717,6 +717,7 @@
       .overall-badge { font-size: 11px; padding: 2px 8px; }
       .search-wrap { flex: 1 1 150px; max-width: none; margin-left: 0; }
       .feedback-open { padding: 0 9px; }
+      .feedback-input { font-size: 16px; }
       .detail {
         top: auto;
         left: 8px;
@@ -2201,10 +2202,15 @@
         el.feedbackStatus.classList.toggle("error", Boolean(isError));
       }
 
+      let feedbackTopicAutofill = "";
+
       function openFeedbackDialog() {
         setFeedbackStatus("", false);
         const selected = app.selectedId && app.graph && app.graph.nodesById.get(app.selectedId);
-        if (selected) el.feedbackTopic.value = selected.name;
+        if (selected && (el.feedbackTopic.value === "" || el.feedbackTopic.value === feedbackTopicAutofill)) {
+          el.feedbackTopic.value = selected.name;
+          feedbackTopicAutofill = selected.name;
+        }
         updateFeedbackCounter();
         el.feedbackDialog.showModal();
         el.feedbackMessage.focus();
@@ -2236,6 +2242,7 @@
           if (res.status === 201) {
             el.feedbackForm.reset();
             el.feedbackWebsite.value = "";
+            feedbackTopicAutofill = "";
             updateFeedbackCounter();
             setFeedbackStatus("ขอบคุณสำหรับความคิดเห็น เราได้รับข้อความแล้ว", false);
           } else if (res.status === 429) {
