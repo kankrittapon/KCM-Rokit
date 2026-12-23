@@ -12,13 +12,13 @@ local DodgeMath = require("../Util/DodgeMath")
 
 local RemoteProtocol = {}
 
-RemoteProtocol.PAYLOAD_VERSION = 7
+RemoteProtocol.PAYLOAD_VERSION = 8
 
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
 export type RespawnChoice = "DeathPoint" | "SafeZone" | "Village"
 export type BagName = "personal" | "enchant" | "family"
-export type InventoryActionKind = "move" | "discard"
+export type InventoryActionKind = "move" | "discard" | "split" | "sort"
 
 export type SprintIntentValidation = {
 	ok: boolean,
@@ -108,6 +108,19 @@ export type InventoryDiscardIntentValidation = {
 	ok: boolean,
 	uid: string?,
 	from: BagName?,
+	reason: string?,
+}
+
+export type InventorySplitIntentValidation = {
+	ok: boolean,
+	uid: string?,
+	bag: BagName?,
+	reason: string?,
+}
+
+export type InventorySortIntentValidation = {
+	ok: boolean,
+	bag: BagName?,
 	reason: string?,
 }
 
@@ -210,6 +223,8 @@ local BAG_SNAPSHOT_KEYS = {
 }
 local INVENTORY_MOVE_KEYS = { v = true, uid = true, from = true, to = true }
 local INVENTORY_DISCARD_KEYS = { v = true, uid = true, from = true }
+local INVENTORY_SPLIT_KEYS = { v = true, uid = true, bag = true }
+local INVENTORY_SORT_KEYS = { v = true, bag = true }
 local INVENTORY_ACTION_RESULT_KEYS = { v = true, ok = true, action = true, reason = true }
 local BAG_NAMES: { [string]: boolean } = {
 	personal = true,
@@ -219,6 +234,8 @@ local BAG_NAMES: { [string]: boolean } = {
 local INVENTORY_ACTION_KINDS: { [string]: boolean } = {
 	move = true,
 	discard = true,
+	split = true,
+	sort = true,
 }
 local LOOT_NOTICE_KEYS = { v = true, granted = true, rejected = true }
 local RESPAWN_CHOOSE_KEYS = { v = true, choice = true }
@@ -745,7 +762,64 @@ function RemoteProtocol.BuildInventoryDiscardIntent(
 	return { v = RemoteProtocol.PAYLOAD_VERSION, uid = uid, from = from }
 end
 
--- Server: ห่อผลการย้าย/ทิ้งไอเทมเป็น payload Inventory:ActionResult
+-- Server: ตรวจ payload Inventory:SplitIntent จาก Client
+function RemoteProtocol.ValidateInventorySplitIntent(payload: any): InventorySplitIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+	local keysOk, keysReason = hasOnlyKeys(payload, INVENTORY_SPLIT_KEYS)
+	if not keysOk then
+		return { ok = false, reason = keysReason }
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "invalid_version" }
+	end
+	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
+		return { ok = false, reason = "invalid_uid" }
+	end
+	if not isBagName(payload.bag) then
+		return { ok = false, reason = "invalid_bag" }
+	end
+	return {
+		ok = true,
+		uid = payload.uid,
+		bag = payload.bag :: BagName,
+	}
+end
+
+function RemoteProtocol.BuildInventorySplitIntent(uid: string, bag: BagName): { v: number, uid: string, bag: BagName }
+	assert(type(uid) == "string" and #uid > 0 and #uid <= MAX_TARGET_ID_LENGTH, "invalid uid")
+	assert(isBagName(bag), "invalid bag")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, uid = uid, bag = bag }
+end
+
+-- Server: ตรวจ payload Inventory:SortIntent จาก Client
+function RemoteProtocol.ValidateInventorySortIntent(payload: any): InventorySortIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+	local keysOk, keysReason = hasOnlyKeys(payload, INVENTORY_SORT_KEYS)
+	if not keysOk then
+		return { ok = false, reason = keysReason }
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "invalid_version" }
+	end
+	if not isBagName(payload.bag) then
+		return { ok = false, reason = "invalid_bag" }
+	end
+	return {
+		ok = true,
+		bag = payload.bag :: BagName,
+	}
+end
+
+function RemoteProtocol.BuildInventorySortIntent(bag: BagName): { v: number, bag: BagName }
+	assert(isBagName(bag), "invalid bag")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, bag = bag }
+end
+
+-- Server: ห่อผลการจัดการไอเทมเป็น payload Inventory:ActionResult
 function RemoteProtocol.EncodeInventoryActionResult(data: InventoryActionResultData): { [string]: any }
 	assert(type(data.ok) == "boolean", "RemoteProtocol.EncodeInventoryActionResult: invalid ok")
 	assert(isInventoryActionKind(data.action), "RemoteProtocol.EncodeInventoryActionResult: invalid action")

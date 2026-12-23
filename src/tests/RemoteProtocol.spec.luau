@@ -39,7 +39,7 @@ local suite = {}
 
 function suite.run()
 	local v = RemoteProtocol.PAYLOAD_VERSION
-	check(v == 7)
+	check(v == 8)
 	check(Balance.Net.SNAPSHOT_INTERVAL_SECONDS > 0)
 
 	-- SprintIntent: payload ถูกต้อง
@@ -232,6 +232,32 @@ function suite.run()
 	check(discOk.ok and discOk.uid == "u1" and discOk.from == "personal")
 	check(not RemoteProtocol.ValidateInventoryDiscardIntent({ v = v, uid = "u1", from = "bad" }).ok)
 	check(not RemoteProtocol.ValidateInventoryDiscardIntent({ v = v, uid = "u1", from = "personal", extra = 1 }).ok)
+
+	local split = RemoteProtocol.ValidateInventorySplitIntent(RemoteProtocol.BuildInventorySplitIntent("u1", "family"))
+	check(split.ok and split.uid == "u1" and split.bag == "family")
+	check(not RemoteProtocol.ValidateInventorySplitIntent(nil).ok)
+	check(not RemoteProtocol.ValidateInventorySplitIntent({ v = 7, uid = "u1", bag = "personal" }).ok)
+	check(not RemoteProtocol.ValidateInventorySplitIntent({ v = v, uid = "u1", bag = "bad" }).ok)
+	check(not RemoteProtocol.ValidateInventorySplitIntent({ v = v, uid = "u1", bag = "personal", count = 1 }).ok)
+	check(not RemoteProtocol.ValidateInventorySplitIntent({ v = v, bag = "personal" }).ok)
+	for _, uid in { "", 1, string.rep("x", 65) } do
+		check(not RemoteProtocol.ValidateInventorySplitIntent({ v = v, uid = uid, bag = "personal" }).ok)
+	end
+
+	local sort = RemoteProtocol.ValidateInventorySortIntent(RemoteProtocol.BuildInventorySortIntent("enchant"))
+	check(sort.ok and sort.bag == "enchant")
+	check(not RemoteProtocol.ValidateInventorySortIntent(nil).ok)
+	check(not RemoteProtocol.ValidateInventorySortIntent({ v = 7, bag = "personal" }).ok)
+	check(not RemoteProtocol.ValidateInventorySortIntent({ v = v }).ok)
+	check(not RemoteProtocol.ValidateInventorySortIntent({ v = v, bag = "bad" }).ok)
+	check(not RemoteProtocol.ValidateInventorySortIntent({ v = v, bag = "personal", uid = "u1" }).ok)
+
+	local actions: { RemoteProtocol.InventoryActionKind } = { "split", "sort" }
+	for _, action in actions do
+		local encoded = RemoteProtocol.EncodeInventoryActionResult({ ok = false, action = action, reason = "dead" })
+		local decoded = RemoteProtocol.DecodeInventoryActionResult(encoded)
+		check(decoded ~= nil and decoded.action == action and not decoded.ok and decoded.reason == "dead")
+	end
 
 	local actEnc = RemoteProtocol.EncodeInventoryActionResult({
 		ok = false,
