@@ -42,6 +42,8 @@ local basicAttackLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new(
 local respawnChooseLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local inventoryMoveLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local inventoryDiscardLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
+local inventorySplitLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
+local inventorySortLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local lastSnapshots: { [Player]: RemoteProtocol.Snapshot } = {}
 local cancelSnapshotTick: (() -> ())? = nil
 
@@ -114,6 +116,18 @@ function RemoteService:Start()
 	)
 	table.insert(
 		connections,
+		map.InventorySplitIntent.OnServerEvent:Connect(function(player: Player, payload: any)
+			self:_onInventorySplitIntent(player, payload)
+		end)
+	)
+	table.insert(
+		connections,
+		map.InventorySortIntent.OnServerEvent:Connect(function(player: Player, payload: any)
+			self:_onInventorySortIntent(player, payload)
+		end)
+	)
+	table.insert(
+		connections,
 		Players.PlayerRemoving:Connect(function(player: Player)
 			self:_clearPlayer(player)
 		end)
@@ -143,6 +157,8 @@ function RemoteService:Stop()
 	respawnChooseLimiter:Clear()
 	inventoryMoveLimiter:Clear()
 	inventoryDiscardLimiter:Clear()
+	inventorySplitLimiter:Clear()
+	inventorySortLimiter:Clear()
 end
 
 function RemoteService:_clearPlayer(player: Player)
@@ -155,6 +171,8 @@ function RemoteService:_clearPlayer(player: Player)
 	respawnChooseLimiter:Remove(key)
 	inventoryMoveLimiter:Remove(key)
 	inventoryDiscardLimiter:Remove(key)
+	inventorySplitLimiter:Remove(key)
+	inventorySortLimiter:Remove(key)
 end
 
 -- reject เงียบ ๆ ต่อ Client + log ฝั่ง Server เท่านั้น (ไม่ error กลับไปหา Client)
@@ -354,6 +372,55 @@ function RemoteService:_onInventoryDiscardIntent(player: Player, payload: any)
 	end
 end
 
+function RemoteService:_onInventorySplitIntent(player: Player, payload: any)
+	local remoteName = Remotes.Names.InventorySplitIntent
+	local validation = RemoteProtocol.ValidateInventorySplitIntent(payload)
+	if not validation.ok then
+		self:_reject(player, remoteName, validation.reason or "invalid_payload")
+		return
+	end
+	if statsService:GetState(player) == nil or inventoryService == nil then
+		self:_reject(player, remoteName, "not_loaded")
+		return
+	end
+
+	local limit = Balance.Net.RATE_LIMITS.INVENTORY_SPLIT_INTENT
+	if not inventorySplitLimiter:Check(userKey(player), limit, os.clock()) then
+		self:_reject(player, remoteName, "rate_limited")
+		return
+	end
+
+	local ok, reason =
+		inventoryService:SplitItem(player, validation.uid :: string, validation.bag :: RemoteProtocol.BagName)
+	if not ok and reason ~= nil and reason ~= "inventory_full" and reason ~= "invalid_count" then
+		self:_reject(player, remoteName, reason)
+	end
+end
+
+function RemoteService:_onInventorySortIntent(player: Player, payload: any)
+	local remoteName = Remotes.Names.InventorySortIntent
+	local validation = RemoteProtocol.ValidateInventorySortIntent(payload)
+	if not validation.ok then
+		self:_reject(player, remoteName, validation.reason or "invalid_payload")
+		return
+	end
+	if statsService:GetState(player) == nil or inventoryService == nil then
+		self:_reject(player, remoteName, "not_loaded")
+		return
+	end
+
+	local limit = Balance.Net.RATE_LIMITS.INVENTORY_SORT_INTENT
+	if not inventorySortLimiter:Check(userKey(player), limit, os.clock()) then
+		self:_reject(player, remoteName, "rate_limited")
+		return
+	end
+
+	local ok, reason = inventoryService:SortBag(player, validation.bag :: RemoteProtocol.BagName)
+	if not ok and reason ~= nil then
+		self:_reject(player, remoteName, reason)
+	end
+end
+
 -- ส่งตัวเลือกจุดเกิดใหม่เฉพาะเจ้าของเมื่อตาย
 function RemoteService:SendRespawnOptions(player: Player, data: RemoteProtocol.RespawnOptionsData)
 	local map = remotes
@@ -381,7 +448,7 @@ function RemoteService:SendInventorySnapshot(player: Player, data: RemoteProtoco
 	map.InventorySnapshot:FireClient(player, RemoteProtocol.EncodeInventorySnapshot(data))
 end
 
--- ส่งผลการย้าย/ทิ้งไอเทมเฉพาะเจ้าของ (แจ้งเหตุผลเมื่อทำไม่ได้)
+-- ส่งผลการจัดการกระเป๋าเฉพาะเจ้าของ (แจ้งเหตุผลเมื่อทำไม่ได้)
 function RemoteService:SendInventoryActionResult(player: Player, data: RemoteProtocol.InventoryActionResultData)
 	local map = remotes
 	if map == nil then

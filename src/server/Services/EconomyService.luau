@@ -2,7 +2,7 @@
 --[[
 	EconomyService — บันทึกธุรกรรมไอเทมแบบ append-only (AGENT §7, docs/INTERFACES.md §5)
 
-	- รุ่นเริ่มต้นเฉพาะบันทึกการรับ / ย้าย / ทิ้งไอเทม (ยังไม่ทำเงิน/gold/Marketplace)
+	- บันทึกการรับ / ย้าย / ทิ้ง / แบ่งและรวมกอง (ยังไม่ทำเงิน/gold/Marketplace)
 	- ทุก record มี id ที่ Server สร้าง (GUID), type, actorId, itemId, itemUid, amount, ts
 ]]
 
@@ -24,6 +24,7 @@ export type ItemTransaction = {
 	actorId: number,
 	itemId: string,
 	itemUid: string,
+	destUid: string?,
 	amount: number,
 	fromBag: string?,
 	toBag: string?,
@@ -126,6 +127,35 @@ function EconomyService:RecordItemMove(
 	local logFields: { [string]: any } = table.clone(record :: any)
 	logFields.destGrants = table.concat(grantParts, ",")
 	log.info("transaction", logFields)
+	return record
+end
+
+function EconomyService:RecordStackTransfer(
+	actorId: number,
+	txType: "InventorySplit" | "InventorySort",
+	itemId: string,
+	itemUid: string,
+	destUid: string,
+	amount: number,
+	bag: string
+): ItemTransaction
+	validateCommon(actorId, txType, itemId, itemUid, amount)
+	assert(type(destUid) == "string" and #destUid > 0, "EconomyService: invalid destUid")
+	assert(type(bag) == "string" and #bag > 0, "EconomyService: invalid bag")
+
+	local record: ItemTransaction = {
+		id = HttpService:GenerateGUID(false),
+		type = txType,
+		actorId = actorId,
+		itemId = itemId,
+		itemUid = itemUid,
+		destUid = destUid,
+		amount = amount,
+		fromBag = bag,
+		toBag = bag,
+		ts = os.time(),
+	}
+	log.info("transaction", record)
 	return record
 end
 
