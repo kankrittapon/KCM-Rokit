@@ -206,7 +206,7 @@ local function getCategorySymbol(def: ItemsConfig.ItemDef?): string
 	return CATEGORY_SYMBOLS[def.category] or "?"
 end
 
-local function formatItemStats(stats: ItemsConfig.ItemStats?): string
+function InventoryController.FormatItemStats(stats: ItemsConfig.ItemStats?): string
 	if stats == nil then
 		return ""
 	end
@@ -678,7 +678,7 @@ local function renderDetailPanel()
 			confirmDiscardButton.LayoutOrder = 2
 		end
 	else
-		local statText = if def ~= nil then formatItemStats(def.stats) else ""
+		local statText = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
 		if #statText > 0 then
 			detailInfoLabel.Text =
 				string.format("%s [%s]  |  %s  |  %d LT", fullName, rarityText, statText, totalWeight)

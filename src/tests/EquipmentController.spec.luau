@@ -772,6 +772,25 @@ local function run()
 		)
 	end
 
+	-- จอกว้าง: เลือก Gem1 ครั้งเดียว เจ็มถัดไปต้องลงช่องว่างแม้แผงยังเปิด
+	invCtrl:UpdateLayoutForViewport(1280, 720)
+	eqCtrl:SetOpen(true)
+	tabGems.Activated:Fire()
+	local firstGem = { uid = "g1", itemId = "ember_gem", count = 1 }
+	local secondGem = { uid = "g2", itemId = "cliff_gem", count = 1 }
+	ctx.invSnapshotSignal:Fire(makeInvSnap({ firstGem, secondGem }, {}))
+	gem1Slot.Activated:Fire()
+	check(eqCtrl:IsOpen() and eqCtrl:GetSelectedSlot() == "Gem1")
+	local sent = #ctx.equipPayloads
+	invCtrl:SelectUid("g1")
+	equipBtn.Activated:Fire()
+	check(ctx.equipPayloads[sent + 1].slot == "Gem1")
+	ctx.invSnapshotSignal:Fire(makeInvSnap({ secondGem }, { Gem1 = firstGem }))
+	invCtrl:SelectUid("g2")
+	equipBtn.Activated:Fire()
+	check(ctx.equipPayloads[sent + 2].slot == "Gem2", "second gem goes to empty Gem2")
+	check(eqCtrl:IsOpen() and eqCtrl:GetSelectedSlot() == nil and invCtrl:GetPreferredEquipSlot() == nil)
+
 	-- 7) ตาย (HP=0) ไม่พัง และปุ่มปิดบนจอกว้างปิดเฉพาะแผงอุปกรณ์ · Stop เคลียร์ connection ทั้งหมด
 	ctx.statsSnapshotSignal:Fire(makeStatsSnap(25, 10, 60, 0, 0))
 	invCtrl:UpdateLayoutForViewport(1280, 720)

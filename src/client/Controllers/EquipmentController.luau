@@ -160,28 +160,6 @@ local detailInfoLabel: TextLabel? = nil
 local unequipButton: TextButton? = nil
 local slotWidgets: { [string]: SlotWidget } = {}
 
-local function formatItemStats(stats: ItemsConfig.ItemStats?): string
-	if stats == nil then
-		return ""
-	end
-	local parts: { string } = {}
-	local order: { { key: string, label: string } } = {
-		{ key = "ap", label = "AP" },
-		{ key = "dp", label = "DP" },
-		{ key = "accuracy", label = "แม่นยำ" },
-		{ key = "evasion", label = "หลบหลีก" },
-		{ key = "critScore", label = "คริ" },
-	}
-	for _, entry in order do
-		local value = (stats :: any)[entry.key]
-		if type(value) == "number" and value ~= 0 then
-			local sign = if value > 0 then "+" else ""
-			table.insert(parts, string.format("%s %s%d", entry.label, sign, value))
-		end
-	end
-	return table.concat(parts, " · ")
-end
-
 -- รวมค่าสถานะจากเจ็มที่ใส่เพื่อแสดงผลบนหน้าเจ็มเท่านั้น (อ่านจาก Items, ไม่คำนวณสถานะตัวละคร)
 function EquipmentController.ComputeGemStats(
 	equipped: { [string]: RemoteProtocol.InventoryItemPayload }?
@@ -380,7 +358,7 @@ local function renderDetailCard()
 	local def = ItemsConfig.DEFINITIONS[entry.itemId]
 	local itemName = if def ~= nil then def.name else entry.itemId
 	local rarityText = if def ~= nil then (RARITY_LABELS[def.rarity] or def.rarity) else "ไม่รู้จัก"
-	local statText = if def ~= nil then formatItemStats(def.stats) else ""
+	local statText = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
 	if #statText > 0 then
 		detailInfoLabel.Text = string.format("%s: %s [%s]  |  %s", slot.name, itemName, rarityText, statText)
 	else
@@ -423,7 +401,7 @@ local function renderSlots()
 
 					widget.nameLabel.Text = itemName
 					widget.nameLabel.TextColor3 = COLOR_TEXT_PRIMARY
-					widget.subLabel.Text = if def ~= nil then formatItemStats(def.stats) else ""
+					widget.subLabel.Text = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
 					widget.subLabel.TextColor3 = COLOR_GOLD_ACCENT
 					widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else rarityBg
 					widget.button.BorderSizePixel = if isSelected then 2 else 1
@@ -904,11 +882,9 @@ function EquipmentController:Start()
 			renderSlots()
 		end,
 		OnEquipSent = function(_slotId: string)
-			-- จอแคบที่แผงอุปกรณ์ปิดอยู่: หลังส่งคำสั่งใส่ลงช่องที่จำไว้แล้วให้ล้างช่องที่จำ เพื่อไม่ให้ชิ้นถัดไปสลับทับโดยไม่รู้ตัว
-			if not isOpen then
-				selectedSlotId = nil
-				InventoryController:SetPreferredEquipSlot(nil)
-			end
+			selectedSlotId = nil
+			InventoryController:SetPreferredEquipSlot(nil)
+			renderSlots()
 		end,
 	})
 
