@@ -127,11 +127,7 @@ local function makeCharacter(x: number, y: number, z: number, floorMaterial: str
 	return character, humanoid, root
 end
 
-local function loadRespawnService()
-	local source = fs.readFile("src/server/Services/RespawnService.luau")
-	local chunk, compileErr = loadstring(source, "=RespawnService")
-	check(chunk ~= nil, tostring(compileErr))
-
+local function loadRespawnService(stats: any)
 	local now = 100
 	local scheduledCallback: (() -> ())? = nil
 	local playersStub = {
@@ -140,13 +136,18 @@ local function loadRespawnService()
 	local sentOptions: { { player: any, data: RemoteProtocol.RespawnOptionsData } } = {}
 	local grantedProtections: { { player: any, duration: number } } = {}
 
-	local statsServiceStub = {
-		GrantSpawnProtection = function(_, player: any, duration: number)
-			table.insert(grantedProtections, { player = player, duration = duration })
-			return true
-		end,
-	}
+	local transactions: { any } = {}
+	local snapshots: { any } = {}
+	local inventory, economy
+	local grant = stats.GrantSpawnProtection
+	function stats:GrantSpawnProtection(player: any, duration: number)
+		table.insert(grantedProtections, { player = player, duration = duration })
+		return grant(self, player, duration)
+	end
 	local remoteServiceStub = {
+		SendInventorySnapshot = function(_, _, view)
+			table.insert(snapshots, view)
+		end,
 		SendRespawnOptions = function(_, player: any, data: RemoteProtocol.RespawnOptionsData)
 			table.insert(sentOptions, { player = player, data = data })
 		end,
@@ -154,7 +155,19 @@ local function loadRespawnService()
 	local serviceRegistryStub = {
 		get = function(name: string)
 			if name == "StatsService" then
-				return statsServiceStub
+				return stats
+			elseif name == "InventoryService" then
+				return inventory
+			elseif name == "EconomyService" then
+				return economy
+			elseif name == "DataService" then
+				return {
+					GetProfile = function(_, player)
+						local state = stats:_getState(player)
+						return state and state.data
+					end,
+					MarkDirty = function() end,
+				}
 			elseif name == "RemoteService" then
 				return remoteServiceStub
 			end
@@ -171,7 +184,15 @@ local function loadRespawnService()
 	}
 	local loggerStub = {
 		scope = function(_name: string)
-			return { info = function() end, warn = function() end, error = function() end }
+			return {
+				info = function(message, record)
+					if message == "transaction" then
+						table.insert(transactions, record)
+					end
+				end,
+				warn = function() end,
+				error = function() end,
+			}
 		end,
 	}
 
@@ -180,15 +201,24 @@ local function loadRespawnService()
 		["Server/Core/Scheduler"] = schedulerStub,
 		["Server/Core/ServiceRegistry"] = serviceRegistryStub,
 		["ReplicatedStorage/Shared/Config/World"] = WorldConfig,
+		["ReplicatedStorage/Shared/Config/Items"] = require("../shared/Config/Items"),
+		["ReplicatedStorage/Shared/Util/InventoryModel"] = require("../shared/Util/InventoryModel"),
+		["ReplicatedStorage/Shared/Util/EquipmentModel"] = require("../shared/Util/EquipmentModel"),
 		["ReplicatedStorage/Shared/Util/WorldNodes"] = WorldNodes,
 		["ReplicatedStorage/Shared/Net/RemoteProtocol"] = RemoteProtocol,
 	}
 
 	local env = setmetatable({
 		game = {
-			GetService = function(_, serviceName: string)
+			GetService = function(_, serviceName: string): any
 				if serviceName == "Players" then
 					return playersStub
+				elseif serviceName == "HttpService" then
+					return {
+						GenerateGUID = function()
+							return "tx-" .. tostring(#transactions + 1)
+						end,
+					}
 				elseif serviceName == "ReplicatedStorage" then
 					return makeNode("ReplicatedStorage")
 				end
@@ -217,13 +247,24 @@ local function loadRespawnService()
 		end,
 	}, { __index = getfenv(0) })
 
-	setfenv(chunk :: any, env)
-	local service = (chunk :: any)()
+	local function loadService(name: string): any
+		local chunk, err = loadstring(fs.readFile("src/server/Services/" .. name .. ".luau"), "=" .. name)
+		assert(chunk, err)
+		setfenv(chunk :: any, env)
+		return (chunk :: any)()
+	end
+	economy = loadService("EconomyService")
+	inventory = loadService("InventoryService")
+	inventory:Init()
+	inventory:Start()
+	local service = loadService("RespawnService")
 	service:Init()
 	service:Start()
 
 	return {
 		service = service,
+		transactions = transactions,
+		snapshots = snapshots,
 		playersStub = playersStub,
 		sentOptions = sentOptions,
 		grantedProtections = grantedProtections,
@@ -406,10 +447,15 @@ function suite.run()
 	check(not RemoteProtocol.ValidateRespawnChooseIntent({ v = 1, choice = "Village" }).ok)
 
 	-- 4) RespawnService: ปิด CharacterAutoLoads, เข้าเกมเกิดที่ START_NODE_ID และได้ spawn protection
-	local ctx = loadRespawnService()
+	local stats = loadStatsServiceForProtection().service
+	local ctx = loadRespawnService(stats)
 	check(ctx.playersStub.CharacterAutoLoads == false)
 
 	local p1 = makeTestPlayer(101)
+	local profile = PlayerData.CreateDefault(0)
+	profile.level, profile.exp = 10, 50
+	profile.inventory = { { uid = "rock", itemId = "revive_stone", count = 2 } }
+	stats:AttachPlayer(p1.player, profile)
 	ctx.service:OnPlayerLoaded(p1.player)
 	check(p1.getLoadCount() == 1)
 	check(p1.getRoot().Position.X == cap.center[1] and p1.getRoot().Position.Z == cap.center[3])
@@ -424,6 +470,8 @@ function suite.run()
 
 	-- 5) ตายโดยไม่มีตำแหน่งยืนบนพื้น (FloorMaterial ยังเป็น Air) → ปิด DeathPoint และปฏิเสธ
 	p1.getHumanoid().Died:Fire()
+	p1.getHumanoid().Died:Fire()
+	check(profile.exp == 27 and profile.level == 10 and ctx.sentOptions[1].data.expLost == 23)
 	check(#ctx.sentOptions == 1)
 	check(ctx.sentOptions[1].data.deathPointAvailable == false)
 	check(ctx.sentOptions[1].data.deathPointReason == "no_ground_position")
@@ -437,6 +485,7 @@ function suite.run()
 		WorldNodes.FindNearestByKind(WorldConfig.NODES, "SafeZone", cap.center[1], cap.center[3]) :: WorldConfig.WorldNode
 	local okSafe, errSafe = ctx.service:HandleRespawnChoice(p1.player, "SafeZone")
 	check(okSafe and errSafe == nil and p1.getLoadCount() == 2)
+	check(profile.exp == 27 and profile.inventory[1].count == 2)
 	check(p1.getRoot().Position.X == expectedSafe.center[1] and p1.getRoot().Position.Z == expectedSafe.center[3])
 	local okDup, reasonDup = ctx.service:HandleRespawnChoice(p1.player, "Village")
 	check(not okDup and reasonDup == "not_dead" and p1.getLoadCount() == 2)
@@ -449,6 +498,7 @@ function suite.run()
 	ctx.advance(WorldConfig.RESPAWN_WAIT_VILLAGE)
 	local okVil, errVil = ctx.service:HandleRespawnChoice(p1.player, "Village")
 	check(okVil and errVil == nil and p1.getLoadCount() == 3)
+	check(profile.exp == 4 and profile.inventory[1].count == 2 and #ctx.transactions == 0)
 	check(p1.getRoot().Position.X == 0 and p1.getRoot().Position.Z == -140)
 
 	-- 6) บันทึกตำแหน่งบนพื้นแล้วตาย → ก่อนครบเวลาต้องถูกปฏิเสธ, ครบ 10 วิเกิดที่จุดยืนบนพื้นล่าสุด
@@ -457,14 +507,49 @@ function suite.run()
 	ctx.tick()
 	p1.getHumanoid().Died:Fire()
 	check(#ctx.sentOptions == 3 and ctx.sentOptions[3].data.deathPointAvailable == true)
+	local options = ctx.sentOptions[3].data
+	check(profile.exp == 0 and profile.level == 10 and options.expLost == 4)
+	check(
+		options.reviveItemName == "หินคืนชีพ"
+			and options.reviveItemRequired == 1
+			and options.reviveItemOwned == 2
+	)
+	local payload = RemoteProtocol.EncodeRespawnOptions(options)
+	local decoded = RemoteProtocol.DecodeRespawnOptions(payload)
+	assert(decoded and payload.v == 9, "expected valid v9 respawn options")
+	check(decoded.expLost == 4 and decoded.reviveItemOwned == 2 and decoded.reviveItemRequired == 1)
+	check(decoded.reviveItemName == options.reviveItemName)
+	for _, field in { "reviveItemName", "reviveItemRequired", "reviveItemOwned", "expLost" } do
+		local bad = table.clone(payload)
+		bad[field] = nil
+		check(RemoteProtocol.DecodeRespawnOptions(bad) == nil)
+		for _, value in { false, -1, 1.5, math.huge, 0 / 0, "" } do
+			bad[field] = value
+			check(RemoteProtocol.DecodeRespawnOptions(bad) == nil)
+		end
+	end
+	payload.reviveItemRequired = 0
+	check(RemoteProtocol.DecodeRespawnOptions(payload) == nil)
+	payload.reviveItemName, payload.reviveItemRequired, payload.reviveItemOwned, payload.expLost = nil, nil, nil, nil
+	payload.v = 8
+	local legacy = RemoteProtocol.DecodeRespawnOptions(payload)
+	check(legacy ~= nil and legacy.reviveItemRequired == 0)
+	check(not RemoteProtocol.ValidateRespawnChooseIntent({ v = v, choice = "DeathPoint", expLost = 100 }).ok)
 
 	ctx.advance(WorldConfig.RESPAWN_WAIT_DEATH_POINT - 1)
 	local okEarly, reasonEarly = ctx.service:HandleRespawnChoice(p1.player, "DeathPoint")
 	check(not okEarly and reasonEarly == "wait_not_elapsed")
+	check(profile.exp == 0 and profile.inventory[1].count == 2 and #ctx.transactions == 0)
 
 	ctx.advance(1)
 	local okDeath, errDeath = ctx.service:HandleRespawnChoice(p1.player, "DeathPoint")
 	check(okDeath and errDeath == nil and p1.getLoadCount() == 4)
+	check(not ctx.service:HandleRespawnChoice(p1.player, "DeathPoint"))
+	check(profile.exp == 4 and profile.inventory[1].count == 1 and #ctx.transactions == 1)
+	local tx = ctx.transactions[1]
+	check(tx.id == "tx-1" and tx.actorId == 101 and tx.type == "DeathPointRevive" and tx.amount == -1)
+	check(tx.fromBag == "personal" and tx.itemUid == "rock" and tx.itemId == "revive_stone")
+	check(#ctx.snapshots == 1 and ctx.snapshots[1].personal.items[1].count == 1)
 	check(p1.getRoot().Position.X == 12 and p1.getRoot().Position.Z == -55)
 
 	-- 7) หมดเวลา 60 วิ → เกิดอัตโนมัติที่หมู่บ้านใกล้สุด
@@ -476,14 +561,19 @@ function suite.run()
 	ctx.tick()
 	check(p1.getLoadCount() == 4)
 	ctx.advance(1)
+	check(not ctx.service:HandleRespawnChoice(p1.player, "DeathPoint"))
 	ctx.tick()
 	check(p1.getLoadCount() == 5)
+	check(profile.exp == 0 and profile.inventory[1].count == 1 and #ctx.transactions == 1)
 	check(p1.getRoot().Position.X == 0 and p1.getRoot().Position.Z == -140)
 
 	-- 8) ออกเกมระหว่างรอ → ล้าง state และ connection, ครบเวลาแล้วไม่เกิดใหม่
+	profile.exp = 100
 	p1.getHumanoid().Died:Fire()
 	check(ctx.service:IsPlayerDead(p1.player))
 	ctx.service:OnPlayerRemoving(p1.player)
+	stats:DetachPlayer(p1.player)
+	check(profile.exp == 77 and profile.inventory[1].count == 1 and #ctx.transactions == 1)
 	check(not ctx.service:IsPlayerDead(p1.player))
 	check(p1.charAdded:ListenerCount() == 0)
 	ctx.advance(WorldConfig.RESPAWN_AUTO_TIMEOUT + 5)
@@ -492,6 +582,10 @@ function suite.run()
 
 	-- 8b) LoadCharacter error ครั้งแรก → ไม่ค้าง, เว้นช่วงก่อนลองใหม่ และครั้งถัดไปสำเร็จ (ทั้งเข้าเกมครั้งแรกและเกิดหลังตาย)
 	local p2 = makeTestPlayer(102)
+	local second = PlayerData.CreateDefault(0)
+	second.exp = 10
+	second.inventory = { { uid = "last", itemId = "revive_stone", count = 1 } }
+	stats:AttachPlayer(p2.player, second)
 	p2.failNextLoads(1)
 	ctx.service:OnPlayerLoaded(p2.player)
 	check(p2.getLoadCount() == 0)
@@ -504,16 +598,47 @@ function suite.run()
 	check(p2.getRoot().Position.X == cap.center[1] and p2.getRoot().Position.Z == cap.center[3])
 
 	-- เกิดหลังตาย error ครั้งแรก → กันส่ง choice ซ้ำ แล้วลองใหม่สำเร็จในรอบถัดไป
+	p2.getHumanoid().FloorMaterial = "Plastic"
+	ctx.tick()
 	p2.getHumanoid().Died:Fire()
-	ctx.advance(WorldConfig.RESPAWN_WAIT_SAFE_ZONE)
+	ctx.advance(WorldConfig.RESPAWN_WAIT_DEATH_POINT)
 	p2.failNextLoads(1)
-	local okRetryChoice = ctx.service:HandleRespawnChoice(p2.player, "SafeZone")
-	check(okRetryChoice and p2.getLoadCount() == 1)
+	local thread = coroutine.create(function()
+		check(ctx.service:HandleRespawnChoice(p2.player, "DeathPoint"))
+	end)
+	assert(coroutine.resume(thread))
+	check(coroutine.status(thread) == "dead" and p2.getLoadCount() == 1)
+	check(second.exp == 10 and #second.inventory == 0 and #ctx.transactions == 2)
+	check(not ctx.service:HandleRespawnChoice(p2.player, "DeathPoint"))
 	local okDupDuringRetry = ctx.service:HandleRespawnChoice(p2.player, "Village")
 	check(not okDupDuringRetry, "must not allow second choice while retry is pending")
 	ctx.advance(1.0)
 	ctx.tick()
 	check(p2.getLoadCount() == 2)
+	check(second.exp == 10 and #second.inventory == 0 and #ctx.transactions == 2)
+
+	-- ไม่มีหิน หรือมีเฉพาะแฟมิลี่ เลือกจุดอื่นต่อได้โดยไม่เริ่มนับเวลาใหม่
+	for count = 0, 1 do
+		if count == 0 then
+			second.inventory = { { uid = "stale", itemId = "revive_stone", count = 1 } }
+		else
+			second.family = { { uid = "family", itemId = "revive_stone", count = 1 } }
+		end
+		p2.getHumanoid().FloorMaterial = "Plastic"
+		ctx.tick()
+		p2.getHumanoid().Died:Fire()
+		check(ctx.sentOptions[#ctx.sentOptions].data.deathPointAvailable == (count == 0))
+		second.inventory = {} -- จำลองยอดเปลี่ยนหลังส่งตัวเลือก ต้องตรวจซ้ำตอนกด
+		ctx.advance(WorldConfig.RESPAWN_WAIT_DEATH_POINT)
+		local ok, reason = ctx.service:HandleRespawnChoice(p2.player, "DeathPoint")
+		check(not ok and reason == "no_revive_item" and ctx.service:IsPlayerDead(p2.player))
+		local rejected = ctx.sentOptions[#ctx.sentOptions].data
+		check(not rejected.deathPointAvailable and rejected.deathPointReason == "no_revive_item")
+		check(rejected.reviveItemOwned == 0 and rejected.expLost == 1)
+		check(rejected.autoTimeout == WorldConfig.RESPAWN_AUTO_TIMEOUT - WorldConfig.RESPAWN_WAIT_DEATH_POINT)
+		check(ctx.service:HandleRespawnChoice(p2.player, "SafeZone"))
+		check(second.exp == 9 - count and #second.family == count and #ctx.transactions == 2)
+	end
 
 	-- ออกเกมระหว่างรอ retry → ไม่เรียก LoadCharacter อีก
 	p2.getHumanoid().Died:Fire()
@@ -521,9 +646,10 @@ function suite.run()
 	p2.failNextLoads(1)
 	check(ctx.service:HandleRespawnChoice(p2.player, "Village"))
 	ctx.service:OnPlayerRemoving(p2.player)
+	stats:DetachPlayer(p2.player)
 	ctx.advance(2.0)
 	ctx.tick()
-	check(p2.getLoadCount() == 2)
+	check(p2.getLoadCount() == 4)
 
 	-- 8c) ระหว่างยังไม่วางที่จุดหมาย: ห้ามบันทึกตำแหน่งพื้น และต้องมีช่วงกันดาเมจก่อนวาง + รีเซ็ต 3 วิหลังวางเสร็จ
 	local protCountBeforeP3 = #ctx.grantedProtections
@@ -583,12 +709,19 @@ function suite.run()
 	check(p4Root.Position.X == cap.center[1] and p4Root.Position.Z == cap.center[3])
 
 	ctx.service:Stop()
+	stats:Stop()
 
 	-- 9) StatsService: ช่วงไม่โดนดาเมจ 3 วิ, หลุดทันทีเมื่อโจมตี (ClearSpawnProtection), และหมดอายุเองเมื่อครบเวลา
 	local statsCtx = loadStatsServiceForProtection()
 	local statsPlayer: any = { UserId = 202, Character = nil, CharacterAdded = makeSignal() }
 	statsCtx.service:AttachPlayer(statsPlayer, PlayerData.CreateDefault(0))
 	local initialHp = statsCtx.service:GetState(statsPlayer).currentHp
+	check(statsCtx.service:ApplyDeathPenalty(statsPlayer) == 0)
+	local capped = PlayerData.CreateDefault(0)
+	capped.level, capped.exp = Balance.MAX_LEVEL, 99
+	statsCtx.service:AttachPlayer(statsPlayer, capped)
+	check(statsCtx.service:ApplyDeathPenalty(statsPlayer) == 0 and capped.exp == 99)
+	statsCtx.service:AttachPlayer(statsPlayer, PlayerData.CreateDefault(0))
 
 	check(statsCtx.service:GrantSpawnProtection(statsPlayer, WorldConfig.SPAWN_INVULNERABLE_SECONDS))
 	check(statsCtx.service:IsSpawnProtected(statsPlayer))

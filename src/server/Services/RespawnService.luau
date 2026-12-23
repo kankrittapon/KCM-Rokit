@@ -18,6 +18,7 @@ local Logger = require(Core:WaitForChild("Logger") :: ModuleScript)
 local Scheduler = require(Core:WaitForChild("Scheduler") :: ModuleScript)
 local ServiceRegistry = require(Core:WaitForChild("ServiceRegistry") :: ModuleScript)
 local WorldConfig = require(Shared:WaitForChild("Config"):WaitForChild("World") :: ModuleScript)
+local Items = require(Shared:WaitForChild("Config"):WaitForChild("Items") :: ModuleScript)
 local WorldNodes = require(Shared:WaitForChild("Util"):WaitForChild("WorldNodes") :: ModuleScript)
 local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemoteProtocol") :: ModuleScript)
 
@@ -30,6 +31,8 @@ local PRE_PLACEMENT_PROTECTION_SECONDS = 10
 type RespawnState = {
 	player: Player,
 	dead: boolean,
+	expLost: number,
+	revivePayment: { paid: boolean },
 	respawning: boolean,
 	retrySpawnAt: number?,
 	diedAt: number,
@@ -50,6 +53,7 @@ local RespawnService = {
 }
 
 local statsService: any = nil
+local inventoryService: any = nil
 local remoteService: any = nil
 local startNode: WorldConfig.WorldNode = nil :: any
 local states: { [Player]: RespawnState } = {}
@@ -88,6 +92,7 @@ end
 function RespawnService:Init()
 	Players.CharacterAutoLoads = false
 	statsService = ServiceRegistry.get("StatsService")
+	inventoryService = ServiceRegistry.get("InventoryService")
 
 	local foundStart = WorldNodes.GetNodeById(WorldConfig.NODES, WorldConfig.START_NODE_ID)
 	assert(foundStart ~= nil, "RespawnService.Init: World.START_NODE_ID not found in World.NODES")
@@ -133,6 +138,8 @@ function RespawnService:OnPlayerLoaded(player: Player)
 	local state: RespawnState = {
 		player = player,
 		dead = false,
+		expLost = 0,
+		revivePayment = { paid = false },
 		respawning = false,
 		retrySpawnAt = nil,
 		diedAt = 0,
@@ -304,6 +311,28 @@ function RespawnService:_spawnAt(player: Player, state: RespawnState, pos: { num
 	end)
 end
 
+local function sendOptions(state: RespawnState, elapsed: number)
+	local owned = inventoryService:CountReviveItems(state.player)
+	local reason = if state.pendingDeathPos == nil
+		then "no_ground_position"
+		elseif owned < Items.REVIVE_ITEM_COUNT then "no_revive_item"
+		else ""
+	remoteService:SendRespawnOptions(state.player, {
+		deathPointAvailable = reason == "",
+		deathPointReason = reason,
+		deathPointWait = math.max(0, WorldConfig.RESPAWN_WAIT_DEATH_POINT - elapsed),
+		reviveItemName = Items.DEFINITIONS.revive_stone.name,
+		reviveItemRequired = Items.REVIVE_ITEM_COUNT,
+		reviveItemOwned = owned,
+		expLost = state.expLost,
+		safeZoneName = (state.pendingSafeZone or startNode).name,
+		safeZoneWait = math.max(0, WorldConfig.RESPAWN_WAIT_SAFE_ZONE - elapsed),
+		villageName = (state.pendingVillage or startNode).name,
+		villageWait = math.max(0, WorldConfig.RESPAWN_WAIT_VILLAGE - elapsed),
+		autoTimeout = WorldConfig.RESPAWN_AUTO_TIMEOUT - elapsed,
+	})
+end
+
 function RespawnService:_onPlayerDied(state: RespawnState)
 	if states[state.player] ~= state or state.dead or state.respawning then
 		return
@@ -311,6 +340,9 @@ function RespawnService:_onPlayerDied(state: RespawnState)
 
 	local now = os.clock()
 	state.dead = true
+	-- หักก่อนรอคำตอบเพื่อให้การออกเกมบันทึกยอดหลังหัก เก็บเฉพาะยอดที่คืนได้ในรอบนี้
+	state.expLost = statsService:ApplyDeathPenalty(state.player)
+	state.revivePayment = { paid = false }
 	state.diedAt = now
 	state.autoRespawnAt = now + WorldConfig.RESPAWN_AUTO_TIMEOUT
 	state.pendingDeathPos = if state.lastGroundedPos ~= nil then table.clone(state.lastGroundedPos) else nil
@@ -332,21 +364,12 @@ function RespawnService:_onPlayerDied(state: RespawnState)
 	state.pendingVillage = nearestVillage
 
 	if remoteService ~= nil then
-		remoteService:SendRespawnOptions(state.player, {
-			deathPointAvailable = state.pendingDeathPos ~= nil,
-			deathPointReason = if state.pendingDeathPos ~= nil then "" else "no_ground_position",
-			deathPointWait = WorldConfig.RESPAWN_WAIT_DEATH_POINT,
-			safeZoneName = nearestSafe.name,
-			safeZoneWait = WorldConfig.RESPAWN_WAIT_SAFE_ZONE,
-			villageName = nearestVillage.name,
-			villageWait = WorldConfig.RESPAWN_WAIT_VILLAGE,
-			autoTimeout = WorldConfig.RESPAWN_AUTO_TIMEOUT,
-		})
+		sendOptions(state, 0)
 	end
 
 	log.info("player died; respawn options sent", {
 		userId = state.player.UserId,
-		deathPointAvailable = state.pendingDeathPos ~= nil,
+		expLost = state.expLost,
 		safeZone = nearestSafe.id,
 		village = nearestVillage.id,
 	})
@@ -377,9 +400,23 @@ function RespawnService:HandleRespawnChoice(player: Player, choice: RemoteProtoc
 		return false, "invalid_choice"
 	end
 
-	local requiredWait = getRequiredWait(choice)
-	if (os.clock() - state.diedAt) < requiredWait then
+	local elapsed = os.clock() - state.diedAt
+	if elapsed >= WorldConfig.RESPAWN_AUTO_TIMEOUT then
+		return false, "timeout"
+	end
+	if elapsed < getRequiredWait(choice) then
 		return false, "wait_not_elapsed"
+	end
+
+	-- จ่ายและคืน EXP โดยไม่ yield ก่อนล็อกใน _spawnAt ซึ่งเป็นทาง retry โดยไม่จ่ายซ้ำ
+	if choice == "DeathPoint" then
+		if not inventoryService:ConsumeReviveItem(player, state.revivePayment) then
+			sendOptions(state, elapsed)
+			return false, "no_revive_item"
+		end
+		if state.expLost > 0 then
+			statsService:AddExp(player, state.expLost)
+		end
 	end
 
 	-- ล็อกทันทีก่อน LoadCharacter เพื่อให้การตาย 1 ครั้งเกิดได้ครั้งเดียวเท่านั้น

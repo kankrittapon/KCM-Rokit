@@ -4,7 +4,7 @@
 > **ห้าม Agent เดาค่าเอง** — ค่าไหนเป็น `TBD` แปลว่ายังไม่ตัดสินใจ ให้ **ถามก่อน** แล้วค่อยเติม
 > เมื่อเติมค่าจริงแล้ว: เปลี่ยนสถานะเป็น `LOCKED` และอัปเดต `src/shared/Config/` ใน commit เดียวกัน
 
-**สถานะเอกสาร:** v0.8 · **อัปเดตล่าสุด:** 2026-12-23
+**สถานะเอกสาร:** v0.9 · **อัปเดตล่าสุด:** 2026-12-23
 
 ---
 
@@ -78,6 +78,7 @@ expToNext(n) = 15 * expFromMonster(n)   -- = ฆ่ามอนสเตอร�
 | โหนดเริ่มต้น (`START_NODE_ID`) | `coastal_capital` (เมืองหลวงริมทะเล) | PLACEHOLDER | เกิดเมื่อเข้าเกมครั้งแรก |
 | โหนดทดสอบ (`World.NODES`) | 2 หมู่บ้าน (`coastal_capital`, `north_fishing_village`) + 2 เขตปลอดภัย (`east_outpost`, `west_outpost`) | PLACEHOLDER | ห่างขอบโซนมอน ≥ 10 studs |
 | เวลารอเกิดจุดที่ตาย (`RESPAWN_WAIT_DEATH_POINT`) | 10 วินาที | PLACEHOLDER | ใช้ตำแหน่งยืนบนพื้นล่าสุดฝั่ง Server |
+| ค่าเกิดจุดที่ตาย (`Items.REVIVE_ITEM_COUNT`) | หินคืนชีพ 1 ก้อน | PLACEHOLDER | ใช้จากกระเป๋าส่วนตัวเท่านั้น คืน EXP เท่าที่หักจริงในรอบนี้ (§10) |
 | เวลารอเกิดเขตปลอดภัย / หมู่บ้าน | 3 วินาที | PLACEHOLDER | `RESPAWN_WAIT_SAFE_ZONE` / `RESPAWN_WAIT_VILLAGE` |
 | หมดเวลาไม่เลือก (`RESPAWN_AUTO_TIMEOUT`) | 60 วินาที | PLACEHOLDER | เกิดอัตโนมัติที่หมู่บ้านใกล้สุด |
 | ช่วงไม่โดนดาเมจหลังเกิด (`SPAWN_INVULNERABLE_SECONDS`) | 3 วินาที | PLACEHOLDER | หลุดทันทีเมื่อโจมตี บังคับใน `StatsService:DamagePlayer` |
@@ -295,7 +296,8 @@ end
 |---|---|---|---|
 | ไอเทมวัตถุดิบ (`category = "Material"`, ซ้อน 100/ช่อง) | `monster_hide` ("หนังมอนสเตอร์", Common, 1 LT) · `sharp_fang` ("เขี้ยวคม", Rare, 2 LT) · `guardian_core` ("แกนผู้พิทักษ์", Mini-Boss, 10 LT) | PLACEHOLDER | `Items.DEFINITIONS` |
 | ไอเทมตีบวก (`category = "Enchant"`, ซ้อน 100/ช่อง) | `enchant_stone` ("หินตีบวก", Rare, 1 LT) — เข้ากระเป๋าตีบวกอัตโนมัติ (ไม่นับน้ำหนักตัวละคร) | PLACEHOLDER | `Items.DEFINITIONS` |
-| ดรอปมอนปกติ (Melee/Ranged/Support) | `monster_hide` 60% (1) · `sharp_fang` 5% (1) · `enchant_stone` 3% (1) | PLACEHOLDER | สุ่มแต่ละรายการแยกกัน (ต่อท้ายเท่านั้น) |
+| หินคืนชีพ (`revive_stone`) | Rare, Material, 1 LT, ซ้อน 100/ช่อง | PLACEHOLDER | ใช้เกิดที่จุดตาย (§1.3) |
+| ดรอปมอนปกติ (Melee/Ranged/Support) | `monster_hide` 60% (1) · `sharp_fang` 5% (1) · `enchant_stone` 3% (1) · `revive_stone` 2% (1) | PLACEHOLDER | สุ่มแต่ละรายการแยกกัน (ต่อท้ายเท่านั้น) |
 | ดรอป Mini-Boss | `monster_hide` 100% (5) · `sharp_fang` 50% (1) · `guardian_core` 30% (1) · `enchant_stone` 50% (2) | PLACEHOLDER | สุ่มแต่ละรายการแยกกัน (ต่อท้ายเท่านั้น) |
 | โอกาสดรอปซ้ำเมื่อฟาร์มต่อเนื่อง (pity/fail stack) | ยังไม่ทำ | TBD | ดู `docs/BACKLOG.md` |
 | ราคาขายให้ NPC | — | TBD | ยังไม่ทำระบบขาย/เงิน |
@@ -319,7 +321,7 @@ end
 
 | หมวด (`category`) | น้ำหนักต่อชิ้น (LT) | สถานะ | หมายเหตุ |
 |---|---|---|---|
-| วัตถุดิบ (`Material`) | 1 / 2 / 10 LT (ตามไอเทมใน `Items.luau`) | PLACEHOLDER | หนังมอน 1, เขี้ยวคม 2, แกนผู้พิทักษ์ 10 |
+| วัตถุดิบ (`Material`) | 1 / 2 / 10 LT (ตามไอเทมใน `Items.luau`) | PLACEHOLDER | หนังมอน 1, เขี้ยวคม 2, แกนผู้พิทักษ์ 10, หินคืนชีพ 1 |
 | ตีบวก (`Enchant`) | 1 LT (เก็บในกระเป๋าตีบวก ไม่นับน้ำหนักตัวละคร) | PLACEHOLDER | หินตีบวก 1 LT (อ้างอิงเฉพาะข้อมูลไอเทม) |
 | อุปกรณ์ เจ็ม และอาร์ติแฟกต์ | 1 LT | PLACEHOLDER | ค่าจริงยังไม่กำหนด |
 | ยา / อาหาร (Consumable) | — | TBD | ยังไม่มีไอเทมจริง |
@@ -420,7 +422,7 @@ end
 | ช่วงค่า Karma | — | TBD |
 | เกณฑ์ "หัวแดง" (Karma ติดลบเท่าไร) | — | TBD |
 | ผลของการเป็นหัวแดง (เช่น มองเห็นจาก pet, guard โจมตี) | — | TBD |
-| Penalty เมื่อตาย (ดรอป EXP/ไอเทม/เงิน) | — | TBD |
+| Penalty เมื่อตายทุกแบบ (`Balance.DEATH_EXP_LOSS_RATE`) | หักทันทีครั้งเดียว `min(exp, floor(expToNext(level) × 0.01))` (1%) เลเวลไม่ลด เลเวลสูงสุดไม่เสีย คืนเฉพาะเมื่อใช้หิน (§1.3) เกิดเขตปลอดภัย/หมู่บ้าน หมดเวลา หรือออกเกมระหว่างรอไม่ใช้หินและไม่คืน EXP | PLACEHOLDER |
 | กติกา Free PK Channel | — | TBD |
 
 ---

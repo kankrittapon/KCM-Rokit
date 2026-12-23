@@ -462,6 +462,20 @@ function StatsService:RemoveModifier(player: Player, id: string): boolean
 	return true
 end
 
+function StatsService:ApplyDeathPenalty(player: Player): number
+	local state = states[player]
+	if state == nil or state.data.level >= Balance.MAX_LEVEL then
+		return 0
+	end
+	local data = state.data
+	local lost = math.min(data.exp, math.floor(Balance.expToNext(data.level) * Balance.DEATH_EXP_LOSS_RATE))
+	if lost > 0 then
+		data.exp -= lost
+		self:_markDirty(player)
+	end
+	return lost
+end
+
 -- เพิ่ม EXP (server-only) — คืนผลการเลื่อนเลเวล หรือ nil ถ้าไม่พบผู้เล่น
 function StatsService:AddExp(player: Player, amount: number): ProgressionModule.Result?
 	assert(

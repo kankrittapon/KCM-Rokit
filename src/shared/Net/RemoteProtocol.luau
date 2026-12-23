@@ -61,6 +61,10 @@ export type RespawnOptionsData = {
 	deathPointAvailable: boolean,
 	deathPointReason: string,
 	deathPointWait: number,
+	reviveItemName: string,
+	reviveItemRequired: number,
+	reviveItemOwned: number,
+	expLost: number,
 	safeZoneName: string,
 	safeZoneWait: number,
 	villageName: string,
@@ -262,6 +266,10 @@ local RESPAWN_OPTIONS_KEYS = {
 	deathPointAvailable = true,
 	deathPointReason = true,
 	deathPointWait = true,
+	reviveItemName = true,
+	reviveItemRequired = true,
+	reviveItemOwned = true,
+	expLost = true,
 	safeZoneName = true,
 	safeZoneWait = true,
 	villageName = true,
@@ -452,8 +460,23 @@ function RemoteProtocol.BuildRespawnChooseIntent(choice: RespawnChoice): { v: nu
 	return { v = RemoteProtocol.PAYLOAD_VERSION, choice = choice }
 end
 
+local function validReviveCost(data: any): boolean
+	return type(data.reviveItemName) == "string"
+		and #data.reviveItemName > 0
+		and #data.reviveItemName <= 64
+		and isFiniteNonNegative(data.reviveItemRequired)
+		and data.reviveItemRequired > 0
+		and data.reviveItemRequired % 1 == 0
+		and isFiniteNonNegative(data.reviveItemOwned)
+		and data.reviveItemOwned % 1 == 0
+		and isFiniteNonNegative(data.expLost)
+		and data.expLost % 1 == 0
+		and (not data.deathPointAvailable or data.reviveItemOwned >= data.reviveItemRequired)
+end
+
 -- Server: ห่อตัวเลือกจุดเกิดใหม่เป็น payload Respawn:Options
 function RemoteProtocol.EncodeRespawnOptions(data: RespawnOptionsData): { [string]: any }
+	assert(validReviveCost(data), "RemoteProtocol.EncodeRespawnOptions: invalid revive cost")
 	assert(
 		type(data.deathPointAvailable) == "boolean",
 		"RemoteProtocol.EncodeRespawnOptions: invalid deathPointAvailable"
@@ -482,6 +505,10 @@ function RemoteProtocol.EncodeRespawnOptions(data: RespawnOptionsData): { [strin
 		deathPointAvailable = data.deathPointAvailable,
 		deathPointReason = data.deathPointReason,
 		deathPointWait = data.deathPointWait,
+		reviveItemName = data.reviveItemName,
+		reviveItemRequired = data.reviveItemRequired,
+		reviveItemOwned = data.reviveItemOwned,
+		expLost = data.expLost,
 		safeZoneName = data.safeZoneName,
 		safeZoneWait = data.safeZoneWait,
 		villageName = data.villageName,
@@ -498,18 +525,28 @@ function RemoteProtocol.DecodeRespawnOptions(payload: any): RespawnOptionsData?
 	if not supportedVersion(payload.v) then
 		return nil
 	end
+	local legacy = payload.v == 8
+	if legacy then
+		if
+			payload.reviveItemName ~= nil
+			or payload.reviveItemRequired ~= nil
+			or payload.reviveItemOwned ~= nil
+			or payload.expLost ~= nil
+		then
+			return nil
+		end
+	elseif not validReviveCost(payload) then
+		return nil
+	end
 	if
 		type(payload.deathPointAvailable) ~= "boolean"
 		or type(payload.deathPointReason) ~= "string"
-		or type(payload.deathPointWait) ~= "number"
-		or payload.deathPointWait < 0
+		or not isFiniteNonNegative(payload.deathPointWait)
 		or type(payload.safeZoneName) ~= "string"
-		or type(payload.safeZoneWait) ~= "number"
-		or payload.safeZoneWait < 0
+		or not isFiniteNonNegative(payload.safeZoneWait)
 		or type(payload.villageName) ~= "string"
-		or type(payload.villageWait) ~= "number"
-		or payload.villageWait < 0
-		or type(payload.autoTimeout) ~= "number"
+		or not isFiniteNonNegative(payload.villageWait)
+		or not isFiniteNonNegative(payload.autoTimeout)
 		or payload.autoTimeout <= 0
 	then
 		return nil
@@ -518,6 +555,10 @@ function RemoteProtocol.DecodeRespawnOptions(payload: any): RespawnOptionsData?
 		deathPointAvailable = payload.deathPointAvailable,
 		deathPointReason = payload.deathPointReason,
 		deathPointWait = payload.deathPointWait,
+		reviveItemName = if legacy then "" else payload.reviveItemName,
+		reviveItemRequired = if legacy then 0 else payload.reviveItemRequired,
+		reviveItemOwned = if legacy then 0 else payload.reviveItemOwned,
+		expLost = if legacy then 0 else payload.expLost,
 		safeZoneName = payload.safeZoneName,
 		safeZoneWait = payload.safeZoneWait,
 		villageName = payload.villageName,

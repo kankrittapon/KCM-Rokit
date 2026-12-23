@@ -3,7 +3,7 @@
 > ไฟล์นี้คือ **สัญญาที่ทุก Agent ต้องถือปฏิบัติ** ตามกฎ *Do Not Break Interfaces* ใน `AGENT.md §11`
 > การเปลี่ยนชื่อฟังก์ชัน, พารามิเตอร์, payload หรือ schema ในไฟล์นี้ **ต้องอัปเดตไฟล์นี้ใน commit เดียวกันเสมอ**
 
-**สถานะของเอกสาร:** v0.5 (Core Services + Remote/Controller layer: DataService, StatsService, PlayerService, CombatService, RemoteService, controllers ใน `src/client/Controllers/`)
+**สถานะของเอกสาร:** v0.6 (Core Services + Remote/Controller layer: DataService, StatsService, PlayerService, CombatService, RemoteService, controllers ใน `src/client/Controllers/`)
 **อัปเดตล่าสุด:** 2026-12-23
 
 ---
@@ -136,6 +136,7 @@ StatsService:DetachPlayer(player: Player)
 StatsService:GetDerivedStats(player: Player): Derived?      -- ห้ามแก้ตารางที่คืนกลับ
 StatsService:GetState(player: Player): RuntimeSnapshot?
 StatsService:AddExp(player: Player, amount: number): ExpResult?   -- amount เป็น integer ≥ 0
+StatsService:ApplyDeathPenalty(player: Player): number -- หัก EXP ตาม BALANCE §10, MarkDirty เมื่อยอดเปลี่ยน คืนจำนวนที่หักจริง
 StatsService:SetSecondaryLevel(player: Player, stat: "health" | "breath" | "strength", level: number): boolean
 StatsService:AddSecondaryLevel(player: Player, stat: string, amount: number?): number?  -- คืนเลเวลใหม่ หรือ nil ถ้าตัน
 StatsService:CanSprint(player: Player): boolean
@@ -221,7 +222,9 @@ RespawnService:IsPlayerDead(player: Player): boolean
 - ตั้ง `Players.CharacterAutoLoads = false` ใน `Init` — ทุกการเกิดผ่าน Service นี้เท่านั้น
 - เข้าเกม: เกิดที่ `World.START_NODE_ID` หลัง `PlayerService` โหลดข้อมูลเสร็จ และให้ช่วงไม่โดนดาเมจผ่าน `StatsService:GrantSpawnProtection` (หลุดทันทีเมื่อโจมตี)
 - บันทึกตำแหน่งยืนบนพื้นล่าสุด (`FloorMaterial ~= Air`) ฝั่ง Server เป็นคาบผ่าน `Scheduler.every` · ถ้าไม่มีจะปิดตัวเลือก `DeathPoint`
-- ตาย: ส่ง `Respawn:Options` เฉพาะเจ้าของ · เลือกได้ครั้งเดียวต่อการตาย · หมดเวลา 60 วิเกิดอัตโนมัติที่หมู่บ้านใกล้สุด · ออกเกมระหว่างรอล้าง state/connection ทั้งหมด
+- เมื่อตายเรียก `ApplyDeathPenalty` ครั้งเดียว เก็บ `expLost` ในรอบนั้นแล้วส่ง `Respawn:Options` เฉพาะเจ้าของ ออกเกมระหว่างรอล้าง state/connection โดยคงยอด EXP หลังหัก
+- `DeathPoint` ตรวจตายจริง ตำแหน่งพื้นและเวลารอ ตรวจหินซ้ำตอนเลือก หินไม่พอคืน `false, "no_revive_item"` และส่งตัวเลือกพร้อมเวลาที่เหลือ เลือกจุดอื่นต่อได้ ถ้าพอใช้หินและคืนยอดที่หักจริงผ่าน `AddExp` ก่อนเริ่มเกิดโดยไม่มี yield การกดซ้ำและ retry โหลดตัวละครไม่ทำธุรกรรมซ้ำ
+- `SafeZone`, `Village` และหมดเวลาไม่ใช้หินและไม่คืน EXP เมื่อครบ 60 วินาทีปฏิเสธคำขอด้วย `timeout` แล้วเกิดอัตโนมัติที่หมู่บ้านใกล้สุด
 
 **InventoryService** (`src/server/Services/InventoryService.luau`)
 
@@ -230,7 +233,11 @@ InventoryService:SplitItem(player: Player, uid: string, bag: BagName): (boolean,
 InventoryService:SortBag(player: Player, bag: BagName): (boolean, string?)
 InventoryService:Equip(player: Player, uid: string, slot: string): (boolean, string?)
 InventoryService:Unequip(player: Player, slot: string): (boolean, string?)
+InventoryService:CountReviveItems(player: Player): number
+InventoryService:ConsumeReviveItem(player: Player, payment: { paid: boolean }): boolean
 ```
+
+- สองเมธอดคืนชีพใช้ภายใน Server เฉพาะกองหินที่ถูกต้องและ UID ไม่ซ้ำใน `personal` เท่านั้น `RespawnService` สร้าง `payment` ต่อการตายหนึ่งครั้ง จ่ายสำเร็จตั้ง `paid` แล้วลง log, MarkDirty และ SyncPlayer คืน false เมื่อจ่ายแล้วหรือหินไม่พอ คำสั่งจัดกระเป๋าจาก Client ยังคงตรวจว่ามีชีวิต
 
 - `Config/Equipment.SLOTS` เรียง 32 ช่องตามลำดับ `{ id, name, group, accepts }` และ `BY_ID[id]` อ้างถึงช่องเดียวกัน หมวด Equipment มี MainWeapon, SubWeapon, AwakeningWeapon, Helmet, Armor, Gloves, Shoes, Necklace, Belt, Ring1/2 (Ring), Earring1/2 (Earring), StatusStone (กลาง) ตามด้วย Artifact1/2 (ซ้าย/ขวา รับ Artifact) และ Gem1..Gem16 (รับ Gem ทุกแบบ)
 - `Items.ItemDef` เพิ่มหมวด `Equipment | Artifact | Gem` และฟิลด์เสริม `equipType: string?`, `stats: { ap?, dp?, accuracy?, evasion?, critScore? }?` ตัวเลขอ้างอิง [BALANCE §4](BALANCE.md) เท่านั้น
@@ -299,7 +306,7 @@ InventoryService:Unequip(player: Player, slot: string): (boolean, string?)
 | `InventoryController` | กด `I` (ผ่าน `ContextActionService`, ไม่ปิดเมื่อพิมพ์ในช่องค้นหา/แชต) หรือแตะปุ่มบนจอเพื่อเปิด/ปิดหน้าต่างกระเป๋า 3 แท็บ (ส่วนตัว / ตีบวก / แฟมิลี่ — ขีดเส้นใต้แท็บที่เลือก) โทนเทาเข้ม-ทองหม่น ชิดขวาบนจอกว้างเพื่อเปิดคู่หน้าต่างอุปกรณ์หรือหน้าต่างช่องเจ็ม (มีปุ่ม "อุปกรณ์" และ "เจ็ม" ในหัวหน้าต่าง), ช่องค้นหาชื่อไอเทมแบบ plain text, ตาราง 8 คอลัมน์บนจอกว้าง (ลดคอลัมน์บนจอแคบให้ช่อง ≥ 40px) พื้นช่องสีจางตามความหายาก + สัญลักษณ์หมวดมุมซ้ายบน + ชื่อเต็ม 2 บรรทัด (`TextTruncate.AtEnd`), แถบช่องและแถบน้ำหนัก, เงิน Gold, ยอดเหรียญนักเดินทาง, แผงรายละเอียดซ่อนเมื่อไม่ได้เลือก (เลื่อนช่องเข้ากรอบเฉพาะเมื่อเพิ่งเลือกหรือ layout เปลี่ยน) พร้อมปุ่ม "ใส่" สำหรับของสวมใส่ในแท็บส่วนตัว (ส่ง `EquipIntent` ตามช่องที่เลือก/ช่องว่างแรก/สลับช่องแรก), แบ่งครึ่งกองเฉพาะส่วนตัวและแฟมิลี่, จัดเรียงได้ทุกแท็บ, ย้ายทั้งกอง, ยืนยันทิ้งทั้งกอง และแจ้งเตือนจาก `Loot:Notice` / `Inventory:ActionResult` ครบทุก reason อุปกรณ์ | `Toggle()`, `SetOpen(isOpen)`, `IsOpen()`, `OnOpenChanged(cb)`, `SetPanelSuppressed(suppressed)`, `SetEquipmentBridge(bridge)`, `SetPreferredEquipSlot(slotId)`, `GetPreferredEquipSlot()`, `FormatItemStats(stats)`, `ResolveEquipSlot(def, equipped, preferredSlot)`, `SetActiveTab(tab)`, `SetSearchQuery(query)`, `GetSearchQuery()`, `SelectUid(uid)`, `RequestEquipSelected()`, `RequestMoveSelected()`, `RequestSplitSelected()`, `RequestSortActiveBag()`, `RequestDiscardSelected()`, `CancelDiscard()`, `IsRightAligned()`, `IsDetailVisible()`, `GetGridColumns()`, `GetGridCellSize()`, `GetSnapshot()` |
 | `EquipmentController` | หน้าต่างแยก 2 หน้าต่างที่ใช้โค้ดร่วมกัน: หน้าต่างอุปกรณ์ (`EquipmentPanel` "อุปกรณ์": 15 ช่องวงรอบรวมอาร์ติแฟกต์ซ้าย/ขวา + หินเสริมสถานะกลาง) และหน้าต่างช่องเจ็ม (`GemPanel` "ช่องเจ็ม": 16 ช่องลายสมมาตร) เปิดจากปุ่มในหัวกระเป๋า (เปิดอันหนึ่งปิดอีกอัน, ปิดกระเป๋า = ปิดทั้งคู่) · จอกว้างเปิดซ้ายคู่กระเป๋าไม่ทับกัน · จอแคบ/เตี้ยแทนที่กระเป๋าพร้อมปุ่มกลับไปกระเป๋าและแตะช่องว่างเพื่อจำช่องกลับไปใส่ · แสดง AP/DP/ความแม่นยำ/หลบหลีกจาก `StatsController` โดยตรง (ห้ามคำนวณเอง), ผลรวมค่าสถานะเจ็มจาก `Items` และปุ่ม "ถอด" ส่ง `UnequipIntent` โดยไม่แก้ state เอง | `SetWindow(kind)`, `ToggleWindow(kind)`, `GetOpenWindow()`, `SetOpen(open)`, `Toggle()`, `IsOpen()`, `SelectSlot(slotId)`, `GetSelectedSlot()`, `RequestUnequipSelected()`, `UpdateLayoutForViewport(w, h)`, `ComputeLayout(w, h)`, `ComputeGemStats(equipped)` |
 | `SettingsController` | ปุ่มและหน้าต่าง "ตั้งค่า" ขนาดเล็ก (มีสวิตช์ "ปิดหน้าต่างเมื่อโดนโจมตี" ส่ง `Settings:CloseOnHitIntent` และอ่านค่าจาก Attribute `"CloseOnHit"` ค่าเริ่มต้น `true`) และฟัง `StatsController:OnChanged` เพื่อปิดทุกหน้าต่าง (กระเป๋า อุปกรณ์ ช่องเจ็ม ตั้งค่า) + ล้างยืนยันทิ้งอัตโนมัติเมื่อตายเสมอ หรือเมื่อโดนโจมตี (`currentHp` ลดโดย `maxHp` เท่าเดิม) ขณะโหมดเปิดอยู่ | `SetOpen(open)`, `Toggle()`, `IsOpen()`, `IsCloseOnHitEnabled()`, `RequestToggleCloseOnHit()`, `ShouldCloseOnStatsUpdate(...)` |
-| `RespawnController` | รับ `Respawn:Options` แสดงหน้าต่างเลือกจุดเกิด 3 ปุ่มภาษาไทยพร้อมชื่อสถานที่/เวลานับถอยหลัง/เหตุผลเมื่อปิด ส่ง `Respawn:ChooseIntent` และซ่อนทันทีเมื่อเกิดใหม่ | `IsVisible()` |
+| `RespawnController` | รับ `Respawn:Options` แสดง EXP ที่เสีย จำนวนหินที่ใช้และที่มี ชื่อสถานที่ เวลารอและเหตุผลเมื่อปิดปุ่ม ส่ง `Respawn:ChooseIntent` ปลดล็อกเมื่อได้รับตัวเลือกใหม่หรือครบ 1 วินาทีกรณีปฏิเสธเงียบ ซ่อนเมื่อเกิดใหม่ | `IsVisible()` |
 
 > `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · UI แถบ Stamina, WalkSpeed ตอน sprint, แรงผลัก/ท่า Dodge และ MobilitySkill ยังไม่ทำ
 
@@ -352,7 +359,7 @@ InventoryService:Unequip(player: Player, slot: string): (boolean, string?)
 | `UnequipIntent` | `Equipment:UnequipIntent` | RE | C→S | `{ v = 9, slot }` | capacity 6, refill 3/s | เฉพาะ 2 field นี้ · slot เป็น key ของ `Equipment.BY_ID` · loaded · rate limit แยกจาก Equip → `InventoryService:Unequip` |
 | `InventoryActionResult` | `Inventory:ActionResult` | RE | S→C | `{ v = 9, ok, action: "move" \| "discard" \| "split" \| "sort" \| "equip" \| "unequip", reason? }` | ส่งเฉพาะ `ok = false` เมื่อย้าย/ทิ้ง/แบ่ง/จัดเรียง/ใส่/ถอดล้มเหลว · ดูผลสำเร็จจาก snapshot · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventoryActionResult` เพื่อแสดงเหตุผล (เช่น ช่องเต็ม / น้ำหนักเกิน / ตาย) |
 | `LootNotice` | `Loot:Notice` | RE | S→C | `{ v = 9, granted: { { itemId, count } }, rejected: { { itemId, count, reason } } }` | ส่งเมื่อฆ่ามอนแล้วมีของดรอป · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeLootNotice` ก่อนแสดงข้อความสั้น ๆ (payload เสีย = ignore) |
-| `RespawnOptions` | `Respawn:Options` | RE | S→C | `{ v = 9, deathPointAvailable, deathPointReason, deathPointWait, safeZoneName, safeZoneWait, villageName, villageWait, autoTimeout }` | ส่งครั้งเดียวเมื่อผู้เล่นตาย · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeRespawnOptions` (payload เสีย = ignore) |
+| `RespawnOptions` | `Respawn:Options` | RE | S→C | `{ v = 9, deathPointAvailable, deathPointReason, deathPointWait, reviveItemName, reviveItemRequired, reviveItemOwned, expLost, safeZoneName, safeZoneWait, villageName, villageWait, autoTimeout }` | ส่งเจ้าของเมื่อตายและเมื่อหินไม่พอตอนเลือก เวลาทั้งหมดเป็นวินาทีที่เหลือ | `DecodeRespawnOptions` ตรวจชื่อ 1–64 ไบต์ จำนวนที่ใช้เป็นจำนวนเต็มบวก จำนวนที่มีและ EXP ที่เสียเป็นจำนวนเต็ม ≥ 0 ถ้าไม่มีตำแหน่งหรือหินไม่พอปิดปุ่มด้วย `no_ground_position` หรือ `no_revive_item` ตามลำดับ รุ่น v8 ไม่มี 4 ฟิลด์ใหม่ ถอดเป็นชื่อว่างและค่า 0 เพื่อแสดงแบบเดิม |
 | `RespawnChooseIntent` | `Respawn:ChooseIntent` | RE | C→S | `{ v = 9, choice = "DeathPoint" \| "SafeZone" \| "Village" }` | capacity 4, refill 1/s | ตารางต้องมีแค่ `v`, `choice` (ห้ามส่งพิกัด) · loaded · rate limit → `RespawnService:HandleRespawnChoice` (ตรวจว่าตายอยู่จริง, ครบเวลารอ, ใช้ได้ครั้งเดียว) |
 | `CloseOnHitIntent` | `Settings:CloseOnHitIntent` | RE | C→S | `{ v = 9, enabled = boolean }` | capacity 6, refill 3/s | ตารางต้องมีแค่ `v`, `enabled` — `v == 9`, `enabled` เป็น boolean · loaded · rate limit → `PlayerService:SetCloseOnHit` (บันทึก `profile.closeOnHit`, MarkDirty และตั้ง `player:SetAttribute("CloseOnHit", enabled)`) |
 | `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 9, level, exp, skillPoints, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
@@ -444,6 +451,7 @@ export type Transaction = {
 - `EconomyService:RecordStackTransfer(actorId, txType, itemId, itemUid, destUid, amount, bag)` บันทึก `InventorySplit` หรือ `InventorySort` ต่อการย้ายจริงระหว่างกอง โดย `itemUid` คือต้นทาง `destUid` คือปลายทาง `amount` คือจำนวนที่ย้าย และ `fromBag = toBag = bag` การเรียงลำดับอย่างเดียวไม่ลง log
 - ทุกการเปลี่ยน `gold` หรือ ownership ของ item ต้องสร้าง Transaction record ผ่าน `EconomyService` — ห้ามแก้ `playerData.gold` ตรง ๆ
 - Transaction record ต้อง **append-only** (ห้ามแก้/ลบ)
+- `EconomyService:RecordReviveItem(actorId, itemId, itemUid, amount)` รับจำนวนที่ใช้เป็นจำนวนเต็มบวก บันทึก `DeathPointRevive` ต่อกองด้วย GUID ฝั่ง Server, `fromBag = "personal"` และ `amount` ติดลบ
 - `EconomyService:RecordEquipment(actorId, txType, itemId, itemUid, slot)` บันทึก `Equip` หรือ `Unequip` จำนวน 1 สลับลงสองรายการในช่องเดียวกัน ถอดชิ้นเก่าก่อนใส่ชิ้นใหม่
 - การโอนของ (marketplace) ต้องทำแบบ **atomic**: ตัดจากผู้ขาย → escrow → เพิ่มให้ผู้ซื้อ พร้อมกันหรือย้อนกลับทั้งหมด
 
