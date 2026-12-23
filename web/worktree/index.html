@@ -603,6 +603,7 @@
       border: 1px solid var(--bronze-strong);
       border-radius: 8px;
       padding: 14px 16px;
+      overflow-x: hidden;
       overflow-y: auto;
       display: none;
       flex-direction: column;
@@ -702,6 +703,133 @@
 
     .empty-text { font-size: 12px; color: var(--text-muted); }
 
+    [hidden] { display: none !important; }
+
+    .detail-section { min-width: 0; }
+
+    .detail-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #f0e5d1;
+      overflow-wrap: anywhere;
+    }
+
+    .detail-list li::marker { color: var(--gold); }
+
+    .values-note {
+      margin: 0 0 7px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .value-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .value-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+      padding: 8px 9px;
+      border: 1px solid rgba(186, 146, 82, 0.28);
+      border-radius: 5px;
+      background: rgba(12, 9, 7, 0.42);
+    }
+
+    .value-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #f0e5d1;
+      overflow-wrap: anywhere;
+    }
+
+    .value-current {
+      font-size: 12px;
+      color: var(--gold-bright);
+      overflow-wrap: anywhere;
+    }
+
+    .value-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .value-btn {
+      min-height: 36px;
+      min-width: 0;
+      flex: 1 1 108px;
+      padding: 6px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--bronze);
+      background: rgba(18, 14, 10, 0.85);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .value-btn:hover, .value-btn:focus-visible {
+      border-color: var(--gold-bright);
+      outline: none;
+    }
+
+    .value-btn[aria-pressed="true"] {
+      border-color: var(--gold-bright);
+      background: rgba(217, 177, 95, 0.24);
+      color: var(--gold-bright);
+      box-shadow: inset 0 0 0 1px rgba(243, 212, 133, 0.25);
+    }
+
+    .selection-status {
+      margin: 7px 0 0;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #fca5a5;
+      overflow-wrap: anywhere;
+    }
+
+    .selection-status:empty { display: none; }
+
+    .detail-feedback-btn {
+      width: 100%;
+      min-height: 36px;
+      height: auto;
+      padding: 7px 12px;
+      white-space: normal;
+      line-height: 1.35;
+    }
+
+    .send-selected {
+      min-height: 36px;
+      height: auto;
+      padding: 5px 12px;
+      border-color: var(--gold-bright);
+      background: linear-gradient(180deg, rgba(243, 212, 133, 0.98) 0%, rgba(196, 151, 68, 0.98) 100%);
+      color: #1d1408;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(243, 212, 133, 0.25);
+    }
+
+    .send-selected:hover, .send-selected:focus-visible {
+      background: linear-gradient(180deg, #fbe3a4 0%, #d8af5c 100%);
+      color: #1d1408;
+    }
+
     .src-list {
       margin: 0;
       padding-left: 16px;
@@ -717,6 +845,8 @@
       .overall-badge { font-size: 11px; padding: 2px 8px; }
       .search-wrap { flex: 1 1 150px; max-width: none; margin-left: 0; }
       .feedback-open { padding: 0 9px; }
+      .send-selected, .detail-feedback-btn, .value-btn { min-height: 44px; }
+      .value-btn { font-size: 13px; }
       .feedback-input { font-size: 16px; }
       .detail {
         top: auto;
@@ -755,6 +885,7 @@
         <div id="searchResults" class="search-results" role="listbox" aria-label="ผลการค้นหา"></div>
       </div>
       <button id="feedbackOpenBtn" class="ctrl-btn feedback-open" type="button">เสนอความคิดเห็น</button>
+      <button id="sendSelectedBtn" class="ctrl-btn feedback-open send-selected" type="button" hidden>ส่งที่เลือก (0)</button>
     </div>
     <nav id="catBar" class="cat-bar" aria-label="หมวดหมู่"></nav>
   </header>
@@ -812,6 +943,19 @@
     </div>
     <div id="detailBadges" class="detail-badges"></div>
     <p id="detailSummary" class="detail-summary"></p>
+    <div id="detailDetailsWrap" class="detail-section">
+      <h3 id="detailDetailsHeading">ทำอะไรไปแล้ว</h3>
+      <ul id="detailDetails" class="detail-list"></ul>
+    </div>
+    <div id="detailValuesWrap" class="detail-section">
+      <h3>ค่าปัจจุบัน</h3>
+      <p class="values-note">ค่าทั้งหมดยังปรับได้</p>
+      <div id="detailValues" class="value-list"></div>
+      <p id="detailValuesStatus" class="selection-status" role="status" aria-live="polite"></p>
+    </div>
+    <div id="detailFeedbackWrap" class="detail-section">
+      <button id="detailFeedbackBtn" class="ctrl-btn detail-feedback-btn" type="button">เสนอความคิดเห็นเรื่องนี้</button>
+    </div>
     <div class="detail-section">
       <h3>ต้องทำอะไรก่อน</h3>
       <div id="detailRequires" class="rel-list"></div>
@@ -909,6 +1053,7 @@
 
       const DEFAULT_DATA_URL = "https://raw.githubusercontent.com/kankrittapon/KCM-Rokit/main/docs/worktree.json";
       const REFRESH_MS = 5 * 60 * 1000;
+      const MAX_FEEDBACK_LENGTH = 1000;
       const SVG_NS = "http://www.w3.org/2000/svg";
       const MIN_SCALE = 0.16;
       const MAX_SCALE = 2.6;
@@ -954,6 +1099,14 @@
         detailClose: document.getElementById("detailClose"),
         detailBadges: document.getElementById("detailBadges"),
         detailSummary: document.getElementById("detailSummary"),
+        detailDetailsWrap: document.getElementById("detailDetailsWrap"),
+        detailDetailsHeading: document.getElementById("detailDetailsHeading"),
+        detailDetails: document.getElementById("detailDetails"),
+        detailValuesWrap: document.getElementById("detailValuesWrap"),
+        detailValues: document.getElementById("detailValues"),
+        detailValuesStatus: document.getElementById("detailValuesStatus"),
+        detailFeedbackWrap: document.getElementById("detailFeedbackWrap"),
+        detailFeedbackBtn: document.getElementById("detailFeedbackBtn"),
         detailRequires: document.getElementById("detailRequires"),
         detailUnlocks: document.getElementById("detailUnlocks"),
         detailSourceWrap: document.getElementById("detailSourceWrap"),
@@ -965,6 +1118,7 @@
         zoomOutBtn: document.getElementById("zoomOutBtn"),
         resetViewBtn: document.getElementById("resetViewBtn"),
         feedbackOpenBtn: document.getElementById("feedbackOpenBtn"),
+        sendSelectedBtn: document.getElementById("sendSelectedBtn"),
         feedbackDialog: document.getElementById("feedbackDialog"),
         feedbackForm: document.getElementById("feedbackForm"),
         feedbackCloseBtn: document.getElementById("feedbackCloseBtn"),
@@ -992,7 +1146,8 @@
         dragStart: null,
         pinchStart: null,
         movedDuringPointer: false,
-        feedbackSubmitting: false
+        feedbackSubmitting: false,
+        selectedValues: new Map()
       };
 
       const wordSegmenter = (typeof Intl !== "undefined" && Intl.Segmenter)
@@ -1012,6 +1167,119 @@
 
       function clearChildren(parent) {
         while (parent.firstChild) parent.removeChild(parent.firstChild);
+      }
+
+      function getNodeDetails(node) {
+        if (!node || !Array.isArray(node.details)) return [];
+        return node.details.filter((item) => typeof item === "string" && item.trim().length > 0);
+      }
+
+      function formatValueText(entry) {
+        const percent = entry.format === "percent";
+        const value = percent ? Math.round(entry.value * 100 * 1e6) / 1e6 : entry.value;
+        const number = value.toLocaleString("en-US", { maximumFractionDigits: 20 });
+        return `${number}${percent ? "%" : ""}${entry.unit ? ` ${entry.unit}` : ""}`;
+      }
+
+      function getNodeValues(node) {
+        if (!node || !Array.isArray(node.values)) return [];
+        const seenKeys = new Set();
+        const entries = [];
+        node.values.forEach((raw, index) => {
+          if (!raw || typeof raw !== "object") return;
+          if (typeof raw.label !== "string" || raw.label.trim().length === 0) return;
+          if (typeof raw.value !== "number" || !Number.isFinite(raw.value)) return;
+          const refPart = typeof raw.ref === "string" && raw.ref.length > 0 ? raw.ref : `#${index}`;
+          const key = `${node.id}::${refPart}`;
+          if (seenKeys.has(key)) return;
+          seenKeys.add(key);
+          entries.push({
+            key,
+            label: raw.label.trim(),
+            value: raw.value,
+            unit: typeof raw.unit === "string" ? raw.unit.trim() : "",
+            format: raw.format === "percent" ? "percent" : ""
+          });
+        });
+        return entries;
+      }
+
+      function findValueEntryByKey(key) {
+        if (!app.graph) return null;
+        const sep = key.indexOf("::");
+        if (sep < 0) return null;
+        const node = app.graph.nodesById.get(key.slice(0, sep));
+        if (!node) return null;
+        const entry = getNodeValues(node).find((item) => item.key === key);
+        return entry ? { node, entry } : null;
+      }
+
+      function buildSelectedEntries(selection) {
+        const entries = [];
+        for (const [key, direction] of selection) {
+          const found = findValueEntryByKey(key);
+          if (!found) continue;
+          const action = direction === "increase" ? "อยากให้เพิ่ม" : "อยากให้ลด";
+          entries.push({
+            key,
+            direction,
+            line: `- ${found.entry.label} (ตอนนี้ ${formatValueText(found.entry)}): ${action}`
+          });
+        }
+        return entries;
+      }
+
+      function buildSelectedText(selection) {
+        return buildSelectedEntries(selection || app.selectedValues).map((item) => item.line).join("\n");
+      }
+
+      function selectedLineLabel(line) {
+        if (!line.startsWith("- ")) return null;
+        const marker = line.indexOf(" (ตอนนี้ ");
+        if (marker < 0) return null;
+        return line.slice(2, marker);
+      }
+
+      function syncSelectedSummary() {
+        const count = buildSelectedEntries(app.selectedValues).length;
+        el.sendSelectedBtn.textContent = `ส่งที่เลือก (${count})`;
+        el.sendSelectedBtn.hidden = count === 0;
+      }
+
+      function syncValueButtons() {
+        const buttons = el.detailValues.querySelectorAll("button[data-value-key]");
+        buttons.forEach((btn) => {
+          const key = btn.getAttribute("data-value-key");
+          const dir = btn.getAttribute("data-value-dir");
+          btn.setAttribute("aria-pressed", app.selectedValues.get(key) === dir ? "true" : "false");
+        });
+      }
+
+      function handleValueSelectionClick(key, direction) {
+        if (!findValueEntryByKey(key)) return;
+        const next = new Map(app.selectedValues);
+        if (next.get(key) === direction) next.delete(key);
+        else next.set(key, direction);
+
+        if (buildSelectedText(next).length > MAX_FEEDBACK_LENGTH) {
+          el.detailValuesStatus.textContent = "เลือกเพิ่มไม่ได้: ข้อความรวมของค่าที่เลือกจะเกิน 1000 ตัวอักษร กรุณายกเลิกบางรายการก่อน";
+          return;
+        }
+        app.selectedValues = next;
+        el.detailValuesStatus.textContent = "";
+        syncValueButtons();
+        syncSelectedSummary();
+      }
+
+      function pruneValueSelections() {
+        let changed = false;
+        for (const key of Array.from(app.selectedValues.keys())) {
+          if (!findValueEntryByKey(key)) {
+            app.selectedValues.delete(key);
+            changed = true;
+          }
+        }
+        if (changed) syncSelectedSummary();
       }
 
       function prefersReducedMotion() {
@@ -1769,6 +2037,64 @@
         sizeBadge.textContent = node.size === "major" ? "ระบบหลัก" : "ระบบย่อย";
         el.detailBadges.appendChild(sizeBadge);
 
+        // Details
+        clearChildren(el.detailDetails);
+        const details = getNodeDetails(node);
+        if (details.length > 0) {
+          el.detailDetailsWrap.hidden = false;
+          el.detailDetailsHeading.textContent = node.status === "done" ? "ทำอะไรไปแล้ว" : "จะทำอะไรบ้าง";
+          for (const detail of details) {
+            const li = document.createElement("li");
+            li.textContent = detail;
+            el.detailDetails.appendChild(li);
+          }
+        } else {
+          el.detailDetailsWrap.hidden = true;
+        }
+
+        // Tunable values
+        clearChildren(el.detailValues);
+        el.detailValuesStatus.textContent = "";
+        const values = getNodeValues(node);
+        if (values.length > 0) {
+          el.detailValuesWrap.hidden = false;
+          el.detailFeedbackWrap.hidden = true;
+          for (const entry of values) {
+            const row = document.createElement("div");
+            row.className = "value-row";
+
+            const label = document.createElement("div");
+            label.className = "value-label";
+            label.textContent = entry.label;
+
+            const current = document.createElement("div");
+            current.className = "value-current";
+            current.textContent = `ตอนนี้ ${formatValueText(entry)}`;
+
+            const actions = document.createElement("div");
+            actions.className = "value-actions";
+            for (const [direction, actionLabel] of [["increase", "อยากให้เพิ่ม"], ["decrease", "อยากให้ลด"]]) {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "value-btn";
+              btn.textContent = actionLabel;
+              btn.setAttribute("data-value-key", entry.key);
+              btn.setAttribute("data-value-dir", direction);
+              btn.setAttribute("aria-pressed", app.selectedValues.get(entry.key) === direction ? "true" : "false");
+              btn.setAttribute("aria-label", `${entry.label}: ${actionLabel}`);
+              btn.addEventListener("click", () => handleValueSelectionClick(entry.key, direction));
+              actions.appendChild(btn);
+            }
+
+            row.append(label, current, actions);
+            el.detailValues.appendChild(row);
+          }
+        } else {
+          el.detailValuesWrap.hidden = true;
+          el.detailFeedbackWrap.hidden = false;
+        }
+        syncSelectedSummary();
+
         // Requires
         clearChildren(el.detailRequires);
         const reqs = node.requires || [];
@@ -2203,6 +2529,65 @@
       }
 
       let feedbackTopicAutofill = "";
+      let feedbackAutoBlock = "";
+      let feedbackPrefillApplied = false;
+
+      function applySelectionPrefill() {
+        const nextBlock = buildSelectedText(app.selectedValues);
+        const oldBlock = feedbackAutoBlock;
+        if (nextBlock === "" && oldBlock === "") {
+          feedbackPrefillApplied = true;
+          return true;
+        }
+
+        let text = el.feedbackMessage.value;
+
+        if (oldBlock !== "" && text.includes(oldBlock)) {
+          const idx = text.indexOf(oldBlock);
+          const before = text.slice(0, idx);
+          const after = text.slice(idx + oldBlock.length);
+          if (nextBlock !== "") {
+            text = before + nextBlock + after;
+          } else {
+            let b = before;
+            let a = after;
+            if (b.endsWith("\n") && a.startsWith("\n")) a = a.slice(1);
+            else if (a.startsWith("\n")) a = a.slice(1);
+            else if (b.endsWith("\n")) b = b.slice(0, -1);
+            text = b + a;
+          }
+        } else {
+          if (oldBlock !== "") {
+            const oldLines = new Set(oldBlock.split("\n"));
+            text = text.split("\n").filter((line) => !oldLines.has(line)).join("\n");
+          }
+          if (nextBlock !== "") {
+            if (text.trim() === "") {
+              text = nextBlock;
+            } else {
+              const lines = text.split("\n");
+              const existingLines = new Set(lines.map((line) => line.trim()));
+              const existingLabels = new Set(lines.map((line) => selectedLineLabel(line)).filter(Boolean));
+              const missing = nextBlock.split("\n").filter((line) => {
+                if (existingLines.has(line.trim())) return false;
+                const label = selectedLineLabel(line);
+                return !label || !existingLabels.has(label);
+              });
+              if (missing.length > 0) text = `${text.replace(/\s+$/, "")}\n${missing.join("\n")}`;
+            }
+          }
+        }
+
+        if (text.length > MAX_FEEDBACK_LENGTH) {
+          feedbackPrefillApplied = false;
+          setFeedbackStatus("ข้อความรวมเกิน 1000 ตัวอักษร จึงยังไม่เติมค่าที่เลือก — กรุณาย่อข้อความเดิมก่อน", true);
+          return false;
+        }
+        el.feedbackMessage.value = text;
+        feedbackAutoBlock = nextBlock;
+        feedbackPrefillApplied = true;
+        return true;
+      }
 
       function openFeedbackDialog() {
         setFeedbackStatus("", false);
@@ -2211,12 +2596,15 @@
           el.feedbackTopic.value = selected.name;
           feedbackTopicAutofill = selected.name;
         }
+        applySelectionPrefill();
         updateFeedbackCounter();
         el.feedbackDialog.showModal();
         el.feedbackMessage.focus();
       }
 
       el.feedbackOpenBtn.addEventListener("click", openFeedbackDialog);
+      el.sendSelectedBtn.addEventListener("click", openFeedbackDialog);
+      el.detailFeedbackBtn.addEventListener("click", openFeedbackDialog);
       el.feedbackCloseBtn.addEventListener("click", () => el.feedbackDialog.close());
       el.feedbackCancelBtn.addEventListener("click", () => el.feedbackDialog.close());
       el.feedbackMessage.addEventListener("input", updateFeedbackCounter);
@@ -2243,6 +2631,14 @@
             el.feedbackForm.reset();
             el.feedbackWebsite.value = "";
             feedbackTopicAutofill = "";
+            if (feedbackPrefillApplied) {
+              feedbackAutoBlock = "";
+              app.selectedValues.clear();
+              syncValueButtons();
+              syncSelectedSummary();
+              el.detailValuesStatus.textContent = "";
+            }
+            feedbackPrefillApplied = false;
             updateFeedbackCounter();
             setFeedbackStatus("ขอบคุณสำหรับความคิดเห็น เราได้รับข้อความแล้ว", false);
           } else if (res.status === 429) {
@@ -2298,6 +2694,7 @@
           validateData(json);
           app.data = json;
           app.graph = buildGraphLayout(json);
+          pruneValueSelections();
           hideError();
           renderGraph();
 
