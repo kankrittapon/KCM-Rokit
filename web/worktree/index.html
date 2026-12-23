@@ -134,6 +134,131 @@
 
     .search-clear.visible { display: block; }
 
+    .feedback-open {
+      height: 32px;
+      padding: 0 11px;
+      font-size: 12px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .feedback-dialog {
+      width: min(480px, calc(100vw - 24px));
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 24px);
+      margin: auto;
+      padding: 0;
+      border: 1px solid var(--bronze-strong);
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(34, 27, 20, 0.99) 0%, rgba(20, 15, 11, 0.99) 100%);
+      color: var(--text);
+      font-family: var(--font);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(243, 212, 133, 0.18);
+    }
+
+    .feedback-dialog::backdrop {
+      background: rgba(8, 6, 4, 0.72);
+    }
+
+    .feedback-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px 16px;
+      max-height: calc(100vh - 26px);
+      overflow-y: auto;
+    }
+
+    .feedback-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(186, 146, 82, 0.26);
+    }
+
+    .feedback-head h2 {
+      margin: 0;
+      font-size: 17px;
+      color: var(--gold-bright);
+    }
+
+    .feedback-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--gold);
+    }
+
+    .feedback-input {
+      width: 100%;
+      min-width: 0;
+      padding: 7px 10px;
+      border-radius: 5px;
+      border: 1px solid var(--bronze);
+      background: rgba(12, 9, 7, 0.88);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      outline: none;
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+    }
+
+    .feedback-input:focus {
+      border-color: var(--gold);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7), 0 0 0 2px rgba(217, 177, 95, 0.22);
+    }
+
+    textarea.feedback-input {
+      min-height: 96px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    .feedback-counter {
+      align-self: flex-end;
+      margin-top: -6px;
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+
+    .feedback-hp {
+      position: absolute;
+      left: -9999px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .feedback-note {
+      margin: 0;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .feedback-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .feedback-status {
+      margin: 0;
+      min-height: 1.3em;
+      font-size: 12px;
+      color: var(--gold-bright);
+      overflow-wrap: anywhere;
+    }
+
+    .feedback-status.error { color: #fca5a5; }
+
     .search-results {
       position: absolute;
       top: calc(100% + 4px);
@@ -590,7 +715,9 @@
       .topbar { padding: 8px 10px 6px; gap: 6px; }
       .brand h1 { font-size: 14px; }
       .overall-badge { font-size: 11px; padding: 2px 8px; }
-      .search-wrap { flex: 1 1 100%; max-width: none; margin-left: 0; }
+      .search-wrap { flex: 1 1 150px; max-width: none; margin-left: 0; }
+      .feedback-open { padding: 0 9px; }
+      .feedback-input { font-size: 16px; }
       .detail {
         top: auto;
         left: 8px;
@@ -627,6 +754,7 @@
         <button id="searchClear" class="search-clear" type="button" aria-label="ล้างคำค้นหา">×</button>
         <div id="searchResults" class="search-results" role="listbox" aria-label="ผลการค้นหา"></div>
       </div>
+      <button id="feedbackOpenBtn" class="ctrl-btn feedback-open" type="button">เสนอความคิดเห็น</button>
     </div>
     <nav id="catBar" class="cat-bar" aria-label="หมวดหมู่"></nav>
   </header>
@@ -749,6 +877,32 @@
     <button id="resetViewBtn" class="ctrl-btn" type="button" aria-label="กลับภาพรวม">ภาพรวม</button>
   </div>
 
+  <dialog id="feedbackDialog" class="feedback-dialog" aria-labelledby="feedbackTitle">
+    <form id="feedbackForm" class="feedback-form">
+      <div class="feedback-head">
+        <h2 id="feedbackTitle">เสนอความคิดเห็น</h2>
+        <button id="feedbackCloseBtn" class="detail-close" type="button" aria-label="ปิดหน้าต่างเสนอความคิดเห็น">×</button>
+      </div>
+      <label class="feedback-field" for="feedbackName">ชื่อ (ไม่บังคับ)
+        <input id="feedbackName" class="feedback-input" type="text" name="name" maxlength="40" autocomplete="name">
+      </label>
+      <label class="feedback-field" for="feedbackTopic">หัวข้อ (ไม่บังคับ)
+        <input id="feedbackTopic" class="feedback-input" type="text" name="topic" maxlength="80">
+      </label>
+      <label class="feedback-field" for="feedbackMessage">ข้อความ
+        <textarea id="feedbackMessage" class="feedback-input" name="message" rows="5" maxlength="1000" minlength="5" required aria-describedby="feedbackCounter" autofocus></textarea>
+      </label>
+      <div id="feedbackCounter" class="feedback-counter">0/1000</div>
+      <input id="feedbackWebsite" class="feedback-hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <p class="feedback-note">ความเห็นจะส่งถึงทีมพัฒนาเท่านั้น โปรดอย่าใส่ข้อมูลส่วนตัว</p>
+      <div class="feedback-actions">
+        <button id="feedbackCancelBtn" class="ctrl-btn" type="button">ปิด</button>
+        <button id="feedbackSubmitBtn" class="ctrl-btn" type="submit">ส่งความคิดเห็น</button>
+      </div>
+      <p id="feedbackStatus" class="feedback-status" role="status" aria-live="polite"></p>
+    </form>
+  </dialog>
+
   <script>
     (function () {
       "use strict";
@@ -809,7 +963,19 @@
         lastUpdated: document.getElementById("lastUpdated"),
         zoomInBtn: document.getElementById("zoomInBtn"),
         zoomOutBtn: document.getElementById("zoomOutBtn"),
-        resetViewBtn: document.getElementById("resetViewBtn")
+        resetViewBtn: document.getElementById("resetViewBtn"),
+        feedbackOpenBtn: document.getElementById("feedbackOpenBtn"),
+        feedbackDialog: document.getElementById("feedbackDialog"),
+        feedbackForm: document.getElementById("feedbackForm"),
+        feedbackCloseBtn: document.getElementById("feedbackCloseBtn"),
+        feedbackCancelBtn: document.getElementById("feedbackCancelBtn"),
+        feedbackSubmitBtn: document.getElementById("feedbackSubmitBtn"),
+        feedbackName: document.getElementById("feedbackName"),
+        feedbackTopic: document.getElementById("feedbackTopic"),
+        feedbackMessage: document.getElementById("feedbackMessage"),
+        feedbackCounter: document.getElementById("feedbackCounter"),
+        feedbackWebsite: document.getElementById("feedbackWebsite"),
+        feedbackStatus: document.getElementById("feedbackStatus")
       };
 
       const app = {
@@ -825,7 +991,8 @@
         pointers: new Map(),
         dragStart: null,
         pinchStart: null,
-        movedDuringPointer: false
+        movedDuringPointer: false,
+        feedbackSubmitting: false
       };
 
       const wordSegmenter = (typeof Intl !== "undefined" && Intl.Segmenter)
@@ -1879,6 +2046,7 @@
 
       // Pointer drag + two-finger pinch zoom
       el.stage.addEventListener("pointerdown", (ev) => {
+        if (el.feedbackDialog.open) return;
         if (ev.button !== 0 && ev.pointerType === "mouse") return;
         el.stage.setPointerCapture(ev.pointerId);
         app.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -1942,6 +2110,7 @@
       el.stage.addEventListener("pointercancel", endPointer);
       el.stage.addEventListener("click", () => { if (!app.movedDuringPointer) clearSelection(); });
       el.stage.addEventListener("wheel", (ev) => {
+        if (el.feedbackDialog.open) return;
         ev.preventDefault();
         zoomAt(ev.deltaY < 0 ? 1.14 : 1 / 1.14, ev.clientX, ev.clientY);
       }, { passive: false });
@@ -2023,11 +2192,77 @@
         renderSearchResults();
         el.searchInput.focus();
       });
+
+      function updateFeedbackCounter() {
+        el.feedbackCounter.textContent = `${el.feedbackMessage.value.length}/1000`;
+      }
+
+      function setFeedbackStatus(message, isError) {
+        el.feedbackStatus.textContent = message;
+        el.feedbackStatus.classList.toggle("error", Boolean(isError));
+      }
+
+      let feedbackTopicAutofill = "";
+
+      function openFeedbackDialog() {
+        setFeedbackStatus("", false);
+        const selected = app.selectedId && app.graph && app.graph.nodesById.get(app.selectedId);
+        if (selected && (el.feedbackTopic.value === "" || el.feedbackTopic.value === feedbackTopicAutofill)) {
+          el.feedbackTopic.value = selected.name;
+          feedbackTopicAutofill = selected.name;
+        }
+        updateFeedbackCounter();
+        el.feedbackDialog.showModal();
+        el.feedbackMessage.focus();
+      }
+
+      el.feedbackOpenBtn.addEventListener("click", openFeedbackDialog);
+      el.feedbackCloseBtn.addEventListener("click", () => el.feedbackDialog.close());
+      el.feedbackCancelBtn.addEventListener("click", () => el.feedbackDialog.close());
+      el.feedbackMessage.addEventListener("input", updateFeedbackCounter);
+      updateFeedbackCounter();
+
+      el.feedbackForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (app.feedbackSubmitting) return;
+        app.feedbackSubmitting = true;
+        el.feedbackSubmitBtn.disabled = true;
+        setFeedbackStatus("กำลังส่ง...", false);
+        try {
+          const res = await fetch("/api/feedback", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: el.feedbackName.value,
+              topic: el.feedbackTopic.value,
+              message: el.feedbackMessage.value,
+              website: el.feedbackWebsite.value
+            })
+          });
+          if (res.status === 201) {
+            el.feedbackForm.reset();
+            el.feedbackWebsite.value = "";
+            feedbackTopicAutofill = "";
+            updateFeedbackCounter();
+            setFeedbackStatus("ขอบคุณสำหรับความคิดเห็น เราได้รับข้อความแล้ว", false);
+          } else if (res.status === 429) {
+            setFeedbackStatus("ส่งบ่อยเกินไป กรุณารอประมาณ 10 นาที", true);
+          } else {
+            setFeedbackStatus("ยังส่งความคิดเห็นไม่ได้ กรุณาลองใหม่อีกครั้ง ข้อความที่พิมพ์ยังอยู่ในฟอร์ม", true);
+          }
+        } catch (_err) {
+          setFeedbackStatus("ยังส่งความคิดเห็นไม่ได้ กรุณาลองใหม่อีกครั้ง ข้อความที่พิมพ์ยังอยู่ในฟอร์ม", true);
+        } finally {
+          app.feedbackSubmitting = false;
+          el.feedbackSubmitBtn.disabled = false;
+        }
+      });
       document.addEventListener("click", (ev) => {
         if (!ev.target.closest(".search-wrap")) el.searchResults.classList.remove("open");
       });
 
       document.addEventListener("keydown", (ev) => {
+        if (el.feedbackDialog.open) return;
         if (document.activeElement === el.searchInput) return;
         if (ev.key === "Escape") clearSelection();
         else if (ev.key === "+" || ev.key === "=") animateCameraTo(app.cam.x, app.cam.y, app.cam.scale * 1.2);
