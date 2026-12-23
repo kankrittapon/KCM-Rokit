@@ -6,6 +6,45 @@
 
 local fs = require("@lune/fs")
 local serde = require("@lune/serde")
+local Balance = require("../shared/Config/Balance")
+local Monsters = require("../shared/Config/Monsters")
+local Items = require("../shared/Config/Items")
+local World = require("../shared/Config/World")
+
+local CONFIG_ROOTS: { [string]: any } = {
+	Balance = Balance,
+	Monsters = Monsters,
+	Items = Items,
+	World = World,
+}
+
+local function check(condition: boolean, message: string)
+	assert(condition, message)
+end
+
+local function resolveConfigRef(ref: string): (any, string?)
+	local rootName, rest = string.match(ref, "^([^.]+)%.(.+)$")
+	if rootName == nil or rest == nil then
+		return nil, "invalid ref format"
+	end
+	local root = CONFIG_ROOTS[rootName]
+	if root == nil then
+		return nil, "unknown config root " .. rootName
+	end
+	local current: any = root
+	for segment in string.gmatch(rest, "[^.]+") do
+		if type(current) ~= "table" then
+			return nil, "not a table before segment " .. segment
+		end
+		local index = tonumber(segment)
+		local key: any = if index ~= nil then index else segment
+		if current[key] == nil then
+			return nil, "missing segment " .. segment
+		end
+		current = current[key]
+	end
+	return current, nil
+end
 
 local VALID_STATUS: { [string]: boolean } = {
 	done = true,
@@ -18,9 +57,19 @@ local VALID_SIZE: { [string]: boolean } = {
 	major = true,
 }
 
-local function check(condition: boolean, message: string)
-	assert(condition, message)
-end
+local FORBIDDEN_DETAIL_TERMS = {
+	"service",
+	"intent",
+	"payload",
+	".luau",
+	".md",
+	"tbd",
+	"placeholder",
+	"rate limit",
+	"honeypot",
+	"hmac",
+	"session lock",
+}
 
 local function hasCycle(nodesById: { [string]: any }): boolean
 	-- 0 = unvisited, 1 = visiting, 2 = visited
@@ -78,6 +127,7 @@ function suite.run()
 	-- ตรวจ nodes พื้นฐาน, id ไม่ซ้ำ, category/status/size และ source มีไฟล์จริง
 	local nodesById: { [string]: any } = {}
 	local referencedSources: { [string]: boolean } = {}
+	local labelOwners: { [string]: string } = {}
 
 	for i, node in data.nodes do
 		check(type(node.id) == "string" and #node.id > 0, string.format("node[%d] missing id", i))
@@ -110,6 +160,121 @@ function suite.run()
 				)
 				check(fs.isFile(srcPath), string.format("node %s references missing file: %s", node.id, srcPath))
 				referencedSources[srcPath] = true
+			end
+		end
+
+		check(
+			node.details ~= nil and type(node.details) == "table",
+			string.format("node %s details must be an array", node.id)
+		)
+		check(
+			#node.details >= 3 and #node.details <= 7,
+			string.format("node %s details must contain 3-7 items (got %d)", node.id, #node.details)
+		)
+		for j, detail in node.details do
+			check(
+				type(detail) == "string" and string.match(detail, "%S") ~= nil,
+				string.format("node %s details[%d] must be a non-empty string", node.id, j)
+			)
+			local lowered = string.lower(detail)
+			for _, term in FORBIDDEN_DETAIL_TERMS do
+				check(
+					not string.find(lowered, term, 1, true),
+					string.format("node %s details[%d] contains forbidden term '%s': %s", node.id, j, term, detail)
+				)
+			end
+			check(
+				string.match(detail, "%a_%a") == nil,
+				string.format("node %s details[%d] contains an item id-like token: %s", node.id, j, detail)
+			)
+		end
+
+		if node.values ~= nil then
+			check(type(node.values) == "table", string.format("node %s values must be an array", node.id))
+			local seenRefs: { [string]: boolean } = {}
+			for j, entry in node.values do
+				check(type(entry) == "table", string.format("node %s values[%d] must be an object", node.id, j))
+				check(
+					type(entry.label) == "string" and string.match(entry.label, "%S") ~= nil,
+					string.format("node %s values[%d] missing label", node.id, j)
+				)
+				local existingLabelOwner = labelOwners[entry.label]
+				check(
+					existingLabelOwner == nil,
+					string.format(
+						"node %s values[%d] has duplicate value label '%s' (already used by node %s)",
+						node.id,
+						j,
+						entry.label,
+						existingLabelOwner or ""
+					)
+				)
+				labelOwners[entry.label] = node.id
+				check(
+					not string.find(entry.label, " (ตอนนี้ ", 1, true),
+					string.format(
+						"node %s values[%d] label must not contain ' (ตอนนี้ ': %s",
+						node.id,
+						j,
+						entry.label
+					)
+				)
+				check(
+					type(entry.ref) == "string" and #entry.ref > 0,
+					string.format("node %s values[%d] missing ref", node.id, j)
+				)
+				check(not seenRefs[entry.ref], string.format("node %s has duplicate value ref: %s", node.id, entry.ref))
+				seenRefs[entry.ref] = true
+				check(
+					type(entry.value) == "number",
+					string.format(
+						"node %s value ref %s: JSON value=%s must be a number (Config value=%s)",
+						node.id,
+						entry.ref,
+						tostring(entry.value),
+						tostring((resolveConfigRef(entry.ref)))
+					)
+				)
+				if entry.unit ~= nil then
+					check(
+						type(entry.unit) == "string" and string.match(entry.unit, "%S") ~= nil,
+						string.format("node %s value ref %s has invalid unit", node.id, entry.ref)
+					)
+				end
+				if entry.format ~= nil then
+					check(
+						entry.format == "percent",
+						string.format(
+							"node %s value ref %s has unsupported format: %s",
+							node.id,
+							entry.ref,
+							tostring(entry.format)
+						)
+					)
+				end
+
+				local actual, resolveErr = resolveConfigRef(entry.ref)
+				check(
+					actual ~= nil and type(actual) == "number",
+					string.format(
+						"node %s value ref %s not found as number: JSON value=%s, Config value=%s (%s)",
+						node.id,
+						entry.ref,
+						tostring(entry.value),
+						tostring(actual),
+						resolveErr or ("type " .. type(actual))
+					)
+				)
+				check(
+					actual == entry.value,
+					string.format(
+						"node %s value ref %s mismatch: JSON value=%s, Config value=%s",
+						node.id,
+						entry.ref,
+						tostring(entry.value),
+						tostring(actual)
+					)
+				)
 			end
 		end
 
