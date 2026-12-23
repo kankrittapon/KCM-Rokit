@@ -8,36 +8,13 @@ local fs = require("@lune/fs")
 local Balance = require("../shared/Config/Balance")
 local RateLimiterModule = require("../shared/Net/RateLimiter")
 local RemoteProtocol = require("../shared/Net/RemoteProtocol")
+local TestStubs = require("./TestStubs")
+
+local makeSignal = TestStubs.MakeSignal
+local makeNode = TestStubs.MakeNode
 
 local function check(condition: boolean, message: string?)
 	assert(condition, message or "assertion failed")
-end
-
-local function makeNode(path: string): any
-	local node: any = { path = path }
-	function node:WaitForChild(childName: string): any
-		return makeNode(self.path .. "/" .. childName)
-	end
-	return node
-end
-
-local function makeSignal()
-	local listeners: { (...any) -> () } = {}
-	return {
-		Connect = function(_, fn: (...any) -> ())
-			table.insert(listeners, fn)
-			return {
-				Disconnect = function()
-					table.remove(listeners, table.find(listeners, fn))
-				end,
-			}
-		end,
-		Fire = function(_, ...: any)
-			for _, fn in listeners do
-				fn(...)
-			end
-		end,
-	}
 end
 
 local function loadRemoteService()

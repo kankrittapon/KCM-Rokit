@@ -16,47 +16,13 @@ local ProgressionModule = require("../shared/Util/Progression")
 local StatsCalcModule = require("../shared/Util/StatsCalc")
 local StaminaModelModule = require("../shared/Util/StaminaModel")
 local StatModifiersModule = require("../shared/Util/StatModifiers")
+local TestStubs = require("./TestStubs")
+
+local makeSignal = TestStubs.MakeSignal
+local makeNode = TestStubs.MakeNode
 
 local function check(condition: boolean, message: string?)
 	assert(condition, message or "assertion failed")
-end
-
-local function makeNode(path: string): any
-	local node: any = { path = path }
-	function node:WaitForChild(childName: string): any
-		return makeNode(self.path .. "/" .. childName)
-	end
-	return node
-end
-
-local function makeSignal()
-	local listeners: { (...any) -> () } = {}
-	return {
-		Connect = function(_, fn: (...any) -> ())
-			table.insert(listeners, fn)
-			local active = true
-			return {
-				Disconnect = function()
-					if not active then
-						return
-					end
-					active = false
-					local idx = table.find(listeners, fn)
-					if idx ~= nil then
-						table.remove(listeners, idx)
-					end
-				end,
-			}
-		end,
-		Fire = function(_, ...: any)
-			for _, fn in table.clone(listeners) do
-				fn(...)
-			end
-		end,
-		ListenerCount = function()
-			return #listeners
-		end,
-	}
 end
 
 local function makeVector3(x: number, y: number, z: number)

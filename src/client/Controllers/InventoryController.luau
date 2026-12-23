@@ -21,14 +21,16 @@ local InventoryModel = require(Shared:WaitForChild("Util"):WaitForChild("Invento
 local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes") :: ModuleScript)
 local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemoteProtocol") :: ModuleScript)
 
+local UiTheme = require(script.Parent.Parent:WaitForChild("UiTheme") :: ModuleScript)
+
 local TOGGLE_ACTION_NAME = "InventoryToggle"
 local TOGGLE_KEY = Enum.KeyCode.I
 local TOGGLE_ACTION_PRIORITY = Enum.ContextActionPriority.High.Value
 local TOAST_DURATION_SECONDS = 3.0
 local MIN_ENCHANT_DISPLAY_SLOTS = 16
-local COMPACT_HEIGHT_THRESHOLD = 450
-local DEFAULT_VIEWPORT_WIDTH = 1280
-local DEFAULT_VIEWPORT_HEIGHT = 720
+local COMPACT_HEIGHT_THRESHOLD = UiTheme.COMPACT_HEIGHT_THRESHOLD
+local DEFAULT_VIEWPORT_WIDTH = UiTheme.DEFAULT_VIEWPORT_WIDTH
+local DEFAULT_VIEWPORT_HEIGHT = UiTheme.DEFAULT_VIEWPORT_HEIGHT
 
 -- ค่าตารางช่อง: 8 คอลัมน์บนจอกว้าง ลดคอลัมน์บนจอแคบเพื่อให้ช่องสี่เหลี่ยมจัตุรัสแตะได้ >= 40px
 local GRID_MAX_COLUMNS = 8
@@ -37,24 +39,8 @@ local GRID_CELL_GAP = 4
 local GRID_MIN_CELL_SIZE = 44
 local GRID_MAX_CELL_SIZE = 60
 local GRID_PADDING_AND_SCROLLBAR = 20
--- จอกว้างพอสำหรับวางแผงอุปกรณ์/เจ็ม ~480px ด้านซ้ายคู่กับหน้าต่างกระเป๋า 500px ด้านขวา
-local WIDE_TWO_PANEL_MIN_WIDTH = 1040
+local WIDE_TWO_PANEL_MIN_WIDTH = UiTheme.WIDE_TWO_PANEL_MIN_WIDTH
 
--- ชุดสี: พื้นเทาเข้มเกือบดำ หัวสีทองหม่น เน้นทอง ตัวอักษรอ่านง่าย
-local COLOR_PANEL_BG = Color3.fromRGB(20, 21, 24)
-local COLOR_PANEL_BORDER = Color3.fromRGB(78, 68, 48)
-local COLOR_HEADER_BG = Color3.fromRGB(98, 82, 52)
-local COLOR_TAB_BG = Color3.fromRGB(28, 29, 34)
-local COLOR_GOLD_ACCENT = Color3.fromRGB(218, 186, 114)
-local COLOR_TEXT_PRIMARY = Color3.fromRGB(244, 238, 222)
-local COLOR_TEXT_MUTED = Color3.fromRGB(168, 162, 148)
-local COLOR_SURFACE_DARK = Color3.fromRGB(14, 15, 18)
-local COLOR_SURFACE_CARD = Color3.fromRGB(26, 27, 32)
-local COLOR_SLOT_EMPTY_BG = Color3.fromRGB(24, 25, 30)
-local COLOR_SLOT_EMPTY_BORDER = Color3.fromRGB(48, 49, 56)
-local COLOR_SLOT_UNKNOWN_BG = Color3.fromRGB(48, 28, 30)
-local COLOR_SLOT_SELECTED_BG = Color3.fromRGB(78, 66, 38)
-local COLOR_SLOT_SELECTED_BORDER = Color3.fromRGB(252, 228, 144)
 local COLOR_BAR_BG = Color3.fromRGB(40, 40, 46)
 local COLOR_BAR_NORMAL = Color3.fromRGB(206, 164, 86)
 local COLOR_BAR_WARN = Color3.fromRGB(232, 162, 58)
@@ -65,21 +51,6 @@ local TAB_LABELS: { [RemoteProtocol.BagName]: string } = {
 	personal = "ไอเทมส่วนตัว",
 	enchant = "ไอเทมตีบวก",
 	family = "ไอเทมแฟมิลี่",
-}
-local RARITY_LABELS: { [string]: string } = {
-	Common = "ทั่วไป",
-	Rare = "หายาก",
-	MiniBoss = "มินิบอส",
-}
-local RARITY_COLORS: { [string]: Color3 } = {
-	Common = Color3.fromRGB(122, 128, 140),
-	Rare = Color3.fromRGB(88, 162, 245),
-	MiniBoss = Color3.fromRGB(232, 186, 74),
-}
-local RARITY_BG_COLORS: { [string]: Color3 } = {
-	Common = Color3.fromRGB(34, 36, 42),
-	Rare = Color3.fromRGB(28, 42, 62),
-	MiniBoss = Color3.fromRGB(54, 44, 24),
 }
 -- สัญลักษณ์มุมซ้ายบนบอกหมวดไอเทม (อักษร ASCII ที่ฟอนต์ Roblox มีแน่นอน ไม่ใช้ asset id)
 local CATEGORY_SYMBOLS: { [string]: string } = {
@@ -371,55 +342,42 @@ local function showToast(text: string, isWarning: boolean)
 end
 
 local function createSlotWidget(index: number): SlotWidget
-	local btn = Instance.new("TextButton")
-	btn.Name = "Slot_" .. tostring(index)
-	btn.LayoutOrder = index
-	btn.BackgroundColor3 = COLOR_SLOT_EMPTY_BG
-	btn.BorderSizePixel = 1
-	btn.BorderColor3 = COLOR_SLOT_EMPTY_BORDER
-	btn.Text = ""
-	btn.AutoButtonColor = true
-	btn.Parent = gridFrame
+	local btn = UiTheme.Button(gridFrame :: Instance, "Slot_" .. tostring(index), "", {
+		LayoutOrder = index,
+		BackgroundColor3 = UiTheme.SLOT_EMPTY_BG,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.SLOT_EMPTY_BORDER,
+		AutoButtonColor = true,
+	})
 
 	-- สัญลักษณ์หมวดไอเทมมุมซ้ายบน (y = 1..12 ไม่ทับชื่อหรือจำนวนแม้ที่ช่อง 47px)
-	local categoryLabel = Instance.new("TextLabel")
-	categoryLabel.Name = "CategoryLabel"
-	categoryLabel.Size = UDim2.fromOffset(14, 11)
-	categoryLabel.Position = UDim2.fromOffset(2, 1)
-	categoryLabel.BackgroundTransparency = 1
-	categoryLabel.TextColor3 = COLOR_TEXT_MUTED
-	categoryLabel.Font = Enum.Font.SourceSansBold
-	categoryLabel.TextSize = 10
-	categoryLabel.TextXAlignment = Enum.TextXAlignment.Left
-	categoryLabel.Text = ""
-	categoryLabel.Parent = btn
+	local categoryLabel = UiTheme.Label(btn, "CategoryLabel", "", {
+		Size = UDim2.fromOffset(14, 11),
+		Position = UDim2.fromOffset(2, 1),
+		TextColor3 = UiTheme.TEXT_MUTED,
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 10,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
 
 	-- ชื่อเต็ม 2 บรรทัด (TextWrapped + TextTruncate.AtEnd) เว้นช่วงกลาง y = 12..(H-13) ไม่ทับสัญลักษณ์และจำนวน
-	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Name = "NameLabel"
-	nameLabel.Size = UDim2.new(1, -4, 1, -25)
-	nameLabel.Position = UDim2.fromOffset(2, 12)
-	nameLabel.BackgroundTransparency = 1
-	nameLabel.TextColor3 = COLOR_TEXT_PRIMARY
-	nameLabel.Font = Enum.Font.SourceSansSemibold
-	nameLabel.TextSize = 11
-	nameLabel.TextWrapped = true
-	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	nameLabel.TextYAlignment = Enum.TextYAlignment.Top
-	nameLabel.Text = ""
-	nameLabel.Parent = btn
+	local nameLabel = UiTheme.Label(btn, "NameLabel", "", {
+		Size = UDim2.new(1, -4, 1, -25),
+		Position = UDim2.fromOffset(2, 12),
+		TextSize = 11,
+		TextWrapped = true,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
 
-	local countLabel = Instance.new("TextLabel")
-	countLabel.Name = "CountLabel"
-	countLabel.Size = UDim2.new(1, -4, 0, 12)
-	countLabel.Position = UDim2.new(0, 2, 1, -13)
-	countLabel.BackgroundTransparency = 1
-	countLabel.TextColor3 = COLOR_GOLD_ACCENT
-	countLabel.Font = Enum.Font.SourceSansBold
-	countLabel.TextSize = 11
-	countLabel.TextXAlignment = Enum.TextXAlignment.Right
-	countLabel.Text = ""
-	countLabel.Parent = btn
+	local countLabel = UiTheme.Label(btn, "CountLabel", "", {
+		Size = UDim2.new(1, -4, 0, 12),
+		Position = UDim2.new(0, 2, 1, -13),
+		TextColor3 = UiTheme.GOLD_ACCENT,
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
 
 	local widget: SlotWidget = {
 		button = btn,
@@ -650,7 +608,9 @@ local function renderDetailPanel()
 
 	local def = getItemDef(item.itemId)
 	local fullName = if def ~= nil then def.name else item.itemId
-	local rarityText = if def ~= nil then (RARITY_LABELS[def.rarity] or def.rarity) else "ไม่รู้จัก"
+	local rarityText = if def ~= nil
+		then (UiTheme.RARITY_LABELS[def.rarity] or def.rarity)
+		else "ไม่รู้จัก"
 	local unitWeight = if def ~= nil then def.weight else 0
 	local totalWeight = unitWeight * item.count
 
@@ -735,7 +695,7 @@ local function renderInventory(scrollToSelected: boolean?)
 		local widget = tabWidgets[bagKey]
 		if widget ~= nil then
 			local isActive = bagKey == activeTab
-			widget.button.TextColor3 = if isActive then COLOR_TEXT_PRIMARY else COLOR_TEXT_MUTED
+			widget.button.TextColor3 = if isActive then UiTheme.TEXT_PRIMARY else UiTheme.TEXT_MUTED
 			widget.underline.Visible = isActive
 		end
 	end
@@ -797,7 +757,7 @@ local function renderInventory(scrollToSelected: boolean?)
 	if bag.maxSlots == nil then
 		slotsLabel.Text = string.format("ช่อง: %d (ไม่จำกัด)", bag.usedSlots)
 		slotsBarFill.Size = UDim2.fromScale(0, 1)
-		slotsBarFill.BackgroundColor3 = COLOR_GOLD_ACCENT
+		slotsBarFill.BackgroundColor3 = UiTheme.GOLD_ACCENT
 	else
 		local slotRatio = if bag.maxSlots > 0 then math.clamp(bag.usedSlots / bag.maxSlots, 0, 1) else 0
 		slotsLabel.Text = string.format("ช่อง: %d/%d", bag.usedSlots, bag.maxSlots)
@@ -808,7 +768,7 @@ local function renderInventory(scrollToSelected: boolean?)
 	if bag.maxWeight == nil then
 		weightLabel.Text = "น้ำหนัก: ไม่จำกัด"
 		weightBarFill.Size = UDim2.fromScale(0, 1)
-		weightBarFill.BackgroundColor3 = COLOR_GOLD_ACCENT
+		weightBarFill.BackgroundColor3 = UiTheme.GOLD_ACCENT
 	else
 		local usedW = math.floor(bag.usedWeight + 0.5)
 		local maxW = math.floor(bag.maxWeight + 0.5)
@@ -837,29 +797,29 @@ local function renderInventory(scrollToSelected: boolean?)
 				local def = getItemDef(item.itemId)
 				local fullName = if def ~= nil then def.name else item.itemId
 				local rarityColor = if def ~= nil
-					then (RARITY_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BORDER)
-					else Color3.fromRGB(170, 96, 96)
+					then (UiTheme.RARITY_COLORS[def.rarity] or UiTheme.SLOT_EMPTY_BORDER)
+					else UiTheme.SLOT_UNKNOWN_BORDER
 				local rarityBg = if def ~= nil
-					then (RARITY_BG_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BG)
-					else COLOR_SLOT_UNKNOWN_BG
+					then (UiTheme.RARITY_BG_COLORS[def.rarity] or UiTheme.SLOT_EMPTY_BG)
+					else UiTheme.SLOT_UNKNOWN_BG
 				local isSelected = selectedUid == item.uid
 
 				widget.uid = item.uid
 				widget.categoryLabel.Text = getCategorySymbol(def)
-				widget.categoryLabel.TextColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else rarityColor
+				widget.categoryLabel.TextColor3 = if isSelected then UiTheme.SLOT_SELECTED_BORDER else rarityColor
 				widget.nameLabel.Text = fullName
 				widget.countLabel.Text = tostring(item.count)
-				widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else rarityBg
+				widget.button.BackgroundColor3 = if isSelected then UiTheme.SLOT_SELECTED_BG else rarityBg
 				widget.button.BorderSizePixel = if isSelected then 2 else 1
-				widget.button.BorderColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else rarityColor
+				widget.button.BorderColor3 = if isSelected then UiTheme.SLOT_SELECTED_BORDER else rarityColor
 			else
 				widget.uid = nil
 				widget.categoryLabel.Text = ""
 				widget.nameLabel.Text = ""
 				widget.countLabel.Text = ""
-				widget.button.BackgroundColor3 = COLOR_SLOT_EMPTY_BG
+				widget.button.BackgroundColor3 = UiTheme.SLOT_EMPTY_BG
 				widget.button.BorderSizePixel = 1
-				widget.button.BorderColor3 = COLOR_SLOT_EMPTY_BORDER
+				widget.button.BorderColor3 = UiTheme.SLOT_EMPTY_BORDER
 			end
 		end
 	end
@@ -881,575 +841,410 @@ local function buildGui()
 		return
 	end
 
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "InventoryGui"
-	screenGui.ResetOnSpawn = false
-	screenGui.DisplayOrder = 10
-	screenGui.Parent = playerGui
+	local screenGui = UiTheme.Create("ScreenGui", playerGui, {
+		Name = "InventoryGui",
+		ResetOnSpawn = false,
+		DisplayOrder = 10,
+	}) :: ScreenGui
 
 	-- ปุ่มเปิด/ปิดกระเป๋าบนจอ (ขอบขวาช่วงกลางจอ เหนือปุ่มกระโดดมือถือ ไม่ทับรายชื่อผู้เล่น)
-	local toggleBtn = Instance.new("TextButton")
-	toggleBtn.Name = "ToggleInventoryButton"
-	toggleBtn.AnchorPoint = Vector2.new(1, 0.5)
-	toggleBtn.Size = UDim2.fromOffset(118, 40)
-	toggleBtn.Position = UDim2.new(1, -14, 0.5, 0)
-	toggleBtn.BackgroundColor3 = COLOR_PANEL_BG
-	toggleBtn.BorderSizePixel = 1
-	toggleBtn.BorderColor3 = COLOR_GOLD_ACCENT
-	toggleBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	toggleBtn.Font = Enum.Font.SourceSansBold
-	toggleBtn.TextSize = 16
-	toggleBtn.Text = "กระเป๋า [I]"
-	toggleBtn.Parent = screenGui
+	local toggleBtn = UiTheme.Button(screenGui, "ToggleInventoryButton", "กระเป๋า [I]", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(118, 40),
+		Position = UDim2.new(1, -14, 0.5, 0),
+		BackgroundColor3 = UiTheme.PANEL_BG,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.GOLD_ACCENT,
+		TextSize = 16,
+	})
 
-	-- หน้าต่างกระเป๋าหลัก (เป็น Frame อิสระ เผื่อขยับวางแผงอุปกรณ์/เจ็มข้างกันในขั้นถัดไป)
-	local panel = Instance.new("Frame")
-	panel.Name = "InventoryPanel"
-	panel.AnchorPoint = Vector2.new(0.5, 0.5)
-	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromScale(0.92, 0.88)
-	panel.BackgroundColor3 = COLOR_PANEL_BG
-	panel.BackgroundTransparency = 0.04
-	panel.BorderSizePixel = 1
-	panel.BorderColor3 = COLOR_PANEL_BORDER
-	panel.Visible = false
-	panel.Parent = screenGui
+	local panel = UiTheme.Create("Frame", screenGui, {
+		Name = "InventoryPanel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.92, 0.88),
+		BackgroundColor3 = UiTheme.PANEL_BG,
+		BackgroundTransparency = 0.04,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+		Visible = false,
+	}) :: Frame
 
-	local sizeConstraint = Instance.new("UISizeConstraint")
-	sizeConstraint.MaxSize = Vector2.new(500, 620)
-	sizeConstraint.MinSize = Vector2.new(320, 320)
-	sizeConstraint.Parent = panel
+	local sizeConstraint = UiTheme.Create("UISizeConstraint", panel, {
+		MaxSize = Vector2.new(500, 620),
+		MinSize = Vector2.new(320, 320),
+	}) :: UISizeConstraint
 
-	-- 1) หัวหน้าต่างสีทองหม่น + ปุ่มปิด
-	local headerBar = Instance.new("Frame")
-	headerBar.Name = "HeaderBar"
-	headerBar.Size = UDim2.new(1, 0, 0, 44)
-	headerBar.Position = UDim2.fromOffset(0, 0)
-	headerBar.BackgroundColor3 = COLOR_HEADER_BG
-	headerBar.BorderSizePixel = 0
-	headerBar.Parent = panel
+	-- 1) หัวหน้าต่างสีทองหม่น + ปุ่มอุปกรณ์/เจ็ม/ปิด
+	local headerBar = UiTheme.Create("Frame", panel, {
+		Name = "HeaderBar",
+		Size = UDim2.new(1, 0, 0, 44),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = UiTheme.HEADER_BG,
+		BorderSizePixel = 0,
+	}) :: Frame
 
-	local title = Instance.new("TextLabel")
-	title.Name = "Title"
-	title.Size = UDim2.new(1, -196, 1, 0)
-	title.Position = UDim2.fromOffset(12, 0)
-	title.BackgroundTransparency = 1
-	title.TextColor3 = COLOR_TEXT_PRIMARY
-	title.Font = Enum.Font.SourceSansBold
-	title.TextSize = 20
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "กระเป๋า"
-	title.Parent = headerBar
+	UiTheme.Label(headerBar, "Title", "กระเป๋า", {
+		Size = UDim2.new(1, -196, 1, 0),
+		Position = UDim2.fromOffset(12, 0),
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 20,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
 
-	local equipmentBtn = Instance.new("TextButton")
-	equipmentBtn.Name = "EquipmentButton"
-	equipmentBtn.AnchorPoint = Vector2.new(1, 0.5)
-	equipmentBtn.Size = UDim2.fromOffset(72, 40)
-	equipmentBtn.Position = UDim2.new(1, -110, 0.5, 0)
-	equipmentBtn.BackgroundColor3 = Color3.fromRGB(46, 42, 34)
-	equipmentBtn.BorderSizePixel = 1
-	equipmentBtn.BorderColor3 = COLOR_GOLD_ACCENT
-	equipmentBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	equipmentBtn.Font = Enum.Font.SourceSansBold
-	equipmentBtn.TextSize = 14
-	equipmentBtn.Text = "อุปกรณ์"
-	equipmentBtn.Parent = headerBar
+	local equipmentBtn = UiTheme.Button(headerBar, "EquipmentButton", "อุปกรณ์", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(72, 40),
+		Position = UDim2.new(1, -110, 0.5, 0),
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.GOLD_ACCENT,
+	})
 
-	local gemBtn = Instance.new("TextButton")
-	gemBtn.Name = "GemButton"
-	gemBtn.AnchorPoint = Vector2.new(1, 0.5)
-	gemBtn.Size = UDim2.fromOffset(60, 40)
-	gemBtn.Position = UDim2.new(1, -46, 0.5, 0)
-	gemBtn.BackgroundColor3 = Color3.fromRGB(46, 42, 34)
-	gemBtn.BorderSizePixel = 1
-	gemBtn.BorderColor3 = COLOR_GOLD_ACCENT
-	gemBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	gemBtn.Font = Enum.Font.SourceSansBold
-	gemBtn.TextSize = 14
-	gemBtn.Text = "เจ็ม"
-	gemBtn.Parent = headerBar
+	local gemBtn = UiTheme.Button(headerBar, "GemButton", "เจ็ม", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(60, 40),
+		Position = UDim2.new(1, -46, 0.5, 0),
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.GOLD_ACCENT,
+	})
 
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Name = "CloseButton"
-	closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-	closeBtn.Size = UDim2.fromOffset(40, 40)
-	closeBtn.Position = UDim2.new(1, -2, 0.5, 0)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(72, 54, 38)
-	closeBtn.BackgroundTransparency = 0.25
-	closeBtn.BorderSizePixel = 0
-	closeBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	closeBtn.Font = Enum.Font.SourceSansBold
-	closeBtn.TextSize = 18
-	closeBtn.Text = "X"
-	closeBtn.Parent = headerBar
+	local closeBtn = UiTheme.Button(headerBar, "CloseButton", "X", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(40, 40),
+		Position = UDim2.new(1, -2, 0.5, 0),
+		BackgroundColor3 = UiTheme.BUTTON_CLOSE_BG,
+		BackgroundTransparency = 0.25,
+		TextSize = 18,
+	})
 
 	-- 2) แถวแท็บ 3 แท็บพร้อมขีดเส้นใต้แท็บที่เลือก (สูง 40px)
-	local tabBar = Instance.new("Frame")
-	tabBar.Name = "TabBar"
-	tabBar.Size = UDim2.new(1, 0, 0, 40)
-	tabBar.Position = UDim2.fromOffset(0, 44)
-	tabBar.BackgroundColor3 = COLOR_TAB_BG
-	tabBar.BorderSizePixel = 0
-	tabBar.Parent = panel
+	local tabBar = UiTheme.Create("Frame", panel, {
+		Name = "TabBar",
+		Size = UDim2.new(1, 0, 0, 40),
+		Position = UDim2.fromOffset(0, 44),
+		BackgroundColor3 = UiTheme.TAB_BG,
+		BorderSizePixel = 0,
+	}) :: Frame
 
-	local tabDivider = Instance.new("Frame")
-	tabDivider.Name = "TabDivider"
-	tabDivider.Size = UDim2.new(1, 0, 0, 1)
-	tabDivider.Position = UDim2.new(0, 0, 1, -1)
-	tabDivider.BackgroundColor3 = COLOR_PANEL_BORDER
-	tabDivider.BorderSizePixel = 0
-	tabDivider.Parent = tabBar
+	UiTheme.Create("Frame", tabBar, {
+		Name = "TabDivider",
+		Size = UDim2.new(1, 0, 0, 1),
+		Position = UDim2.new(0, 0, 1, -1),
+		BackgroundColor3 = UiTheme.PANEL_BORDER,
+		BorderSizePixel = 0,
+	})
 
-	local tabButtonsHolder = Instance.new("Frame")
-	tabButtonsHolder.Name = "TabButtons"
-	tabButtonsHolder.Size = UDim2.new(1, -16, 1, 0)
-	tabButtonsHolder.Position = UDim2.fromOffset(8, 0)
-	tabButtonsHolder.BackgroundTransparency = 1
-	tabButtonsHolder.Parent = tabBar
+	local tabButtonsHolder = UiTheme.Create("Frame", tabBar, {
+		Name = "TabButtons",
+		Size = UDim2.new(1, -16, 1, 0),
+		Position = UDim2.fromOffset(8, 0),
+		BackgroundTransparency = 1,
+	}) :: Frame
 
-	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 4)
-	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	tabLayout.Parent = tabButtonsHolder
+	UiTheme.Create("UIListLayout", tabButtonsHolder, {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 4),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	})
 
 	table.clear(tabWidgets)
 	for index, bagKey in ipairs(TAB_ORDER) do
-		local tabBtn = Instance.new("TextButton")
-		tabBtn.Name = "Tab_" .. bagKey
-		tabBtn.LayoutOrder = index
-		tabBtn.Size = UDim2.new(1 / 3, -3, 1, 0)
-		tabBtn.BackgroundTransparency = 1
-		tabBtn.BorderSizePixel = 0
-		tabBtn.TextColor3 = COLOR_TEXT_MUTED
-		tabBtn.Font = Enum.Font.SourceSansBold
-		tabBtn.TextSize = 14
-		tabBtn.Text = TAB_LABELS[bagKey]
-		tabBtn.Parent = tabButtonsHolder
+		local tabBtn = UiTheme.Button(tabButtonsHolder, "Tab_" .. bagKey, TAB_LABELS[bagKey], {
+			LayoutOrder = index,
+			Size = UDim2.new(1 / 3, -3, 1, 0),
+			BackgroundTransparency = 1,
+			TextColor3 = UiTheme.TEXT_MUTED,
+		})
 
-		local underline = Instance.new("Frame")
-		underline.Name = "Underline"
-		underline.Size = UDim2.new(0.84, 0, 0, 2)
-		underline.AnchorPoint = Vector2.new(0.5, 1)
-		underline.Position = UDim2.new(0.5, 0, 1, -1)
-		underline.BackgroundColor3 = COLOR_GOLD_ACCENT
-		underline.BorderSizePixel = 0
-		underline.Visible = bagKey == activeTab
-		underline.Parent = tabBtn
+		local underline = UiTheme.Create("Frame", tabBtn, {
+			Name = "Underline",
+			Size = UDim2.new(0.84, 0, 0, 2),
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -1),
+			BackgroundColor3 = UiTheme.GOLD_ACCENT,
+			BorderSizePixel = 0,
+			Visible = bagKey == activeTab,
+		}) :: Frame
 
-		tabWidgets[bagKey] = {
-			button = tabBtn,
-			underline = underline,
-		}
-		table.insert(
-			connections,
-			tabBtn.Activated:Connect(function()
-				InventoryController:SetActiveTab(bagKey)
-			end)
-		)
+		tabWidgets[bagKey] = { button = tabBtn, underline = underline }
+		UiTheme.OnClick(connections, tabBtn, function()
+			InventoryController:SetActiveTab(bagKey)
+		end)
 	end
 
 	-- 3) แถวเครื่องมือ: ช่องค้นหา (plain text) + ปุ่มล้างค้นหา + ปุ่มจัดเรียง (สูง 40px)
-	local toolbar = Instance.new("Frame")
-	toolbar.Name = "ToolbarRow"
-	toolbar.Size = UDim2.new(1, -20, 0, 40)
-	toolbar.Position = UDim2.fromOffset(10, 88)
-	toolbar.BackgroundTransparency = 1
-	toolbar.Parent = panel
+	local toolbar = UiTheme.Create("Frame", panel, {
+		Name = "ToolbarRow",
+		Size = UDim2.new(1, -20, 0, 40),
+		Position = UDim2.fromOffset(10, 88),
+		BackgroundTransparency = 1,
+	}) :: Frame
 
-	local searchInput = Instance.new("TextBox")
-	searchInput.Name = "SearchBox"
-	searchInput.Size = UDim2.new(1, -88, 1, 0)
-	searchInput.Position = UDim2.fromOffset(0, 0)
-	searchInput.BackgroundColor3 = COLOR_SURFACE_DARK
-	searchInput.BorderSizePixel = 1
-	searchInput.BorderColor3 = COLOR_PANEL_BORDER
-	searchInput.TextColor3 = COLOR_TEXT_PRIMARY
-	searchInput.PlaceholderColor3 = COLOR_TEXT_MUTED
-	searchInput.PlaceholderText = "ค้นหาชื่อไอเทม..."
-	searchInput.Font = Enum.Font.SourceSans
-	searchInput.TextSize = 15
-	searchInput.TextXAlignment = Enum.TextXAlignment.Left
-	searchInput.ClearTextOnFocus = false
-	searchInput.Text = ""
-	searchInput.Parent = toolbar
+	local searchInput = UiTheme.Create("TextBox", toolbar, {
+		Name = "SearchBox",
+		Size = UDim2.new(1, -88, 1, 0),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = UiTheme.SURFACE_DARK,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+		TextColor3 = UiTheme.TEXT_PRIMARY,
+		PlaceholderColor3 = UiTheme.TEXT_MUTED,
+		PlaceholderText = "ค้นหาชื่อไอเทม...",
+		Font = Enum.Font.SourceSans,
+		TextSize = 15,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ClearTextOnFocus = false,
+		Text = "",
+	}) :: TextBox
 
-	local searchPadding = Instance.new("UIPadding")
-	searchPadding.PaddingLeft = UDim.new(0, 10)
-	searchPadding.PaddingRight = UDim.new(0, 8)
-	searchPadding.Parent = searchInput
+	UiTheme.Create("UIPadding", searchInput, {
+		PaddingLeft = UDim.new(0, 10),
+		PaddingRight = UDim.new(0, 8),
+	})
 
-	local clearSearchBtn = Instance.new("TextButton")
-	clearSearchBtn.Name = "ClearSearchButton"
-	clearSearchBtn.Size = UDim2.fromOffset(40, 40)
-	clearSearchBtn.Position = UDim2.new(1, -128, 0, 0)
-	clearSearchBtn.BackgroundColor3 = Color3.fromRGB(48, 44, 38)
-	clearSearchBtn.BorderSizePixel = 1
-	clearSearchBtn.BorderColor3 = COLOR_PANEL_BORDER
-	clearSearchBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	clearSearchBtn.Font = Enum.Font.SourceSansBold
-	clearSearchBtn.TextSize = 16
-	clearSearchBtn.Text = "X"
-	clearSearchBtn.Visible = false
-	clearSearchBtn.Parent = toolbar
+	local clearSearchBtn = UiTheme.Button(toolbar, "ClearSearchButton", "X", {
+		Size = UDim2.fromOffset(40, 40),
+		Position = UDim2.new(1, -128, 0, 0),
+		BackgroundColor3 = Color3.fromRGB(48, 44, 38),
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+		TextSize = 16,
+		Visible = false,
+	})
 
-	local sortBtn = Instance.new("TextButton")
-	sortBtn.Name = "SortButton"
-	sortBtn.Size = UDim2.fromOffset(82, 40)
-	sortBtn.Position = UDim2.new(1, -82, 0, 0)
-	sortBtn.BackgroundColor3 = Color3.fromRGB(46, 42, 34)
-	sortBtn.BorderSizePixel = 1
-	sortBtn.BorderColor3 = COLOR_GOLD_ACCENT
-	sortBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	sortBtn.Font = Enum.Font.SourceSansBold
-	sortBtn.TextSize = 14
-	sortBtn.Text = "จัดเรียง"
-	sortBtn.Parent = toolbar
+	local sortBtn = UiTheme.Button(toolbar, "SortButton", "จัดเรียง", {
+		Size = UDim2.fromOffset(82, 40),
+		Position = UDim2.new(1, -82, 0, 0),
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.GOLD_ACCENT,
+	})
 
 	-- 4) ตารางช่องแบบ MMORPG (เลื่อนได้, 8 คอลัมน์บนจอกว้าง, ลดคอลัมน์บนจอแคบ)
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "ItemGrid"
-	scroll.Size = UDim2.new(1, -20, 1, -298)
-	scroll.Position = UDim2.fromOffset(10, 132)
-	scroll.BackgroundColor3 = COLOR_SURFACE_DARK
-	scroll.BackgroundTransparency = 0.08
-	scroll.BorderSizePixel = 1
-	scroll.BorderColor3 = COLOR_SLOT_EMPTY_BORDER
-	scroll.CanvasSize = UDim2.fromScale(0, 0)
-	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	scroll.ScrollBarThickness = 6
-	scroll.ScrollBarImageColor3 = COLOR_GOLD_ACCENT
-	scroll.Parent = panel
+	local scroll = UiTheme.Create("ScrollingFrame", panel, {
+		Name = "ItemGrid",
+		Size = UDim2.new(1, -20, 1, -298),
+		Position = UDim2.fromOffset(10, 132),
+		BackgroundColor3 = UiTheme.SURFACE_DARK,
+		BackgroundTransparency = 0.08,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.SLOT_EMPTY_BORDER,
+		CanvasSize = UDim2.fromScale(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = UiTheme.GOLD_ACCENT,
+	}) :: ScrollingFrame
 
-	local gridPadding = Instance.new("UIPadding")
-	gridPadding.PaddingTop = UDim.new(0, 6)
-	gridPadding.PaddingBottom = UDim.new(0, 6)
-	gridPadding.PaddingLeft = UDim.new(0, 6)
-	gridPadding.PaddingRight = UDim.new(0, 6)
-	gridPadding.Parent = scroll
+	UiTheme.Create("UIPadding", scroll, {
+		PaddingTop = UDim.new(0, 6),
+		PaddingBottom = UDim.new(0, 6),
+		PaddingLeft = UDim.new(0, 6),
+		PaddingRight = UDim.new(0, 6),
+	})
 
-	local gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellSize = UDim2.fromOffset(54, 54)
-	gridLayout.CellPadding = UDim2.fromOffset(GRID_CELL_GAP, GRID_CELL_GAP)
-	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	gridLayout.Parent = scroll
+	local gridLayout = UiTheme.Create("UIGridLayout", scroll, {
+		CellSize = UDim2.fromOffset(54, 54),
+		CellPadding = UDim2.fromOffset(GRID_CELL_GAP, GRID_CELL_GAP),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}) :: UIGridLayout
 
 	-- 5) ด้านล่าง: แถบช่อง used/max, แถบน้ำหนัก used/max LT, เงิน Gold และเหรียญนักเดินทาง
-	local summaryFrame = Instance.new("Frame")
-	summaryFrame.Name = "SummaryRow"
-	summaryFrame.Size = UDim2.new(1, -20, 0, 68)
-	summaryFrame.Position = UDim2.new(0, 10, 1, -162)
-	summaryFrame.BackgroundColor3 = COLOR_SURFACE_CARD
-	summaryFrame.BorderSizePixel = 1
-	summaryFrame.BorderColor3 = COLOR_PANEL_BORDER
-	summaryFrame.Parent = panel
+	local summaryFrame = UiTheme.Create("Frame", panel, {
+		Name = "SummaryRow",
+		Size = UDim2.new(1, -20, 0, 68),
+		Position = UDim2.new(0, 10, 1, -162),
+		BackgroundColor3 = UiTheme.SURFACE_CARD,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+	}) :: Frame
 
-	local slotsLbl = Instance.new("TextLabel")
-	slotsLbl.Name = "SlotsLabel"
-	slotsLbl.Size = UDim2.new(1, -16, 0, 16)
-	slotsLbl.Position = UDim2.fromOffset(8, 2)
-	slotsLbl.BackgroundTransparency = 1
-	slotsLbl.TextColor3 = COLOR_TEXT_PRIMARY
-	slotsLbl.Font = Enum.Font.SourceSansSemibold
-	slotsLbl.TextSize = 13
-	slotsLbl.TextXAlignment = Enum.TextXAlignment.Left
-	slotsLbl.Text = "ช่อง: 0/50"
-	slotsLbl.Parent = summaryFrame
+	local function makeSummaryBar(labelName: string, labelText: string, barName: string, fillName: string, y: number)
+		local lbl = UiTheme.Label(summaryFrame, labelName, labelText, {
+			Size = UDim2.new(1, -16, 0, 16),
+			Position = UDim2.fromOffset(8, y),
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		})
+		local barBg = UiTheme.Create("Frame", summaryFrame, {
+			Name = barName,
+			Size = UDim2.new(1, -16, 0, 4),
+			Position = UDim2.fromOffset(8, y + 17),
+			BackgroundColor3 = COLOR_BAR_BG,
+			BorderSizePixel = 0,
+		}) :: Frame
+		local fill = UiTheme.Create("Frame", barBg, {
+			Name = fillName,
+			Size = UDim2.fromScale(0, 1),
+			BackgroundColor3 = COLOR_BAR_NORMAL,
+			BorderSizePixel = 0,
+		}) :: Frame
+		return lbl, fill
+	end
 
-	local slotsBarBg = Instance.new("Frame")
-	slotsBarBg.Name = "SlotsBarBg"
-	slotsBarBg.Size = UDim2.new(1, -16, 0, 4)
-	slotsBarBg.Position = UDim2.fromOffset(8, 19)
-	slotsBarBg.BackgroundColor3 = COLOR_BAR_BG
-	slotsBarBg.BorderSizePixel = 0
-	slotsBarBg.Parent = summaryFrame
+	local slotsLbl, slotsFill = makeSummaryBar("SlotsLabel", "ช่อง: 0/50", "SlotsBarBg", "SlotsBarFill", 2)
+	local weightLbl, weightFill =
+		makeSummaryBar("WeightLabel", "น้ำหนัก: 0/515 LT", "WeightBarBg", "WeightBarFill", 25)
 
-	local slotsFill = Instance.new("Frame")
-	slotsFill.Name = "SlotsBarFill"
-	slotsFill.Size = UDim2.fromScale(0, 1)
-	slotsFill.BackgroundColor3 = COLOR_BAR_NORMAL
-	slotsFill.BorderSizePixel = 0
-	slotsFill.Parent = slotsBarBg
-
-	local weightLbl = Instance.new("TextLabel")
-	weightLbl.Name = "WeightLabel"
-	weightLbl.Size = UDim2.new(1, -16, 0, 16)
-	weightLbl.Position = UDim2.fromOffset(8, 25)
-	weightLbl.BackgroundTransparency = 1
-	weightLbl.TextColor3 = COLOR_TEXT_PRIMARY
-	weightLbl.Font = Enum.Font.SourceSansSemibold
-	weightLbl.TextSize = 13
-	weightLbl.TextXAlignment = Enum.TextXAlignment.Left
-	weightLbl.Text = "น้ำหนัก: 0/515 LT"
-	weightLbl.Parent = summaryFrame
-
-	local weightBarBg = Instance.new("Frame")
-	weightBarBg.Name = "WeightBarBg"
-	weightBarBg.Size = UDim2.new(1, -16, 0, 4)
-	weightBarBg.Position = UDim2.fromOffset(8, 42)
-	weightBarBg.BackgroundColor3 = COLOR_BAR_BG
-	weightBarBg.BorderSizePixel = 0
-	weightBarBg.Parent = summaryFrame
-
-	local weightFill = Instance.new("Frame")
-	weightFill.Name = "WeightBarFill"
-	weightFill.Size = UDim2.fromScale(0, 1)
-	weightFill.BackgroundColor3 = COLOR_BAR_NORMAL
-	weightFill.BorderSizePixel = 0
-	weightFill.Parent = weightBarBg
-
-	local goldLbl = Instance.new("TextLabel")
-	goldLbl.Name = "GoldLabel"
-	goldLbl.Size = UDim2.new(0.42, -8, 0, 18)
-	goldLbl.Position = UDim2.fromOffset(8, 48)
-	goldLbl.BackgroundTransparency = 1
-	goldLbl.TextColor3 = Color3.fromRGB(242, 206, 110)
-	goldLbl.Font = Enum.Font.SourceSansBold
-	goldLbl.TextSize = 13
-	goldLbl.TextXAlignment = Enum.TextXAlignment.Left
-	goldLbl.Text = "เงิน: 0 Gold"
-	goldLbl.Parent = summaryFrame
+	local goldLbl = UiTheme.Label(summaryFrame, "GoldLabel", "เงิน: 0 Gold", {
+		Size = UDim2.new(0.42, -8, 0, 18),
+		Position = UDim2.fromOffset(8, 48),
+		TextColor3 = Color3.fromRGB(242, 206, 110),
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
 
 	-- ยอดเหรียญนักเดินทาง (แสดงอย่างเดียว ไม่มีปุ่มซื้อ/ทางได้/ใช้ในรอบนี้)
-	local coinsLbl = Instance.new("TextLabel")
-	coinsLbl.Name = "TravelerCoinsLabel"
-	coinsLbl.Size = UDim2.new(0.58, -8, 0, 18)
-	coinsLbl.Position = UDim2.new(0.42, 0, 0, 48)
-	coinsLbl.BackgroundTransparency = 1
-	coinsLbl.TextColor3 = Color3.fromRGB(160, 218, 248)
-	coinsLbl.Font = Enum.Font.SourceSansBold
-	coinsLbl.TextSize = 13
-	coinsLbl.TextXAlignment = Enum.TextXAlignment.Right
-	coinsLbl.Text = "เหรียญนักเดินทาง: 0"
-	coinsLbl.Parent = summaryFrame
+	local coinsLbl =
+		UiTheme.Label(summaryFrame, "TravelerCoinsLabel", "เหรียญนักเดินทาง: 0", {
+			Size = UDim2.new(0.58, -8, 0, 18),
+			Position = UDim2.new(0.42, 0, 0, 48),
+			TextColor3 = Color3.fromRGB(160, 218, 248),
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Right,
+		})
 
-	-- 6) แผงรายละเอียดไอเทมที่เลือก + ปุ่มย้าย/ทิ้ง/แบ่งครึ่ง (สูง 40px, ซ่อนเมื่อไม่ได้เลือก)
-	local detailPanel = Instance.new("Frame")
-	detailPanel.Name = "DetailPanel"
-	detailPanel.Size = UDim2.new(1, -20, 0, 84)
-	detailPanel.Position = UDim2.new(0, 10, 1, -90)
-	detailPanel.BackgroundColor3 = COLOR_SURFACE_CARD
-	detailPanel.BorderSizePixel = 1
-	detailPanel.BorderColor3 = COLOR_PANEL_BORDER
-	detailPanel.Visible = false
-	detailPanel.Parent = panel
+	-- 6) แผงรายละเอียดไอเทมที่เลือก + ปุ่มย้าย/ทิ้ง/แบ่งครึ่ง/ใส่ (สูง 40px, ซ่อนเมื่อไม่ได้เลือก)
+	local detailPanel = UiTheme.Create("Frame", panel, {
+		Name = "DetailPanel",
+		Size = UDim2.new(1, -20, 0, 84),
+		Position = UDim2.new(0, 10, 1, -90),
+		BackgroundColor3 = UiTheme.SURFACE_CARD,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+		Visible = false,
+	}) :: Frame
 
-	local detailLbl = Instance.new("TextLabel")
-	detailLbl.Name = "DetailInfo"
-	detailLbl.Size = UDim2.new(1, -16, 0, 34)
-	detailLbl.Position = UDim2.fromOffset(8, 4)
-	detailLbl.BackgroundTransparency = 1
-	detailLbl.TextColor3 = COLOR_TEXT_PRIMARY
-	detailLbl.Font = Enum.Font.SourceSansSemibold
-	detailLbl.TextSize = 14
-	detailLbl.TextWrapped = true
-	detailLbl.TextXAlignment = Enum.TextXAlignment.Left
-	detailLbl.Text = "แตะช่องไอเทมเพื่อดูรายละเอียด"
-	detailLbl.Parent = detailPanel
+	local detailLbl = UiTheme.Label(
+		detailPanel,
+		"DetailInfo",
+		"แตะช่องไอเทมเพื่อดูรายละเอียด",
+		{
+			Size = UDim2.new(1, -16, 0, 34),
+			Position = UDim2.fromOffset(8, 4),
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}
+	)
 
-	local actionBar = Instance.new("Frame")
-	actionBar.Name = "ActionBar"
-	actionBar.Size = UDim2.new(1, -16, 0, 40)
-	actionBar.Position = UDim2.fromOffset(8, 40)
-	actionBar.BackgroundTransparency = 1
-	actionBar.Parent = detailPanel
+	local actionBar = UiTheme.Create("Frame", detailPanel, {
+		Name = "ActionBar",
+		Size = UDim2.new(1, -16, 0, 40),
+		Position = UDim2.fromOffset(8, 40),
+		BackgroundTransparency = 1,
+	}) :: Frame
 
-	local actionLayout = Instance.new("UIListLayout")
-	actionLayout.FillDirection = Enum.FillDirection.Horizontal
-	actionLayout.Padding = UDim.new(0, 6)
-	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	actionLayout.Parent = actionBar
+	local actionLayout = UiTheme.Create("UIListLayout", actionBar, {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}) :: UIListLayout
 
-	local moveBtn = Instance.new("TextButton")
-	moveBtn.Name = "MoveButton"
-	moveBtn.LayoutOrder = 1
-	moveBtn.Size = UDim2.fromOffset(98, 40)
-	moveBtn.BackgroundColor3 = Color3.fromRGB(56, 76, 106)
-	moveBtn.BorderSizePixel = 0
-	moveBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	moveBtn.Font = Enum.Font.SourceSansBold
-	moveBtn.TextSize = 14
-	moveBtn.Text = "ย้ายไปแฟมิลี่"
-	moveBtn.Visible = false
-	moveBtn.Parent = actionBar
-
-	local discardBtn = Instance.new("TextButton")
-	discardBtn.Name = "DiscardButton"
-	discardBtn.LayoutOrder = 2
-	discardBtn.Size = UDim2.fromOffset(98, 40)
-	discardBtn.BackgroundColor3 = Color3.fromRGB(102, 44, 42)
-	discardBtn.BorderSizePixel = 0
-	discardBtn.TextColor3 = Color3.fromRGB(255, 236, 232)
-	discardBtn.Font = Enum.Font.SourceSansBold
-	discardBtn.TextSize = 14
-	discardBtn.Text = "ทิ้งทั้งกอง"
-	discardBtn.Visible = false
-	discardBtn.Parent = actionBar
+	local function makeActionBtn(name: string, text: string, order: number, bg: Color3, textColor: Color3?): TextButton
+		return UiTheme.Button(actionBar, name, text, {
+			LayoutOrder = order,
+			Size = UDim2.fromOffset(98, 40),
+			BackgroundColor3 = bg,
+			TextColor3 = textColor or UiTheme.TEXT_PRIMARY,
+			Visible = false,
+		})
+	end
 
 	-- วางปุ่มแบ่งครึ่งและปุ่มใส่หลังปุ่มทิ้ง (LayoutOrder 3) ของ maxStack 1 ไม่แบ่งกองจึงใช้ตำแหน่งเดียวกันโดยไม่ขยับปุ่มทิ้ง
-	local splitBtn = Instance.new("TextButton")
-	splitBtn.Name = "SplitButton"
-	splitBtn.LayoutOrder = 3
-	splitBtn.Size = UDim2.fromOffset(98, 40)
-	splitBtn.BackgroundColor3 = Color3.fromRGB(82, 68, 42)
-	splitBtn.BorderSizePixel = 0
-	splitBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	splitBtn.Font = Enum.Font.SourceSansBold
-	splitBtn.TextSize = 14
-	splitBtn.Text = "แบ่งครึ่ง"
-	splitBtn.Visible = false
-	splitBtn.Parent = actionBar
-
-	local equipBtn = Instance.new("TextButton")
-	equipBtn.Name = "EquipButton"
-	equipBtn.LayoutOrder = 3
-	equipBtn.Size = UDim2.fromOffset(98, 40)
-	equipBtn.BackgroundColor3 = Color3.fromRGB(64, 92, 58)
-	equipBtn.BorderSizePixel = 0
-	equipBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	equipBtn.Font = Enum.Font.SourceSansBold
-	equipBtn.TextSize = 14
-	equipBtn.Text = "ใส่"
-	equipBtn.Visible = false
-	equipBtn.Parent = actionBar
-
-	local confirmBtn = Instance.new("TextButton")
-	confirmBtn.Name = "ConfirmDiscardButton"
-	confirmBtn.LayoutOrder = 1
-	confirmBtn.Size = UDim2.fromOffset(98, 40)
-	confirmBtn.BackgroundColor3 = Color3.fromRGB(168, 46, 42)
-	confirmBtn.BorderSizePixel = 0
-	confirmBtn.TextColor3 = Color3.fromRGB(255, 240, 236)
-	confirmBtn.Font = Enum.Font.SourceSansBold
-	confirmBtn.TextSize = 14
-	confirmBtn.Text = "ยืนยันทิ้ง"
-	confirmBtn.Visible = false
-	confirmBtn.Parent = actionBar
-
-	local cancelBtn = Instance.new("TextButton")
-	cancelBtn.Name = "CancelDiscardButton"
-	cancelBtn.LayoutOrder = 2
-	cancelBtn.Size = UDim2.fromOffset(98, 40)
-	cancelBtn.BackgroundColor3 = Color3.fromRGB(58, 56, 52)
-	cancelBtn.BorderSizePixel = 0
-	cancelBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	cancelBtn.Font = Enum.Font.SourceSansBold
-	cancelBtn.TextSize = 14
-	cancelBtn.Text = "ยกเลิก"
-	cancelBtn.Visible = false
-	cancelBtn.Parent = actionBar
+	local moveBtn =
+		makeActionBtn("MoveButton", "ย้ายไปแฟมิลี่", 1, Color3.fromRGB(56, 76, 106), nil)
+	local discardBtn = makeActionBtn(
+		"DiscardButton",
+		"ทิ้งทั้งกอง",
+		2,
+		Color3.fromRGB(102, 44, 42),
+		Color3.fromRGB(255, 236, 232)
+	)
+	local splitBtn = makeActionBtn("SplitButton", "แบ่งครึ่ง", 3, Color3.fromRGB(82, 68, 42), nil)
+	local equipBtn = makeActionBtn("EquipButton", "ใส่", 3, Color3.fromRGB(64, 92, 58), nil)
+	local confirmBtn = makeActionBtn(
+		"ConfirmDiscardButton",
+		"ยืนยันทิ้ง",
+		1,
+		Color3.fromRGB(168, 46, 42),
+		Color3.fromRGB(255, 240, 236)
+	)
+	local cancelBtn = makeActionBtn("CancelDiscardButton", "ยกเลิก", 2, Color3.fromRGB(58, 56, 52), nil)
 
 	-- Toast แจ้งผลดรอป / ข้อผิดพลาด (ด้านบนกลางจอ ขยายสูงตามข้อความ)
-	local toast = Instance.new("TextLabel")
-	toast.Name = "LootToast"
-	toast.AnchorPoint = Vector2.new(0.5, 0)
-	toast.Position = UDim2.new(0.5, 0, 0, 14)
-	toast.Size = UDim2.fromScale(0.85, 0)
-	toast.AutomaticSize = Enum.AutomaticSize.Y
-	toast.BackgroundColor3 = COLOR_PANEL_BG
-	toast.BackgroundTransparency = 0.14
-	toast.BorderSizePixel = 1
-	toast.BorderColor3 = COLOR_GOLD_ACCENT
-	toast.TextColor3 = Color3.fromRGB(165, 245, 185)
-	toast.Font = Enum.Font.SourceSansBold
-	toast.TextSize = 17
-	toast.TextScaled = false
-	toast.TextWrapped = true
-	toast.Visible = false
-	toast.Parent = screenGui
+	local toast = UiTheme.Label(screenGui, "LootToast", "", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 14),
+		Size = UDim2.fromScale(0.85, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = UiTheme.PANEL_BG,
+		BackgroundTransparency = 0.14,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.GOLD_ACCENT,
+		TextColor3 = Color3.fromRGB(165, 245, 185),
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 17,
+		TextScaled = false,
+		TextWrapped = true,
+		Visible = false,
+	})
 
-	local toastPadding = Instance.new("UIPadding")
-	toastPadding.PaddingTop = UDim.new(0, 8)
-	toastPadding.PaddingBottom = UDim.new(0, 8)
-	toastPadding.PaddingLeft = UDim.new(0, 12)
-	toastPadding.PaddingRight = UDim.new(0, 12)
-	toastPadding.Parent = toast
+	UiTheme.Create("UIPadding", toast, {
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 8),
+		PaddingLeft = UDim.new(0, 12),
+		PaddingRight = UDim.new(0, 12),
+	})
 
-	local toastConstraint = Instance.new("UISizeConstraint")
-	toastConstraint.MaxSize = Vector2.new(460, 140)
-	toastConstraint.MinSize = Vector2.new(0, 34)
-	toastConstraint.Parent = toast
+	UiTheme.Create("UISizeConstraint", toast, {
+		MaxSize = Vector2.new(460, 140),
+		MinSize = Vector2.new(0, 34),
+	})
 
-	table.insert(
-		connections,
-		toggleBtn.Activated:Connect(function()
-			InventoryController:Toggle()
-		end)
-	)
-	table.insert(
-		connections,
-		equipmentBtn.Activated:Connect(function()
-			if equipmentBridge ~= nil and equipmentBridge.OnToggleRequested ~= nil then
-				equipmentBridge.OnToggleRequested()
-			end
-		end)
-	)
-	table.insert(
-		connections,
-		gemBtn.Activated:Connect(function()
-			if equipmentBridge ~= nil and equipmentBridge.OnToggleGemRequested ~= nil then
-				equipmentBridge.OnToggleGemRequested()
-			end
-		end)
-	)
-	table.insert(
-		connections,
-		closeBtn.Activated:Connect(function()
-			InventoryController:SetOpen(false)
-		end)
-	)
+	UiTheme.OnClick(connections, toggleBtn, function()
+		InventoryController:Toggle()
+	end)
+	UiTheme.OnClick(connections, equipmentBtn, function()
+		if equipmentBridge ~= nil and equipmentBridge.OnToggleRequested ~= nil then
+			equipmentBridge.OnToggleRequested()
+		end
+	end)
+	UiTheme.OnClick(connections, gemBtn, function()
+		if equipmentBridge ~= nil and equipmentBridge.OnToggleGemRequested ~= nil then
+			equipmentBridge.OnToggleGemRequested()
+		end
+	end)
+	UiTheme.OnClick(connections, closeBtn, function()
+		InventoryController:SetOpen(false)
+	end)
+	UiTheme.OnClick(connections, clearSearchBtn, function()
+		InventoryController:SetSearchQuery("")
+	end)
+	UiTheme.OnClick(connections, sortBtn, function()
+		InventoryController:RequestSortActiveBag()
+	end)
+	UiTheme.OnClick(connections, moveBtn, function()
+		InventoryController:RequestMoveSelected()
+	end)
+	UiTheme.OnClick(connections, equipBtn, function()
+		InventoryController:RequestEquipSelected()
+	end)
+	UiTheme.OnClick(connections, splitBtn, function()
+		InventoryController:RequestSplitSelected()
+	end)
+	UiTheme.OnClick(connections, discardBtn, function()
+		InventoryController:RequestDiscardSelected()
+	end)
+	UiTheme.OnClick(connections, confirmBtn, function()
+		InventoryController:ConfirmDiscardSelected()
+	end)
+	UiTheme.OnClick(connections, cancelBtn, function()
+		InventoryController:CancelDiscard()
+	end)
 	table.insert(
 		connections,
 		searchInput:GetPropertyChangedSignal("Text"):Connect(function()
 			InventoryController:SetSearchQuery(searchInput.Text)
-		end)
-	)
-	table.insert(
-		connections,
-		clearSearchBtn.Activated:Connect(function()
-			InventoryController:SetSearchQuery("")
-		end)
-	)
-	table.insert(
-		connections,
-		sortBtn.Activated:Connect(function()
-			InventoryController:RequestSortActiveBag()
-		end)
-	)
-	table.insert(
-		connections,
-		moveBtn.Activated:Connect(function()
-			InventoryController:RequestMoveSelected()
-		end)
-	)
-	table.insert(
-		connections,
-		equipBtn.Activated:Connect(function()
-			InventoryController:RequestEquipSelected()
-		end)
-	)
-	table.insert(
-		connections,
-		splitBtn.Activated:Connect(function()
-			InventoryController:RequestSplitSelected()
-		end)
-	)
-	table.insert(
-		connections,
-		discardBtn.Activated:Connect(function()
-			InventoryController:RequestDiscardSelected()
-		end)
-	)
-	table.insert(
-		connections,
-		confirmBtn.Activated:Connect(function()
-			InventoryController:ConfirmDiscardSelected()
-		end)
-	)
-	table.insert(
-		connections,
-		cancelBtn.Activated:Connect(function()
-			InventoryController:CancelDiscard()
 		end)
 	)
 

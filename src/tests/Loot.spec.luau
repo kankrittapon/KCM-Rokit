@@ -13,17 +13,12 @@ local MonsterAI = require("../shared/Util/MonsterAI")
 local WorldNodes = require("../shared/Util/WorldNodes")
 local StatModifiersModule = require("../shared/Util/StatModifiers")
 local LootTable = require("../shared/Util/LootTable")
+local TestStubs = require("./TestStubs")
+
+local makeNode = TestStubs.MakeNode
 
 local function check(condition: boolean, message: string?)
 	assert(condition, message or "assertion failed")
-end
-
-local function makeNode(path: string): any
-	local node: any = { path = path }
-	function node:WaitForChild(childName: string): any
-		return makeNode(self.path .. "/" .. childName)
-	end
-	return node
 end
 
 local function testDoubleKillNoDoubleLoot()

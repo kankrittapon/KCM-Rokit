@@ -21,6 +21,7 @@ local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemotePr
 local ControllersFolder = script.Parent :: Instance
 local InventoryController = require(ControllersFolder:WaitForChild("InventoryController") :: ModuleScript)
 local StatsController = require(ControllersFolder:WaitForChild("StatsController") :: ModuleScript)
+local UiTheme = require(script.Parent.Parent:WaitForChild("UiTheme") :: ModuleScript)
 
 export type WindowKind = "equipment" | "gems"
 
@@ -77,43 +78,13 @@ type GearWindowRefs = {
 	unequipButton: TextButton,
 }
 
-local COMPACT_HEIGHT_THRESHOLD = 450
-local WIDE_TWO_PANEL_MIN_WIDTH = 1040
+local COMPACT_HEIGHT_THRESHOLD = UiTheme.COMPACT_HEIGHT_THRESHOLD
+local WIDE_TWO_PANEL_MIN_WIDTH = UiTheme.WIDE_TWO_PANEL_MIN_WIDTH
 local INVENTORY_WIDE_WIDTH = 500
 local INVENTORY_RIGHT_MARGIN = 24
 local PANEL_GAP = 16
-local DEFAULT_VIEWPORT_WIDTH = 1280
-local DEFAULT_VIEWPORT_HEIGHT = 720
-
--- ชุดสีเดียวกับกระเป๋า (พื้นเทาเข้มเกือบดำ หัวทองหม่น เน้นทอง)
-local COLOR_PANEL_BG = Color3.fromRGB(20, 21, 24)
-local COLOR_PANEL_BORDER = Color3.fromRGB(78, 68, 48)
-local COLOR_HEADER_BG = Color3.fromRGB(98, 82, 52)
-local COLOR_GOLD_ACCENT = Color3.fromRGB(218, 186, 114)
-local COLOR_TEXT_PRIMARY = Color3.fromRGB(244, 238, 222)
-local COLOR_TEXT_MUTED = Color3.fromRGB(168, 162, 148)
-local COLOR_SURFACE_DARK = Color3.fromRGB(14, 15, 18)
-local COLOR_SURFACE_CARD = Color3.fromRGB(26, 27, 32)
-local COLOR_SLOT_EMPTY_BG = Color3.fromRGB(24, 25, 30)
-local COLOR_SLOT_EMPTY_BORDER = Color3.fromRGB(56, 58, 66)
-local COLOR_SLOT_SELECTED_BG = Color3.fromRGB(78, 66, 38)
-local COLOR_SLOT_SELECTED_BORDER = Color3.fromRGB(252, 228, 144)
-
-local RARITY_LABELS: { [string]: string } = {
-	Common = "ทั่วไป",
-	Rare = "หายาก",
-	MiniBoss = "มินิบอส",
-}
-local RARITY_COLORS: { [string]: Color3 } = {
-	Common = Color3.fromRGB(122, 128, 140),
-	Rare = Color3.fromRGB(88, 162, 245),
-	MiniBoss = Color3.fromRGB(232, 186, 74),
-}
-local RARITY_BG_COLORS: { [string]: Color3 } = {
-	Common = Color3.fromRGB(34, 36, 42),
-	Rare = Color3.fromRGB(28, 42, 62),
-	MiniBoss = Color3.fromRGB(54, 44, 24),
-}
+local DEFAULT_VIEWPORT_WIDTH = UiTheme.DEFAULT_VIEWPORT_WIDTH
+local DEFAULT_VIEWPORT_HEIGHT = UiTheme.DEFAULT_VIEWPORT_HEIGHT
 
 -- เริ่มที่ 9 นาฬิกา เดินตามเข็มถึง 3 นาฬิกาแล้ววนกลับทางครึ่งล่าง
 local RING_SLOT_ORDER: { string } = {
@@ -353,7 +324,9 @@ local function renderDetailCardFor(win: GearWindowRefs)
 
 	local def = ItemsConfig.DEFINITIONS[entry.itemId]
 	local itemName = if def ~= nil then def.name else entry.itemId
-	local rarityText = if def ~= nil then (RARITY_LABELS[def.rarity] or def.rarity) else "ไม่รู้จัก"
+	local rarityText = if def ~= nil
+		then (UiTheme.RARITY_LABELS[def.rarity] or def.rarity)
+		else "ไม่รู้จัก"
 	local statText = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
 	if #statText > 0 then
 		win.detailInfo.Text = string.format("%s: %s [%s]  |  %s", slot.name, itemName, rarityText, statText)
@@ -373,30 +346,32 @@ local function renderSlots()
 				local def = ItemsConfig.DEFINITIONS[entry.itemId]
 				local itemName = if def ~= nil then def.name else entry.itemId
 				local rarityColor = if def ~= nil
-					then (RARITY_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BORDER)
-					else Color3.fromRGB(170, 96, 96)
+					then (UiTheme.RARITY_COLORS[def.rarity] or UiTheme.SLOT_EMPTY_BORDER)
+					else UiTheme.SLOT_UNKNOWN_BORDER
 				local rarityBg = if def ~= nil
-					then (RARITY_BG_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BG)
-					else Color3.fromRGB(48, 28, 30)
+					then (UiTheme.RARITY_BG_COLORS[def.rarity] or UiTheme.SLOT_EMPTY_BG)
+					else UiTheme.SLOT_UNKNOWN_BG
 
 				widget.nameLabel.Text = itemName
-				widget.nameLabel.TextColor3 = COLOR_TEXT_PRIMARY
+				widget.nameLabel.TextColor3 = UiTheme.TEXT_PRIMARY
 				local stats = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
 				widget.subLabel.Text = stats
 					:gsub("แม่นยำ", "แม่น")
 					:gsub("หลบหลีก", "หลบ")
 					:gsub(" · ", "\n")
-				widget.subLabel.TextColor3 = COLOR_GOLD_ACCENT
-				widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else rarityBg
+				widget.subLabel.TextColor3 = UiTheme.GOLD_ACCENT
+				widget.button.BackgroundColor3 = if isSelected then UiTheme.SLOT_SELECTED_BG else rarityBg
 				widget.button.BorderSizePixel = if isSelected then 2 else 1
-				widget.button.BorderColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else rarityColor
+				widget.button.BorderColor3 = if isSelected then UiTheme.SLOT_SELECTED_BORDER else rarityColor
 			else
 				widget.nameLabel.Text = slot.name
-				widget.nameLabel.TextColor3 = COLOR_TEXT_MUTED
+				widget.nameLabel.TextColor3 = UiTheme.TEXT_MUTED
 				widget.subLabel.Text = ""
-				widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else COLOR_SLOT_EMPTY_BG
+				widget.button.BackgroundColor3 = if isSelected then UiTheme.SLOT_SELECTED_BG else UiTheme.SLOT_EMPTY_BG
 				widget.button.BorderSizePixel = if isSelected then 2 else 1
-				widget.button.BorderColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else COLOR_SLOT_EMPTY_BORDER
+				widget.button.BorderColor3 = if isSelected
+					then UiTheme.SLOT_SELECTED_BORDER
+					else UiTheme.SLOT_EMPTY_BORDER
 			end
 			local height = if string.find(widget.subLabel.Text, "\n") then 22 else 11
 			widget.nameLabel.Size = UDim2.new(1, -4, 1, -height - 3)
@@ -518,104 +493,82 @@ end
 local function createWindowPanel(parent: ScreenGui, kind: WindowKind): GearWindowRefs
 	local meta = WINDOW_META[kind]
 
-	local panel = Instance.new("Frame")
-	panel.Name = meta.panelName
-	panel.BackgroundColor3 = COLOR_PANEL_BG
-	panel.BackgroundTransparency = 0.04
-	panel.BorderSizePixel = 1
-	panel.BorderColor3 = COLOR_PANEL_BORDER
-	panel.Visible = false
-	panel.Parent = parent
+	local panel = UiTheme.Create("Frame", parent, {
+		Name = meta.panelName,
+		BackgroundColor3 = UiTheme.PANEL_BG,
+		BackgroundTransparency = 0.04,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+		Visible = false,
+	})
 
-	local headerBar = Instance.new("Frame")
-	headerBar.Name = "HeaderBar"
-	headerBar.Size = UDim2.new(1, 0, 0, 44)
-	headerBar.Position = UDim2.fromOffset(0, 0)
-	headerBar.BackgroundColor3 = COLOR_HEADER_BG
-	headerBar.BorderSizePixel = 0
-	headerBar.Parent = panel
+	local headerBar = UiTheme.Create("Frame", panel, {
+		Name = "HeaderBar",
+		Size = UDim2.new(1, 0, 0, 44),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = UiTheme.HEADER_BG,
+		BorderSizePixel = 0,
+	})
 
-	local title = Instance.new("TextLabel")
-	title.Name = "Title"
-	title.Size = UDim2.new(1, -56, 1, 0)
-	title.Position = UDim2.fromOffset(14, 0)
-	title.BackgroundTransparency = 1
-	title.TextColor3 = COLOR_TEXT_PRIMARY
-	title.Font = Enum.Font.SourceSansBold
-	title.TextSize = 20
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = meta.title
-	title.Parent = headerBar
+	local title = UiTheme.Label(headerBar, "Title", meta.title, {
+		Size = UDim2.new(1, -56, 1, 0),
+		Position = UDim2.fromOffset(14, 0),
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 20,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
 
-	local backBtn = Instance.new("TextButton")
-	backBtn.Name = "BackToBagButton"
-	backBtn.AnchorPoint = Vector2.new(1, 0.5)
-	backBtn.Size = UDim2.fromOffset(112, 40)
-	backBtn.Position = UDim2.new(1, -48, 0.5, 0)
-	backBtn.BackgroundColor3 = Color3.fromRGB(46, 42, 34)
-	backBtn.BorderSizePixel = 1
-	backBtn.BorderColor3 = COLOR_GOLD_ACCENT
-	backBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	backBtn.Font = Enum.Font.SourceSansBold
-	backBtn.TextSize = 14
-	backBtn.Text = "กลับไปกระเป๋า"
-	backBtn.Visible = false
-	backBtn.Parent = headerBar
+	local backBtn = UiTheme.Button(headerBar, "BackToBagButton", "กลับไปกระเป๋า", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(112, 40),
+		Position = UDim2.new(1, -48, 0.5, 0),
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.GOLD_ACCENT,
+		Visible = false,
+	})
 
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Name = "CloseButton"
-	closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-	closeBtn.Size = UDim2.fromOffset(40, 40)
-	closeBtn.Position = UDim2.new(1, -2, 0.5, 0)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(72, 54, 38)
-	closeBtn.BackgroundTransparency = 0.25
-	closeBtn.BorderSizePixel = 0
-	closeBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	closeBtn.Font = Enum.Font.SourceSansBold
-	closeBtn.TextSize = 18
-	closeBtn.Text = "X"
-	closeBtn.Parent = headerBar
+	local closeBtn = UiTheme.Button(headerBar, "CloseButton", "X", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(40, 40),
+		Position = UDim2.new(1, -2, 0.5, 0),
+		BackgroundColor3 = UiTheme.BUTTON_CLOSE_BG,
+		BackgroundTransparency = 0.25,
+		TextSize = 18,
+	})
 
-	local slotCanvas = Instance.new("Frame")
-	slotCanvas.Name = "SlotCanvas"
-	slotCanvas.BackgroundColor3 = COLOR_SURFACE_DARK
-	slotCanvas.BackgroundTransparency = 0.08
-	slotCanvas.BorderSizePixel = 1
-	slotCanvas.BorderColor3 = COLOR_SLOT_EMPTY_BORDER
-	slotCanvas.Parent = panel
+	local slotCanvas = UiTheme.Create("Frame", panel, {
+		Name = "SlotCanvas",
+		BackgroundColor3 = UiTheme.SURFACE_DARK,
+		BackgroundTransparency = 0.08,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.SLOT_EMPTY_BORDER,
+	})
 
 	for _, slot in EquipmentConfig.SLOTS do
 		if slotKind(slot) == kind then
-			local btn = Instance.new("TextButton")
-			btn.Name = "EquipSlot_" .. slot.id
-			btn.BackgroundColor3 = COLOR_SLOT_EMPTY_BG
-			btn.BorderSizePixel = 1
-			btn.BorderColor3 = COLOR_SLOT_EMPTY_BORDER
-			btn.Text = ""
-			btn.AutoButtonColor = true
-			btn.Parent = slotCanvas
+			local btn = UiTheme.Create("TextButton", slotCanvas, {
+				Name = "EquipSlot_" .. slot.id,
+				BackgroundColor3 = UiTheme.SLOT_EMPTY_BG,
+				BorderSizePixel = 1,
+				BorderColor3 = UiTheme.SLOT_EMPTY_BORDER,
+				Text = "",
+				AutoButtonColor = true,
+			})
 
-			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Name = "NameLabel"
-			nameLbl.Position = UDim2.fromOffset(2, 2)
-			nameLbl.BackgroundTransparency = 1
-			nameLbl.TextColor3 = COLOR_TEXT_MUTED
-			nameLbl.Font = Enum.Font.SourceSansSemibold
-			nameLbl.TextSize = 11
-			nameLbl.TextWrapped = true
-			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			nameLbl.TextYAlignment = Enum.TextYAlignment.Top
-			nameLbl.Text = slot.name
-			nameLbl.Parent = btn
+			local nameLbl = UiTheme.Label(btn, "NameLabel", slot.name, {
+				Position = UDim2.fromOffset(2, 2),
+				TextColor3 = UiTheme.TEXT_MUTED,
+				TextSize = 11,
+				TextWrapped = true,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextYAlignment = Enum.TextYAlignment.Top,
+			})
 
-			local subLbl = Instance.new("TextLabel")
-			subLbl.Name = "SubLabel"
-			subLbl.BackgroundTransparency = 1
-			subLbl.TextColor3 = COLOR_GOLD_ACCENT
-			subLbl.Font = Enum.Font.SourceSansBold
-			subLbl.TextSize = 10
-			subLbl.Text = ""
-			subLbl.Parent = btn
+			local subLbl = UiTheme.Label(btn, "SubLabel", "", {
+				TextColor3 = UiTheme.GOLD_ACCENT,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 10,
+			})
 
 			slotWidgets[slot.id] = {
 				slot = slot,
@@ -623,46 +576,35 @@ local function createWindowPanel(parent: ScreenGui, kind: WindowKind): GearWindo
 				nameLabel = nameLbl,
 				subLabel = subLbl,
 			}
-			table.insert(
-				connections,
-				btn.Activated:Connect(function()
-					onSlotClicked(slot)
-				end)
-			)
+			UiTheme.OnClick(connections, btn, function()
+				onSlotClicked(slot)
+			end)
 		end
 	end
 
-	local statsSummary = Instance.new("Frame")
-	statsSummary.Name = "StatsSummary"
-	statsSummary.BackgroundColor3 = COLOR_SURFACE_CARD
-	statsSummary.BorderSizePixel = 1
-	statsSummary.BorderColor3 = COLOR_PANEL_BORDER
-	statsSummary.Parent = panel
+	local statsSummary = UiTheme.Create("Frame", panel, {
+		Name = "StatsSummary",
+		BackgroundColor3 = UiTheme.SURFACE_CARD,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+	})
 
-	local statsTitle = Instance.new("TextLabel")
-	statsTitle.Name = "StatsTitle"
-	statsTitle.Position = UDim2.fromOffset(8, 2)
-	statsTitle.Size = UDim2.new(1, -16, 0, 16)
-	statsTitle.BackgroundTransparency = 1
-	statsTitle.TextColor3 = COLOR_GOLD_ACCENT
-	statsTitle.Font = Enum.Font.SourceSansBold
-	statsTitle.TextSize = 13
-	statsTitle.TextXAlignment = Enum.TextXAlignment.Left
-	statsTitle.Text = meta.statsTitle
-	statsTitle.Parent = statsSummary
+	local statsTitle = UiTheme.Label(statsSummary, "StatsTitle", meta.statsTitle, {
+		Position = UDim2.fromOffset(8, 2),
+		Size = UDim2.new(1, -16, 0, 16),
+		TextColor3 = UiTheme.GOLD_ACCENT,
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
 
 	local function makeStatLabel(name: string, pos: UDim2): TextLabel
-		local lbl = Instance.new("TextLabel")
-		lbl.Name = name
-		lbl.Position = pos
-		lbl.Size = UDim2.new(0.5, -10, 0, 18)
-		lbl.BackgroundTransparency = 1
-		lbl.TextColor3 = COLOR_TEXT_PRIMARY
-		lbl.Font = Enum.Font.SourceSansSemibold
-		lbl.TextSize = 13
-		lbl.TextXAlignment = Enum.TextXAlignment.Left
-		lbl.Text = "-"
-		lbl.Parent = statsSummary
+		local lbl = UiTheme.Label(statsSummary, name, "-", {
+			Position = pos,
+			Size = UDim2.new(0.5, -10, 0, 18),
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		})
 		return lbl
 	end
 
@@ -671,64 +613,48 @@ local function createWindowPanel(parent: ScreenGui, kind: WindowKind): GearWindo
 	local accLbl = makeStatLabel("AccuracyLabel", UDim2.fromOffset(8, 36))
 	local evaLbl = makeStatLabel("EvasionLabel", UDim2.new(0.5, 4, 0, 36))
 
-	local detailCard = Instance.new("Frame")
-	detailCard.Name = "DetailCard"
-	detailCard.BackgroundColor3 = COLOR_SURFACE_CARD
-	detailCard.BorderSizePixel = 1
-	detailCard.BorderColor3 = COLOR_PANEL_BORDER
-	detailCard.Parent = panel
+	local detailCard = UiTheme.Create("Frame", panel, {
+		Name = "DetailCard",
+		BackgroundColor3 = UiTheme.SURFACE_CARD,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+	})
 
-	local detailLbl = Instance.new("TextLabel")
-	detailLbl.Name = "DetailInfo"
-	detailLbl.Position = UDim2.fromOffset(8, 6)
-	detailLbl.Size = UDim2.new(1, -104, 1, -12)
-	detailLbl.BackgroundTransparency = 1
-	detailLbl.TextColor3 = COLOR_TEXT_PRIMARY
-	detailLbl.Font = Enum.Font.SourceSansSemibold
-	detailLbl.TextSize = 14
-	detailLbl.TextWrapped = true
-	detailLbl.TextXAlignment = Enum.TextXAlignment.Left
-	detailLbl.TextYAlignment = Enum.TextYAlignment.Top
-	detailLbl.Text =
-		"แตะช่องเพื่อดูรายละเอียด หรือเลือกช่องปลายทาง"
-	detailLbl.Parent = detailCard
+	local detailLbl = UiTheme.Label(
+		detailCard,
+		"DetailInfo",
+		"แตะช่องเพื่อดูรายละเอียด หรือเลือกช่องปลายทาง",
+		{
+			Position = UDim2.fromOffset(8, 6),
+			Size = UDim2.new(1, -104, 1, -12),
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		}
+	)
 
-	local unequipBtn = Instance.new("TextButton")
-	unequipBtn.Name = "UnequipButton"
-	unequipBtn.AnchorPoint = Vector2.new(1, 0.5)
-	unequipBtn.Position = UDim2.new(1, -8, 0.5, 0)
-	unequipBtn.Size = UDim2.fromOffset(86, 40)
-	unequipBtn.BackgroundColor3 = Color3.fromRGB(108, 64, 42)
-	unequipBtn.BorderSizePixel = 0
-	unequipBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	unequipBtn.Font = Enum.Font.SourceSansBold
-	unequipBtn.TextSize = 15
-	unequipBtn.Text = "ถอด"
-	unequipBtn.Visible = false
-	unequipBtn.Parent = detailCard
+	local unequipBtn = UiTheme.Button(detailCard, "UnequipButton", "ถอด", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(86, 40),
+		BackgroundColor3 = Color3.fromRGB(108, 64, 42),
+		TextSize = 15,
+		Visible = false,
+	})
 
-	table.insert(
-		connections,
-		backBtn.Activated:Connect(function()
+	UiTheme.OnClick(connections, backBtn, function()
+		EquipmentController:SetWindow(nil)
+	end)
+	UiTheme.OnClick(connections, closeBtn, function()
+		if InventoryController:IsRightAligned() then
 			EquipmentController:SetWindow(nil)
-		end)
-	)
-	table.insert(
-		connections,
-		closeBtn.Activated:Connect(function()
-			if InventoryController:IsRightAligned() then
-				EquipmentController:SetWindow(nil)
-			else
-				InventoryController:SetOpen(false)
-			end
-		end)
-	)
-	table.insert(
-		connections,
-		unequipBtn.Activated:Connect(function()
-			EquipmentController:RequestUnequipSelected()
-		end)
-	)
+		else
+			InventoryController:SetOpen(false)
+		end
+	end)
+	UiTheme.OnClick(connections, unequipBtn, function()
+		EquipmentController:RequestUnequipSelected()
+	end)
 
 	return {
 		kind = kind,
@@ -760,11 +686,11 @@ local function buildGui()
 	end
 
 	-- DisplayOrder = 9: อยู่เหนือแชต (0), ใต้ LootToast ใน InventoryGui (10) และใต้หน้าต่างเกิดใหม่ (20)
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "EquipmentGui"
-	screenGui.ResetOnSpawn = false
-	screenGui.DisplayOrder = 9
-	screenGui.Parent = playerGui
+	local screenGui = UiTheme.Create("ScreenGui", playerGui, {
+		Name = "EquipmentGui",
+		ResetOnSpawn = false,
+		DisplayOrder = 9,
+	})
 
 	table.clear(slotWidgets)
 	table.clear(windows)
@@ -831,11 +757,9 @@ function EquipmentController:Start()
 		end,
 	})
 
-	if type((StatsController :: any).OnChanged) == "function" then
-		statsUnsub = StatsController:OnChanged(function(_snapshot: RemoteProtocol.Snapshot)
-			renderAllStatsSummaries()
-		end)
-	end
+	statsUnsub = StatsController:OnChanged(function(_snapshot: RemoteProtocol.Snapshot)
+		renderAllStatsSummaries()
+	end)
 
 	local cam = if workspace ~= nil then workspace.CurrentCamera else nil
 	if cam ~= nil then
@@ -933,20 +857,6 @@ end
 
 function EquipmentController:IsOpen(): boolean
 	return openWindow ~= nil
-end
-
-function EquipmentController:SelectSlot(slotId: string?)
-	if slotId == nil then
-		selectedSlotId = nil
-		InventoryController:SetPreferredEquipSlot(nil)
-		renderSlots()
-		return
-	end
-	local slot = EquipmentConfig.BY_ID[slotId]
-	if slot == nil then
-		return
-	end
-	onSlotClicked(slot)
 end
 
 function EquipmentController:GetSelectedSlot(): string?

@@ -16,16 +16,11 @@ local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes") :: Mo
 local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemoteProtocol") :: ModuleScript)
 
 local ControllersFolder = script.Parent :: Instance
+local UiTheme = require(script.Parent.Parent:WaitForChild("UiTheme") :: ModuleScript)
 local StatsController = require(ControllersFolder:WaitForChild("StatsController") :: ModuleScript)
 local InventoryController = require(ControllersFolder:WaitForChild("InventoryController") :: ModuleScript)
 local EquipmentController = require(ControllersFolder:WaitForChild("EquipmentController") :: ModuleScript)
 
-local COLOR_PANEL_BG = Color3.fromRGB(20, 21, 24)
-local COLOR_PANEL_BORDER = Color3.fromRGB(78, 68, 48)
-local COLOR_HEADER_BG = Color3.fromRGB(98, 82, 52)
-local COLOR_GOLD_ACCENT = Color3.fromRGB(218, 186, 114)
-local COLOR_TEXT_PRIMARY = Color3.fromRGB(244, 238, 222)
-local COLOR_SURFACE_CARD = Color3.fromRGB(26, 27, 32)
 local COLOR_TOGGLE_ON = Color3.fromRGB(64, 112, 68)
 local COLOR_TOGGLE_OFF = Color3.fromRGB(66, 66, 72)
 
@@ -92,7 +87,7 @@ local function renderCloseOnHitSwitch()
 		return
 	end
 	local enabled = readCloseOnHitEnabled()
-	closeOnHitButton.Text = if enabled then "เปิด" else "ปิด"
+	closeOnHitButton.Text = if enabled then "ใช้งาน" else "ไม่ใช้งาน"
 	closeOnHitButton.BackgroundColor3 = if enabled then COLOR_TOGGLE_ON else COLOR_TOGGLE_OFF
 end
 
@@ -130,127 +125,97 @@ local function buildGui()
 	end
 
 	-- DisplayOrder = 11: อยู่เหนือกระเป๋า/อุปกรณ์/เจ็ม แต่ต่ำกว่าหน้าต่างเกิดใหม่ (20)
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "SettingsGui"
-	screenGui.ResetOnSpawn = false
-	screenGui.DisplayOrder = 11
-	screenGui.Parent = playerGui
+	local screenGui = UiTheme.Create("ScreenGui", playerGui, {
+		Name = "SettingsGui",
+		ResetOnSpawn = false,
+		DisplayOrder = 11,
+	}) :: ScreenGui
 
 	-- ปุ่มเปิดตั้งค่าเหนือปุ่มกระเป๋า (เว้นช่อง 8px, ซ่อนเมื่อเปิดกระเป๋าหรือตั้งค่า ไม่ทับปุ่มกระโดด/กระเป๋า)
-	local toggleBtn = Instance.new("TextButton")
-	toggleBtn.Name = "ToggleSettingsButton"
-	toggleBtn.AnchorPoint = Vector2.new(1, 0.5)
-	toggleBtn.Size = UDim2.fromOffset(118, 40)
-	toggleBtn.Position = UDim2.new(1, -14, 0.5, -48)
-	toggleBtn.BackgroundColor3 = COLOR_PANEL_BG
-	toggleBtn.BorderSizePixel = 1
-	toggleBtn.BorderColor3 = COLOR_GOLD_ACCENT
-	toggleBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	toggleBtn.Font = Enum.Font.SourceSansBold
-	toggleBtn.TextSize = 15
-	toggleBtn.Text = "ตั้งค่า"
-	toggleBtn.Parent = screenGui
+	local toggleBtn = UiTheme.Button(screenGui, "ToggleSettingsButton", "ตั้งค่า", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(118, 40),
+		Position = UDim2.new(1, -14, 0.5, -48),
+		BackgroundColor3 = UiTheme.PANEL_BG,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.GOLD_ACCENT,
+		TextSize = 15,
+	})
 
-	local panel = Instance.new("Frame")
-	panel.Name = "SettingsPanel"
-	panel.AnchorPoint = Vector2.new(0.5, 0.5)
-	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(300, 136)
-	panel.BackgroundColor3 = COLOR_PANEL_BG
-	panel.BackgroundTransparency = 0.04
-	panel.BorderSizePixel = 1
-	panel.BorderColor3 = COLOR_PANEL_BORDER
-	panel.Visible = false
-	panel.Parent = screenGui
+	local panel = UiTheme.Create("Frame", screenGui, {
+		Name = "SettingsPanel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(300, 136),
+		BackgroundColor3 = UiTheme.PANEL_BG,
+		BackgroundTransparency = 0.04,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+		Visible = false,
+	}) :: Frame
 
-	local headerBar = Instance.new("Frame")
-	headerBar.Name = "HeaderBar"
-	headerBar.Size = UDim2.new(1, 0, 0, 40)
-	headerBar.Position = UDim2.fromOffset(0, 0)
-	headerBar.BackgroundColor3 = COLOR_HEADER_BG
-	headerBar.BorderSizePixel = 0
-	headerBar.Parent = panel
+	local headerBar = UiTheme.Create("Frame", panel, {
+		Name = "HeaderBar",
+		Size = UDim2.new(1, 0, 0, 40),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = UiTheme.HEADER_BG,
+		BorderSizePixel = 0,
+	}) :: Frame
 
-	local title = Instance.new("TextLabel")
-	title.Name = "Title"
-	title.Size = UDim2.new(1, -52, 1, 0)
-	title.Position = UDim2.fromOffset(12, 0)
-	title.BackgroundTransparency = 1
-	title.TextColor3 = COLOR_TEXT_PRIMARY
-	title.Font = Enum.Font.SourceSansBold
-	title.TextSize = 18
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "ตั้งค่า"
-	title.Parent = headerBar
+	UiTheme.Label(headerBar, "Title", "ตั้งค่า", {
+		Size = UDim2.new(1, -52, 1, 0),
+		Position = UDim2.fromOffset(12, 0),
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 18,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
 
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Name = "CloseButton"
-	closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-	closeBtn.Size = UDim2.fromOffset(40, 40)
-	closeBtn.Position = UDim2.new(1, -2, 0.5, 0)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(72, 54, 38)
-	closeBtn.BackgroundTransparency = 0.25
-	closeBtn.BorderSizePixel = 0
-	closeBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	closeBtn.Font = Enum.Font.SourceSansBold
-	closeBtn.TextSize = 18
-	closeBtn.Text = "X"
-	closeBtn.Parent = headerBar
+	local closeBtn = UiTheme.Button(headerBar, "CloseButton", "X", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Size = UDim2.fromOffset(40, 40),
+		Position = UDim2.new(1, -2, 0.5, 0),
+		BackgroundColor3 = UiTheme.BUTTON_CLOSE_BG,
+		BackgroundTransparency = 0.25,
+		TextSize = 18,
+	})
 
-	local row = Instance.new("Frame")
-	row.Name = "CloseOnHitRow"
-	row.Position = UDim2.fromOffset(10, 52)
-	row.Size = UDim2.new(1, -20, 0, 72)
-	row.BackgroundColor3 = COLOR_SURFACE_CARD
-	row.BorderSizePixel = 1
-	row.BorderColor3 = COLOR_PANEL_BORDER
-	row.Parent = panel
+	local row = UiTheme.Create("Frame", panel, {
+		Name = "CloseOnHitRow",
+		Position = UDim2.fromOffset(10, 52),
+		Size = UDim2.new(1, -20, 0, 72),
+		BackgroundColor3 = UiTheme.SURFACE_CARD,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.PANEL_BORDER,
+	}) :: Frame
 
-	local rowLabel = Instance.new("TextLabel")
-	rowLabel.Name = "CloseOnHitLabel"
-	rowLabel.Position = UDim2.fromOffset(10, 8)
-	rowLabel.Size = UDim2.new(1, -96, 1, -16)
-	rowLabel.BackgroundTransparency = 1
-	rowLabel.TextColor3 = COLOR_TEXT_PRIMARY
-	rowLabel.Font = Enum.Font.SourceSansSemibold
-	rowLabel.TextSize = 15
-	rowLabel.TextWrapped = true
-	rowLabel.TextXAlignment = Enum.TextXAlignment.Left
-	rowLabel.Text = "ปิดหน้าต่างเมื่อโดนโจมตี"
-	rowLabel.Parent = row
+	UiTheme.Label(row, "CloseOnHitLabel", "ปิดหน้าต่างเมื่อโดนโจมตี", {
+		Position = UDim2.fromOffset(10, 8),
+		Size = UDim2.new(1, -120, 1, -16),
+		TextSize = 15,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
 
-	local switchBtn = Instance.new("TextButton")
-	switchBtn.Name = "CloseOnHitToggle"
-	switchBtn.AnchorPoint = Vector2.new(1, 0.5)
-	switchBtn.Position = UDim2.new(1, -10, 0.5, 0)
-	switchBtn.Size = UDim2.fromOffset(72, 40)
-	switchBtn.BackgroundColor3 = COLOR_TOGGLE_ON
-	switchBtn.BorderSizePixel = 1
-	switchBtn.BorderColor3 = COLOR_GOLD_ACCENT
-	switchBtn.TextColor3 = COLOR_TEXT_PRIMARY
-	switchBtn.Font = Enum.Font.SourceSansBold
-	switchBtn.TextSize = 15
-	switchBtn.Text = "เปิด"
-	switchBtn.Parent = row
+	-- ปุ่มกว้าง 96px เพื่อให้คำว่า "ไม่ใช้งาน" ไม่ถูกตัดที่ TextSize 15
+	local switchBtn = UiTheme.Button(row, "CloseOnHitToggle", "ใช้งาน", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(96, 40),
+		BackgroundColor3 = COLOR_TOGGLE_ON,
+		BorderSizePixel = 1,
+		BorderColor3 = UiTheme.GOLD_ACCENT,
+		TextSize = 15,
+	})
 
-	table.insert(
-		connections,
-		toggleBtn.Activated:Connect(function()
-			SettingsController:Toggle()
-		end)
-	)
-	table.insert(
-		connections,
-		closeBtn.Activated:Connect(function()
-			SettingsController:SetOpen(false)
-		end)
-	)
-	table.insert(
-		connections,
-		switchBtn.Activated:Connect(function()
-			SettingsController:RequestToggleCloseOnHit()
-		end)
-	)
+	UiTheme.OnClick(connections, toggleBtn, function()
+		SettingsController:Toggle()
+	end)
+	UiTheme.OnClick(connections, closeBtn, function()
+		SettingsController:SetOpen(false)
+	end)
+	UiTheme.OnClick(connections, switchBtn, function()
+		SettingsController:RequestToggleCloseOnHit()
+	end)
 
 	guiRoot = screenGui
 	toggleButton = toggleBtn
@@ -281,21 +246,17 @@ function SettingsController:Start()
 		wasDead = initialStats.currentHp <= 0
 	end
 
-	if type((StatsController :: any).OnChanged) == "function" then
-		statsUnsub = StatsController:OnChanged(function(snapshot: RemoteProtocol.Snapshot)
-			handleStatsSnapshot(snapshot)
-		end)
-	end
+	statsUnsub = StatsController:OnChanged(function(snapshot: RemoteProtocol.Snapshot)
+		handleStatsSnapshot(snapshot)
+	end)
 
-	if type((InventoryController :: any).OnOpenChanged) == "function" then
-		invOpenUnsub = InventoryController:OnOpenChanged(function(bagOpen: boolean)
-			if bagOpen then
-				SettingsController:SetOpen(false)
-			else
-				syncToggleButtonVisibility()
-			end
-		end)
-	end
+	invOpenUnsub = InventoryController:OnOpenChanged(function(bagOpen: boolean)
+		if bagOpen then
+			SettingsController:SetOpen(false)
+		else
+			syncToggleButtonVisibility()
+		end
+	end)
 
 	local localPlayer = Players.LocalPlayer
 	if localPlayer ~= nil then

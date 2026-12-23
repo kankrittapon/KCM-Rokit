@@ -10,157 +10,20 @@
 	7) ตาย/เกิดใหม่ (ResetOnSpawn=false ไม่สร้างซ้ำ) และ Stop เคลียร์ connection ทั้งหมด
 ]]
 
-local fs = require("@lune/fs")
 local EquipmentConfig = require("../shared/Config/Equipment")
-local ItemsConfig = require("../shared/Config/Items")
-local InventoryModel = require("../shared/Util/InventoryModel")
 local RemoteProtocol = require("../shared/Net/RemoteProtocol")
+local TestStubs = require("./TestStubs")
+
+local makeSignal = TestStubs.MakeSignal
+local makeInstance = TestStubs.MakeInstance
+local makeNode = TestStubs.MakeNode
+local findChild = TestStubs.FindChild
 
 local function check(condition: boolean, message: string?)
 	assert(condition, message or "assertion failed")
 end
 
-local function makeSignal()
-	local listeners: { (...any) -> () } = {}
-	return {
-		Connect = function(_, fn: (...any) -> ())
-			table.insert(listeners, fn)
-			local active = true
-			return {
-				Disconnect = function()
-					if not active then
-						return
-					end
-					active = false
-					local idx = table.find(listeners, fn)
-					if idx ~= nil then
-						table.remove(listeners, idx)
-					end
-				end,
-			}
-		end,
-		Fire = function(_, ...: any)
-			for _, fn in table.clone(listeners) do
-				fn(...)
-			end
-		end,
-		ListenerCount = function()
-			return #listeners
-		end,
-	}
-end
-
-local function makeInstance(className: string): any
-	local propSignals: { [string]: any } = {}
-	local data: { [string]: any } = {
-		ClassName = className,
-		AbsoluteSize = { Y = 0 },
-		Name = className,
-		Visible = true,
-		LayoutOrder = 0,
-		Text = "",
-		_children = {},
-		Activated = makeSignal(),
-	}
-	local inst: any = {}
-	function data:IsA(target: string): boolean
-		return data.ClassName == target
-	end
-	function data:GetChildren()
-		return table.clone(data._children)
-	end
-	function data:WaitForChild(name: string)
-		for _, child in data._children do
-			if child.Name == name then
-				return child
-			end
-		end
-		return nil
-	end
-	function data:GetPropertyChangedSignal(propName: string)
-		if propSignals[propName] == nil then
-			propSignals[propName] = makeSignal()
-		end
-		return propSignals[propName]
-	end
-	function data:Destroy()
-		if data._parent ~= nil then
-			local idx = table.find(data._parent._children, inst)
-			if idx ~= nil then
-				table.remove(data._parent._children, idx)
-			end
-			data._parent = nil
-		end
-	end
-	return setmetatable(inst, {
-		__index = data,
-		__newindex = function(_, key, value)
-			if key == "Parent" then
-				if data._parent ~= nil then
-					local idx = table.find(data._parent._children, inst)
-					if idx ~= nil then
-						table.remove(data._parent._children, idx)
-					end
-				end
-				data._parent = value
-				if value ~= nil then
-					table.insert(value._children, inst)
-				end
-			else
-				local prev = data[key]
-				data[key] = value
-				if prev ~= value and propSignals[key] ~= nil then
-					propSignals[key]:Fire()
-				end
-			end
-		end,
-	})
-end
-
-local function makeNode(path: string): any
-	local node: any = { path = path }
-	function node:WaitForChild(childName: string): any
-		return makeNode(self.path .. "/" .. childName)
-	end
-	return node
-end
-
-local function findChild(parent: any, name: string): any
-	for _, child in parent:GetChildren() do
-		if child.Name == name then
-			return child
-		end
-	end
-	return nil
-end
-
-local EnumStub = {
-	KeyCode = { I = "I" },
-	ContextActionPriority = {
-		Medium = { Value = 2000 },
-		High = { Value = 3000 },
-	},
-	ContextActionResult = {
-		Sink = "Sink",
-		Pass = "Pass",
-	},
-	UserInputState = {
-		Begin = "Begin",
-		End = "End",
-		Cancel = "Cancel",
-	},
-	Font = {
-		SourceSans = "SourceSans",
-		SourceSansBold = "SourceSansBold",
-		SourceSansSemibold = "SourceSansSemibold",
-	},
-	TextXAlignment = { Left = "Left", Right = "Right" },
-	TextYAlignment = { Top = "Top", Center = "Center" },
-	TextTruncate = { AtEnd = "AtEnd", None = "None" },
-	AutomaticSize = { Y = "Y" },
-	SortOrder = { LayoutOrder = "LayoutOrder" },
-	FillDirection = { Horizontal = "Horizontal", Vertical = "Vertical" },
-}
+local EnumStub = TestStubs.Enum
 
 local function loadClientStack()
 	local boundAction: any = nil
@@ -252,80 +115,16 @@ local function loadClientStack()
 		end,
 	}
 
-	local loadedControllers: { [string]: any } = {}
-	local function loadModule(filePath: string, scriptParent: any?)
-		local env = setmetatable({
-			game = gameStub,
-			script = { Parent = scriptParent },
-			Enum = EnumStub,
-			Instance = { new = makeInstance },
-			Vector2 = {
-				new = function(x: number, y: number)
-					return { X = x, Y = y }
-				end,
-			},
-			UDim = {
-				new = function(s: number, o: number)
-					return { Scale = s, Offset = o }
-				end,
-			},
-			UDim2 = {
-				new = function(xs: number, xo: number, ys: number, yo: number)
-					return { xs = xs, xo = xo, ys = ys, yo = yo }
-				end,
-				fromOffset = function(x: number, y: number)
-					return { xo = x, yo = y }
-				end,
-				fromScale = function(x: number, y: number)
-					return { xs = x, ys = y }
-				end,
-			},
-			Color3 = {
-				fromRGB = function(r: number, g: number, b: number)
-					return { r = r, g = g, b = b }
-				end,
-			},
-			task = {
-				delay = function() end,
-			},
-			require = function(target: any)
-				local path = target.path
-				if path == "ReplicatedStorage/Shared/Config/Equipment" then
-					return EquipmentConfig
-				elseif path == "ReplicatedStorage/Shared/Config/Items" then
-					return ItemsConfig
-				elseif path == "ReplicatedStorage/Shared/Util/InventoryModel" then
-					return InventoryModel
-				elseif path == "ReplicatedStorage/Shared/Net/Remotes" then
-					return RemotesStub
-				elseif path == "ReplicatedStorage/Shared/Net/RemoteProtocol" then
-					return RemoteProtocol
-				elseif path == "Controllers/InventoryController" then
-					return loadedControllers.InventoryController
-				elseif path == "Controllers/StatsController" then
-					return loadedControllers.StatsController
-				end
-				error("unexpected require: " .. tostring(path))
-			end,
-		}, { __index = getfenv(0) })
-
-		local source = fs.readFile(filePath)
-		local chunk, err = (loadstring :: any)(source, "@" .. filePath)
-		assert(chunk, err)
-		setfenv(chunk :: any, env)
-		return (chunk :: any)()
+	local modules = TestStubs.UiModules(gameStub, RemotesStub)
+	local loaded: { [string]: any } = {}
+	for _, name in { "StatsController", "InventoryController", "EquipmentController" } do
+		loaded[name] = TestStubs.LoadUi(name, gameStub, modules)
+		modules["Controllers/" .. name] = loaded[name]
 	end
 
-	local controllersNode = makeNode("Controllers")
-	loadedControllers.StatsController = loadModule("src/client/Controllers/StatsController.luau", controllersNode)
-	loadedControllers.InventoryController =
-		loadModule("src/client/Controllers/InventoryController.luau", controllersNode)
-	loadedControllers.EquipmentController =
-		loadModule("src/client/Controllers/EquipmentController.luau", controllersNode)
-
-	return loadedControllers.StatsController,
-		loadedControllers.InventoryController,
-		loadedControllers.EquipmentController,
+	return loaded.StatsController,
+		loaded.InventoryController,
+		loaded.EquipmentController,
 		{
 			playerGui = playerGui,
 			invSnapshotSignal = invSnapshotSignal,

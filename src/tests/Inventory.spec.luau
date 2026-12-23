@@ -17,6 +17,9 @@
 local fs = require("@lune/fs")
 local ItemsConfig = require("../shared/Config/Items")
 local InventoryModel = require("../shared/Util/InventoryModel")
+local TestStubs = require("./TestStubs")
+
+local makeNode = TestStubs.MakeNode
 
 local function check(condition: boolean, message: string?)
 	assert(condition, message or "assertion failed")
@@ -28,14 +31,6 @@ local function makeUidGen()
 		n += 1
 		return "uid-" .. tostring(n)
 	end
-end
-
-local function makeNode(path: string): any
-	local node: any = { path = path }
-	function node:WaitForChild(childName: string): any
-		return makeNode(self.path .. "/" .. childName)
-	end
-	return node
 end
 
 local function totalCountAcross(profile: any, itemId: string): number

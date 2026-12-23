@@ -14,6 +14,9 @@ local taskLib = require("@lune/task")
 local Balance = require("../shared/Config/Balance")
 local PlayerData = require("../shared/Types/PlayerData")
 local ProfileMigrateModule = require("../shared/Util/ProfileMigrate")
+local TestStubs = require("./TestStubs")
+
+local makeNode = TestStubs.MakeNode
 
 local function check(condition: boolean, message: string?)
 	assert(condition, message or "assertion failed")
@@ -28,14 +31,6 @@ local function deepCopy(value: any): any
 		copy[key] = deepCopy(item)
 	end
 	return copy
-end
-
-local function makeNode(path: string): any
-	local node: any = { path = path }
-	function node:WaitForChild(childName: string): any
-		return makeNode(self.path .. "/" .. childName)
-	end
-	return node
 end
 
 local function makeStore(): any

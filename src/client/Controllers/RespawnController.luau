@@ -56,6 +56,25 @@ local function styleButton(button: TextButton, enabled: boolean, text: string)
 	button.TextColor3 = if enabled then COLOR_ENABLED_TEXT else COLOR_DISABLED_TEXT
 end
 
+local function updateTimedButton(
+	button: TextButton?,
+	prefix: string,
+	placeName: string,
+	waitSeconds: number,
+	elapsed: number,
+	submitted: boolean
+)
+	if button == nil then
+		return
+	end
+	local rem = math.max(0, math.ceil(waitSeconds - elapsed))
+	local status = if submitted
+		then "กำลังดำเนินการ..."
+		elseif rem > 0 then string.format("รออีก %d วิ", rem)
+		else "พร้อมใช้งาน"
+	styleButton(button, not submitted and rem == 0, string.format("%s: %s\n(%s)", prefix, placeName, status))
+end
+
 local function updateUi()
 	local options = activeOptions
 	if options == nil or modalFrame == nil then
@@ -101,66 +120,22 @@ local function updateUi()
 		styleButton(deathBtn, options.deathPointAvailable and not submitted and rem == 0, heading .. "\n" .. detail)
 	end
 
-	local safeBtn = buttons.SafeZone
-	if safeBtn ~= nil then
-		local rem = math.max(0, math.ceil(options.safeZoneWait - elapsed))
-		if submitted then
-			styleButton(
-				safeBtn,
-				false,
-				string.format(
-					"เขตปลอดภัย: %s\n(กำลังดำเนินการ...)",
-					options.safeZoneName
-				)
-			)
-		elseif rem > 0 then
-			styleButton(
-				safeBtn,
-				false,
-				string.format(
-					"เขตปลอดภัย: %s\n(รออีก %d วิ)",
-					options.safeZoneName,
-					rem
-				)
-			)
-		else
-			styleButton(
-				safeBtn,
-				true,
-				string.format(
-					"เขตปลอดภัย: %s\n(พร้อมใช้งาน)",
-					options.safeZoneName
-				)
-			)
-		end
-	end
-
-	local villageBtn = buttons.Village
-	if villageBtn ~= nil then
-		local rem = math.max(0, math.ceil(options.villageWait - elapsed))
-		if submitted then
-			styleButton(
-				villageBtn,
-				false,
-				string.format(
-					"หมู่บ้าน: %s\n(กำลังดำเนินการ...)",
-					options.villageName
-				)
-			)
-		elseif rem > 0 then
-			styleButton(
-				villageBtn,
-				false,
-				string.format("หมู่บ้าน: %s\n(รออีก %d วิ)", options.villageName, rem)
-			)
-		else
-			styleButton(
-				villageBtn,
-				true,
-				string.format("หมู่บ้าน: %s\n(พร้อมใช้งาน)", options.villageName)
-			)
-		end
-	end
+	updateTimedButton(
+		buttons.SafeZone,
+		"เขตปลอดภัย",
+		options.safeZoneName,
+		options.safeZoneWait,
+		elapsed,
+		submitted
+	)
+	updateTimedButton(
+		buttons.Village,
+		"หมู่บ้าน",
+		options.villageName,
+		options.villageWait,
+		elapsed,
+		submitted
+	)
 end
 
 local function hideModal()
@@ -179,18 +154,15 @@ local function sendChoice(choice: RemoteProtocol.RespawnChoice)
 	end
 
 	local elapsed = math.max(0, os.clock() - receivedAt)
-	if choice == "DeathPoint" then
-		if not options.deathPointAvailable or elapsed < options.deathPointWait then
-			return
-		end
-	elseif choice == "SafeZone" then
-		if elapsed < options.safeZoneWait then
-			return
-		end
-	elseif choice == "Village" then
-		if elapsed < options.villageWait then
-			return
-		end
+	if choice == "DeathPoint" and not options.deathPointAvailable then
+		return
+	end
+	local waitSeconds = if choice == "DeathPoint"
+		then options.deathPointWait
+		elseif choice == "SafeZone" then options.safeZoneWait
+		else options.villageWait
+	if elapsed < waitSeconds then
+		return
 	end
 
 	submittedUntil = os.clock() + SUBMIT_COOLDOWN_SECONDS
@@ -403,10 +375,6 @@ function RespawnController:Stop()
 	titleLabel = nil
 	autoLabel = nil
 	chooseRemote = nil
-end
-
-function RespawnController:IsVisible(): boolean
-	return modalFrame ~= nil and modalFrame.Visible
 end
 
 return RespawnController
