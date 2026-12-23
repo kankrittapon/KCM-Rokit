@@ -263,6 +263,7 @@ local Balance = {
 			INVENTORY_SORT_INTENT = RATE_LIMIT_INVENTORY_SORT_INTENT,
 			EQUIP_INTENT = { capacity = 6, refillPerSecond = 3 },
 			UNEQUIP_INTENT = { capacity = 6, refillPerSecond = 3 },
+			SETTINGS_CLOSE_ON_HIT_INTENT = { capacity = 6, refillPerSecond = 3 },
 		},
 	},
 

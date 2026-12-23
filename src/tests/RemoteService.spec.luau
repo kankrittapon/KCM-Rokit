@@ -52,6 +52,7 @@ local function loadRemoteService()
 	local dodgeApprovedCalls: { { player: any, payload: any } } = {}
 	local hitResultPayloads: { any } = {}
 	local inventoryCalls: { any } = {}
+	local closeOnHitCalls: { { player: any, enabled: boolean } } = {}
 	local allowConsume = true
 
 	local statsServiceStub = {
@@ -151,6 +152,13 @@ local function loadRemoteService()
 						return true, nil
 					end,
 				}
+			elseif name == "PlayerService" then
+				return {
+					SetCloseOnHit = function(_, player: any, enabled: boolean)
+						table.insert(closeOnHitCalls, { player = player, enabled = enabled })
+						return true, nil
+					end,
+				}
 			end
 			error("unknown service: " .. name)
 		end,
@@ -166,6 +174,7 @@ local function loadRemoteService()
 	local inventorySplitSignal = makeSignal()
 	local inventorySortSignal = makeSignal()
 	local equipSignal, unequipSignal = makeSignal(), makeSignal()
+	local closeOnHitSignal = makeSignal()
 	local playerRemovingSignal = makeSignal()
 
 	local remotesStub = {
@@ -187,6 +196,7 @@ local function loadRemoteService()
 			LootNotice = "Loot:Notice",
 			RespawnOptions = "Respawn:Options",
 			RespawnChooseIntent = "Respawn:ChooseIntent",
+			CloseOnHitIntent = "Settings:CloseOnHitIntent",
 			StatsSnapshot = "Stats:Snapshot",
 		},
 		CreateAll = function()
@@ -202,6 +212,7 @@ local function loadRemoteService()
 				InventorySortIntent = { OnServerEvent = inventorySortSignal },
 				EquipIntent = { OnServerEvent = equipSignal },
 				UnequipIntent = { OnServerEvent = unequipSignal },
+				CloseOnHitIntent = { OnServerEvent = closeOnHitSignal },
 				HitResult = {
 					FireAllClients = function(_, payload: any)
 						table.insert(hitResultPayloads, payload)
@@ -289,7 +300,9 @@ local function loadRemoteService()
 		inventorySortSignal = inventorySortSignal,
 		equipSignal = equipSignal,
 		unequipSignal = unequipSignal,
+		closeOnHitSignal = closeOnHitSignal,
 		inventoryCalls = inventoryCalls,
+		closeOnHitCalls = closeOnHitCalls,
 		playerRemovingSignal = playerRemovingSignal,
 		dodgeApprovedCalls = dodgeApprovedCalls,
 		hitResultPayloads = hitResultPayloads,
@@ -464,6 +477,29 @@ function suite.run()
 	ctx.equipSignal:Fire(player, equip)
 	ctx.unequipSignal:Fire(player, unequip)
 	check(#ctx.inventoryCalls == 20)
+
+	-- 10) Settings:CloseOnHitIntent: validate field เข้ม + loaded + rate limit + เคลียร์ตอนออก/Stop
+	ctx.closeOnHitSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, enabled = false, hack = true })
+	check(ctx.warns[#ctx.warns].fields.reason == "unexpected_field")
+	ctx.closeOnHitSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, enabled = "no" })
+	check(ctx.warns[#ctx.warns].fields.reason == "invalid_enabled")
+	ctx.loadedPlayers[player] = false
+	ctx.closeOnHitSignal:Fire(player, RemoteProtocol.BuildCloseOnHitIntent(false))
+	check(ctx.warns[#ctx.warns].fields.reason == "not_loaded" and #ctx.closeOnHitCalls == 0)
+	ctx.loadedPlayers[player] = true
+
+	local settingsCap = Balance.Net.RATE_LIMITS.SETTINGS_CLOSE_ON_HIT_INTENT.capacity
+	for i = 1, settingsCap do
+		ctx.closeOnHitSignal:Fire(player, RemoteProtocol.BuildCloseOnHitIntent(i % 2 == 0))
+	end
+	check(#ctx.closeOnHitCalls == settingsCap)
+	check(ctx.closeOnHitCalls[1].enabled == false and ctx.closeOnHitCalls[2].enabled == true)
+	ctx.closeOnHitSignal:Fire(player, RemoteProtocol.BuildCloseOnHitIntent(false))
+	check(ctx.warns[#ctx.warns].fields.reason == "rate_limited" and #ctx.closeOnHitCalls == settingsCap)
+
+	ctx.playerRemovingSignal:Fire(player)
+	ctx.closeOnHitSignal:Fire(player, RemoteProtocol.BuildCloseOnHitIntent(false))
+	check(#ctx.closeOnHitCalls == settingsCap + 1)
 end
 
 return suite

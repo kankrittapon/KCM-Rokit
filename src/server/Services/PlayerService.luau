@@ -106,6 +106,7 @@ function PlayerService:_onPlayerAdded(player: Player)
 	loadingPlayers[player] = nil
 	statsService:AttachPlayer(player, data)
 	loadedPlayers[player] = true
+	player:SetAttribute("CloseOnHit", data.closeOnHit ~= false)
 	inventoryService:SyncPlayer(player)
 	respawnService:OnPlayerLoaded(player)
 	log.info("player loaded", { userId = player.UserId, level = data.level })
@@ -133,6 +134,17 @@ end
 
 function PlayerService:GetProfile(player: Player): PlayerData.PlayerData?
 	return dataService:GetProfile(player)
+end
+
+function PlayerService:SetCloseOnHit(player: Player, enabled: boolean): (boolean, string?)
+	local profile = dataService:GetProfile(player)
+	if profile == nil then
+		return false, "not_loaded"
+	end
+	profile.closeOnHit = enabled
+	dataService:MarkDirty(player)
+	player:SetAttribute("CloseOnHit", enabled)
+	return true, nil
 end
 
 return PlayerService

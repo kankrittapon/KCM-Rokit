@@ -1,11 +1,11 @@
 --!strict
 --[[
-	EquipmentController — หน้าสวมใส่อุปกรณ์และเจ็ม (แผงเดียว 2 หน้า เปิดคู่กับกระเป๋า, docs/INTERFACES.md §2, §3.4)
+	EquipmentController — หน้าต่างอุปกรณ์และหน้าต่างช่องเจ็ม (Inventory Gem) แยกกัน ใช้โค้ดร่วมกัน (docs/INTERFACES.md §2, §3.4)
 
-	- แผงเดียว 2 หน้า: "อุปกรณ์" (15 ช่องวงรอบรวมอาร์ติแฟกต์ซ้าย/ขวา + หินเสริมสถานะกลาง) และ "เจ็ม" (16 ช่องลายสมมาตร)
-	- จอกว้าง (IsRightAligned): เปิดคู่กระเป๋าอยู่ด้านซ้ายไม่ทับกัน · จอแคบ/เตี้ย: แทนที่กระเป๋าพร้อมปุ่มกลับไปกระเป๋า
-	- แสดงค่าสถานะ AP, DP, ความแม่นยำ, หลบหลีก จาก StatsController โดยตรง (ห้ามคำนวณเอง)
-	- หน้าเจ็มแสดงผลรวมค่าสถานะจากเจ็มที่ใส่ (อ่านจาก Items เพื่อแสดงผลอย่างเดียว)
+	- หน้าต่างอุปกรณ์ ("อุปกรณ์"): 15 ช่องวงรอบรวมอาร์ติแฟกต์ซ้าย/ขวา + หินเสริมสถานะกลาง + ค่าสถานะจาก StatsController
+	- หน้าต่างเจ็ม ("ช่องเจ็ม"): 16 ช่องลายสมมาตร + ผลรวมค่าสถานะจากเจ็ม (อ่านจาก Items แสดงอย่างเดียว)
+	- เปิดจากปุ่ม "อุปกรณ์" / "เจ็ม" ในหัวกระเป๋า · เปิดอันหนึ่งปิดอีกอัน · ปิดกระเป๋า = ปิดทั้งคู่
+	- จอกว้าง (IsRightAligned): วางซ้ายข้างกระเป๋าไม่ทับกัน · จอแคบ/เตี้ย: แทนที่กระเป๋าพร้อมปุ่มกลับไปกระเป๋า
 	- ส่งได้แค่ intent (UnequipIntent) ห้ามแก้ state เองก่อน Server ส่ง snapshot ใหม่
 ]]
 
@@ -22,7 +22,7 @@ local ControllersFolder = script.Parent :: Instance
 local InventoryController = require(ControllersFolder:WaitForChild("InventoryController") :: ModuleScript)
 local StatsController = require(ControllersFolder:WaitForChild("StatsController") :: ModuleScript)
 
-export type EquipmentPage = "equipment" | "gems"
+export type WindowKind = "equipment" | "gems"
 
 export type SlotRect = {
 	id: string,
@@ -59,9 +59,22 @@ type SlotWidget = {
 	subLabel: TextLabel,
 }
 
-type PageTabWidget = {
-	button: TextButton,
-	underline: Frame,
+type GearWindowRefs = {
+	kind: WindowKind,
+	panel: Frame,
+	headerBar: Frame,
+	titleLabel: TextLabel,
+	backToBagButton: TextButton,
+	slotCanvas: Frame,
+	statsSummary: Frame,
+	statsTitle: TextLabel,
+	apLabel: TextLabel,
+	dpLabel: TextLabel,
+	accLabel: TextLabel,
+	evaLabel: TextLabel,
+	detailCard: Frame,
+	detailInfo: TextLabel,
+	unequipButton: TextButton,
 }
 
 local COMPACT_HEIGHT_THRESHOLD = 450
@@ -76,7 +89,6 @@ local DEFAULT_VIEWPORT_HEIGHT = 720
 local COLOR_PANEL_BG = Color3.fromRGB(20, 21, 24)
 local COLOR_PANEL_BORDER = Color3.fromRGB(78, 68, 48)
 local COLOR_HEADER_BG = Color3.fromRGB(98, 82, 52)
-local COLOR_TAB_BG = Color3.fromRGB(28, 29, 34)
 local COLOR_GOLD_ACCENT = Color3.fromRGB(218, 186, 114)
 local COLOR_TEXT_PRIMARY = Color3.fromRGB(244, 238, 222)
 local COLOR_TEXT_MUTED = Color3.fromRGB(168, 162, 148)
@@ -122,10 +134,17 @@ local RING_SLOT_ORDER: { string } = {
 	"Shoes",
 }
 
-local PAGE_ORDER: { EquipmentPage } = { "equipment", "gems" }
-local PAGE_LABELS: { [EquipmentPage]: string } = {
-	equipment = "อุปกรณ์",
-	gems = "เจ็ม",
+local WINDOW_META: { [WindowKind]: { panelName: string, title: string, statsTitle: string } } = {
+	equipment = {
+		panelName = "EquipmentPanel",
+		title = "อุปกรณ์",
+		statsTitle = "ค่าสถานะตัวละคร",
+	},
+	gems = {
+		panelName = "GemPanel",
+		title = "ช่องเจ็ม",
+		statsTitle = "รวมค่าสถานะจากเจ็ม",
+	},
 }
 
 local EquipmentController = {
@@ -133,8 +152,7 @@ local EquipmentController = {
 }
 
 local started = false
-local isOpen = false
-local activePage: EquipmentPage = "equipment"
+local openWindow: WindowKind? = nil
 local selectedSlotId: string? = nil
 local lastViewportWidth = DEFAULT_VIEWPORT_WIDTH
 local lastViewportHeight = DEFAULT_VIEWPORT_HEIGHT
@@ -144,25 +162,10 @@ local connections: { RBXScriptConnection } = {}
 local statsUnsub: (() -> ())? = nil
 
 local guiRoot: ScreenGui? = nil
-local panelFrame: Frame? = nil
-local headerBarFrame: Frame? = nil
-local titleLabel: TextLabel? = nil
-local backToBagButton: TextButton? = nil
-local pageTabBarFrame: Frame? = nil
-local pageTabWidgets: { [EquipmentPage]: PageTabWidget } = {}
-local slotCanvasFrame: Frame? = nil
-local statsSummaryFrame: Frame? = nil
-local statsTitleLabel: TextLabel? = nil
-local apValueLabel: TextLabel? = nil
-local dpValueLabel: TextLabel? = nil
-local accValueLabel: TextLabel? = nil
-local evaValueLabel: TextLabel? = nil
-local detailCardFrame: Frame? = nil
-local detailInfoLabel: TextLabel? = nil
-local unequipButton: TextButton? = nil
+local windows: { [WindowKind]: GearWindowRefs } = {}
 local slotWidgets: { [string]: SlotWidget } = {}
 
--- รวมค่าสถานะจากเจ็มที่ใส่เพื่อแสดงผลบนหน้าเจ็มเท่านั้น (อ่านจาก Items, ไม่คำนวณสถานะตัวละคร)
+-- รวมค่าสถานะจากเจ็มที่ใส่เพื่อแสดงผลบนหน้าต่างช่องเจ็มเท่านั้น (อ่านจาก Items, ไม่คำนวณสถานะตัวละคร)
 function EquipmentController.ComputeGemStats(
 	equipped: { [string]: RemoteProtocol.InventoryItemPayload }?
 ): GemStatTotals
@@ -189,7 +192,7 @@ function EquipmentController.ComputeGemStats(
 	return totals
 end
 
--- คำนวณกรอบแผงและตำแหน่งช่องทั้ง 32 ช่องแบบบริสุทธิ์ (เทสต์ตรวจไม่ทับ/ไม่ล้นได้บนทุกขนาดจอ)
+-- คำนวณกรอบแผงและตำแหน่งช่องทั้ง 32 ช่องแบบบริสุทธิ์ (ใช้พื้นที่เดิมของแท็บที่เอาออกให้ช่องได้ใช้มากขึ้น)
 local function computeLayout(viewportWidth: number, viewportHeight: number, guiHeight: number?): PanelLayout
 	local safeW = if viewportWidth > 0 then viewportWidth else DEFAULT_VIEWPORT_WIDTH
 	local safeH = if viewportHeight > 0 then viewportHeight else DEFAULT_VIEWPORT_HEIGHT
@@ -215,26 +218,26 @@ local function computeLayout(viewportWidth: number, viewportHeight: number, guiH
 		panelHeight = math.clamp(math.round(availableH * 0.88), 320, 620)
 		panelX = safeW - INVENTORY_WIDE_WIDTH - INVENTORY_RIGHT_MARGIN - PANEL_GAP - panelWidth
 		canvasWidth = panelWidth - 16
-		canvasHeight = panelHeight - 238
+		canvasHeight = panelHeight - 198
 	else
 		panelWidth = math.clamp(math.floor(safeW * 0.95), 340, 480)
 		panelHeight = math.clamp(math.round(availableH * 0.88), 320, 620)
 		panelX = math.floor((safeW - panelWidth) / 2)
 		canvasWidth = panelWidth - 16
-		canvasHeight = panelHeight - 238
+		canvasHeight = panelHeight - 198
 	end
 
 	local minDim = math.min(canvasWidth, canvasHeight)
-	local slotSize = math.clamp(math.floor(minDim / 7.6), 40, 48)
+	local slotSize = math.clamp(math.floor(minDim / 7.6), 40, 50)
 	local half = slotSize / 2
 	local cx = canvasWidth / 2
 	local cy = canvasHeight / 2
 	local maxRx = math.floor((canvasWidth - slotSize) / 2) - 4
 	local maxRy = math.floor((canvasHeight - slotSize) / 2) - 4
 
-	-- หน้าอุปกรณ์: 15 ช่องวงรอบรวมอาร์ติแฟกต์ซ้าย/ขวา + หินเสริมสถานะกลาง
+	-- หน้าต่างอุปกรณ์: 15 ช่องวงรอบรวมอาร์ติแฟกต์ซ้าย/ขวา + หินเสริมสถานะกลาง
 	local eqRx = math.min(maxRx, math.floor(maxRy * 1.32))
-	local eqRy = math.min(maxRy, math.floor(maxRx * 1.08))
+	local eqRy = math.min(maxRy, math.floor(maxRx * 1.18))
 	local equipmentSlots: { SlotRect } = {}
 	for index, slotId in ipairs(RING_SLOT_ORDER) do
 		local angle = math.pi * (if index <= 8 then (index - 8) / 7 else (index - 8) / 8)
@@ -246,9 +249,9 @@ local function computeLayout(viewportWidth: number, viewportHeight: number, guiH
 	local centerY = math.floor(cy - half + 0.5)
 	table.insert(equipmentSlots, { id = "StatusStone", x = centerX, y = centerY, size = slotSize })
 
-	-- หน้าเจ็ม: วงใน 4 ช่อง (ลายสี่เหลี่ยมสมมาตร) + วงนอก 12 ช่อง (ลายนาฬิกา) = 16 ช่อง
+	-- หน้าต่างช่องเจ็ม: วงใน 4 ช่อง (ลายสี่เหลี่ยมสมมาตร) + วงนอก 12 ช่อง (ลายนาฬิกา) = 16 ช่อง
 	local gemRx = math.min(maxRx, math.floor(maxRy * 1.28))
-	local gemRy = math.min(maxRy, math.floor(maxRx * 1.08))
+	local gemRy = math.min(maxRy, math.floor(maxRx * 1.18))
 	local rInX = math.max(math.floor(slotSize * 0.95), math.floor(gemRx * 0.36))
 	local rInY = math.max(math.floor(slotSize * 0.95), math.floor(gemRy * 0.36))
 	local gemSlots: { SlotRect } = {}
@@ -283,75 +286,68 @@ function EquipmentController.ComputeLayout(viewportWidth: number, viewportHeight
 	return computeLayout(viewportWidth, viewportHeight, nil)
 end
 
-local function isSlotOnPage(slot: EquipmentConfig.Slot, page: EquipmentPage): boolean
-	if page == "gems" then
-		return slot.group == "Gem"
+local function slotKind(slot: EquipmentConfig.Slot): WindowKind
+	if slot.group == "Gem" then
+		return "gems"
 	end
-	return slot.group == "Equipment" or slot.group == "Artifact"
+	return "equipment"
 end
 
-local function renderStatsSummary()
-	if
-		statsTitleLabel == nil
-		or apValueLabel == nil
-		or dpValueLabel == nil
-		or accValueLabel == nil
-		or evaValueLabel == nil
-	then
-		return
-	end
-
-	if activePage == "gems" then
+local function renderStatsSummaryFor(win: GearWindowRefs)
+	if win.kind == "gems" then
 		local totals = EquipmentController.ComputeGemStats(latestEquipped)
-		statsTitleLabel.Text = "รวมค่าสถานะจากเจ็ม"
-		apValueLabel.Text = string.format("AP +%d", totals.ap)
-		dpValueLabel.Text = string.format("DP +%d", totals.dp)
-		accValueLabel.Text = string.format("ความแม่นยำ +%d", totals.accuracy)
-		evaValueLabel.Text = string.format("หลบหลีก +%d", totals.evasion)
+		win.statsTitle.Text = WINDOW_META.gems.statsTitle
+		win.apLabel.Text = string.format("AP +%d", totals.ap)
+		win.dpLabel.Text = string.format("DP +%d", totals.dp)
+		win.accLabel.Text = string.format("ความแม่นยำ +%d", totals.accuracy)
+		win.evaLabel.Text = string.format("หลบหลีก +%d", totals.evasion)
 		return
 	end
 
-	-- หน้าอุปกรณ์อ่านจาก StatsController โดยตรง (ห้ามคำนวณเอง)
-	statsTitleLabel.Text = "ค่าสถานะตัวละคร"
+	-- หน้าต่างอุปกรณ์อ่านจาก StatsController โดยตรง (ห้ามคำนวณเอง)
+	win.statsTitle.Text = WINDOW_META.equipment.statsTitle
 	local snap = StatsController:GetSnapshot()
 	if snap == nil then
-		apValueLabel.Text = "AP: -"
-		dpValueLabel.Text = "DP: -"
-		accValueLabel.Text = "ความแม่นยำ: -"
-		evaValueLabel.Text = "หลบหลีก: -"
+		win.apLabel.Text = "AP: -"
+		win.dpLabel.Text = "DP: -"
+		win.accLabel.Text = "ความแม่นยำ: -"
+		win.evaLabel.Text = "หลบหลีก: -"
 	else
-		apValueLabel.Text = string.format("AP: %d", snap.ap)
-		dpValueLabel.Text = string.format("DP: %d", snap.dp)
-		accValueLabel.Text = string.format("ความแม่นยำ: %d", snap.accuracy)
-		evaValueLabel.Text = string.format("หลบหลีก: %d", snap.evasion)
+		win.apLabel.Text = string.format("AP: %d", snap.ap)
+		win.dpLabel.Text = string.format("DP: %d", snap.dp)
+		win.accLabel.Text = string.format("ความแม่นยำ: %d", snap.accuracy)
+		win.evaLabel.Text = string.format("หลบหลีก: %d", snap.evasion)
 	end
 end
 
-local function renderDetailCard()
-	if detailInfoLabel == nil or unequipButton == nil then
-		return
+local function renderAllStatsSummaries()
+	for _, win in windows do
+		renderStatsSummaryFor(win)
 	end
+end
+
+local function renderDetailCardFor(win: GearWindowRefs)
 	if selectedSlotId == nil then
-		detailInfoLabel.Text =
+		win.detailInfo.Text =
 			"แตะช่องเพื่อดูรายละเอียด หรือเลือกช่องปลายทาง"
-		unequipButton.Visible = false
+		win.unequipButton.Visible = false
 		return
 	end
 	local slot = EquipmentConfig.BY_ID[selectedSlotId]
-	if slot == nil or not isSlotOnPage(slot, activePage) then
-		detailInfoLabel.Text =
+	if slot == nil or slotKind(slot) ~= win.kind then
+		win.detailInfo.Text =
 			"แตะช่องเพื่อดูรายละเอียด หรือเลือกช่องปลายทาง"
-		unequipButton.Visible = false
+		win.unequipButton.Visible = false
 		return
 	end
 
 	local entry = latestEquipped[slot.id]
 	if entry == nil then
-		detailInfoLabel.Text = string.format(
+		win.detailInfo.Text = string.format(
 			"ช่องว่าง: %s — เลือกไอเทมในกระเป๋าส่วนตัวแล้วกด ใส่",
 			slot.name
 		)
-		unequipButton.Visible = false
+		win.unequipButton.Visible = false
 		return
 	end
 
@@ -360,76 +356,105 @@ local function renderDetailCard()
 	local rarityText = if def ~= nil then (RARITY_LABELS[def.rarity] or def.rarity) else "ไม่รู้จัก"
 	local statText = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
 	if #statText > 0 then
-		detailInfoLabel.Text = string.format("%s: %s [%s]  |  %s", slot.name, itemName, rarityText, statText)
+		win.detailInfo.Text = string.format("%s: %s [%s]  |  %s", slot.name, itemName, rarityText, statText)
 	else
-		detailInfoLabel.Text = string.format("%s: %s [%s]", slot.name, itemName, rarityText)
+		win.detailInfo.Text = string.format("%s: %s [%s]", slot.name, itemName, rarityText)
 	end
-	unequipButton.Visible = true
+	win.unequipButton.Visible = true
 end
 
 local function renderSlots()
-	for _, pageKey in PAGE_ORDER do
-		local widget = pageTabWidgets[pageKey]
-		if widget ~= nil then
-			local isActive = pageKey == activePage
-			widget.button.TextColor3 = if isActive then COLOR_TEXT_PRIMARY else COLOR_TEXT_MUTED
-			widget.underline.Visible = isActive
-		end
-	end
-
-	if titleLabel ~= nil then
-		titleLabel.Text = PAGE_LABELS[activePage]
-	end
-
 	for _, slot in EquipmentConfig.SLOTS do
 		local widget = slotWidgets[slot.id]
 		if widget ~= nil then
-			local onPage = isSlotOnPage(slot, activePage)
-			widget.button.Visible = onPage
-			if onPage then
-				local entry = latestEquipped[slot.id]
-				local isSelected = selectedSlotId == slot.id
-				if entry ~= nil then
-					local def = ItemsConfig.DEFINITIONS[entry.itemId]
-					local itemName = if def ~= nil then def.name else entry.itemId
-					local rarityColor = if def ~= nil
-						then (RARITY_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BORDER)
-						else Color3.fromRGB(170, 96, 96)
-					local rarityBg = if def ~= nil
-						then (RARITY_BG_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BG)
-						else Color3.fromRGB(48, 28, 30)
+			local entry = latestEquipped[slot.id]
+			local isSelected = selectedSlotId == slot.id
+			if entry ~= nil then
+				local def = ItemsConfig.DEFINITIONS[entry.itemId]
+				local itemName = if def ~= nil then def.name else entry.itemId
+				local rarityColor = if def ~= nil
+					then (RARITY_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BORDER)
+					else Color3.fromRGB(170, 96, 96)
+				local rarityBg = if def ~= nil
+					then (RARITY_BG_COLORS[def.rarity] or COLOR_SLOT_EMPTY_BG)
+					else Color3.fromRGB(48, 28, 30)
 
-					widget.nameLabel.Text = itemName
-					widget.nameLabel.TextColor3 = COLOR_TEXT_PRIMARY
-					local stats = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
-					widget.subLabel.Text = stats
-						:gsub("แม่นยำ", "แม่น")
-						:gsub("หลบหลีก", "หลบ")
-						:gsub(" · ", "\n")
-					widget.subLabel.TextColor3 = COLOR_GOLD_ACCENT
-					widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else rarityBg
-					widget.button.BorderSizePixel = if isSelected then 2 else 1
-					widget.button.BorderColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else rarityColor
-				else
-					widget.nameLabel.Text = slot.name
-					widget.nameLabel.TextColor3 = COLOR_TEXT_MUTED
-					widget.subLabel.Text = ""
-					widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else COLOR_SLOT_EMPTY_BG
-					widget.button.BorderSizePixel = if isSelected then 2 else 1
-					widget.button.BorderColor3 = if isSelected
-						then COLOR_SLOT_SELECTED_BORDER
-						else COLOR_SLOT_EMPTY_BORDER
-				end
-				local height = if string.find(widget.subLabel.Text, "\n") then 22 else 11
-				widget.nameLabel.Size = UDim2.new(1, -4, 1, -height - 3)
-				widget.subLabel.Position = UDim2.new(0, 1, 1, -height - 1)
-				widget.subLabel.Size = UDim2.new(1, -2, 0, height)
+				widget.nameLabel.Text = itemName
+				widget.nameLabel.TextColor3 = COLOR_TEXT_PRIMARY
+				local stats = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
+				widget.subLabel.Text = stats
+					:gsub("แม่นยำ", "แม่น")
+					:gsub("หลบหลีก", "หลบ")
+					:gsub(" · ", "\n")
+				widget.subLabel.TextColor3 = COLOR_GOLD_ACCENT
+				widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else rarityBg
+				widget.button.BorderSizePixel = if isSelected then 2 else 1
+				widget.button.BorderColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else rarityColor
+			else
+				widget.nameLabel.Text = slot.name
+				widget.nameLabel.TextColor3 = COLOR_TEXT_MUTED
+				widget.subLabel.Text = ""
+				widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else COLOR_SLOT_EMPTY_BG
+				widget.button.BorderSizePixel = if isSelected then 2 else 1
+				widget.button.BorderColor3 = if isSelected then COLOR_SLOT_SELECTED_BORDER else COLOR_SLOT_EMPTY_BORDER
 			end
+			local height = if string.find(widget.subLabel.Text, "\n") then 22 else 11
+			widget.nameLabel.Size = UDim2.new(1, -4, 1, -height - 3)
+			widget.subLabel.Position = UDim2.new(0, 1, 1, -height - 1)
+			widget.subLabel.Size = UDim2.new(1, -2, 0, height)
 		end
 	end
 
-	renderStatsSummary()
-	renderDetailCard()
+	renderAllStatsSummaries()
+	for _, win in windows do
+		renderDetailCardFor(win)
+	end
+end
+
+local function applyLayoutForWindow(win: GearWindowRefs, layout: PanelLayout)
+	win.panel.AnchorPoint = Vector2.new(0, 0.5)
+	win.panel.Position = UDim2.new(0, layout.panelX, 0.5, 0)
+	win.panel.Size = UDim2.fromOffset(layout.panelWidth, layout.panelHeight)
+
+	win.backToBagButton.Visible = not layout.sideBySide
+	win.titleLabel.Size = if layout.sideBySide then UDim2.new(1, -56, 1, 0) else UDim2.new(1, -168, 1, 0)
+
+	if layout.compact then
+		local rightX = layout.canvasWidth + 16
+		local rightW = layout.panelWidth - rightX - 8
+		win.headerBar.Size = UDim2.new(1, 0, 0, 40)
+		win.slotCanvas.Position = UDim2.fromOffset(8, 46)
+		win.slotCanvas.Size = UDim2.fromOffset(layout.canvasWidth, layout.canvasHeight)
+
+		-- พื้นที่ที่เคยเป็นแถบแท็บถูกนำมาขยาย DetailCard บนจอเตี้ย
+		win.statsSummary.Position = UDim2.fromOffset(rightX, 46)
+		win.statsSummary.Size = UDim2.fromOffset(rightW, 96)
+
+		win.detailCard.Position = UDim2.fromOffset(rightX, 148)
+		win.detailCard.Size = UDim2.fromOffset(rightW, layout.panelHeight - 156)
+		win.detailInfo.Position = UDim2.fromOffset(8, 6)
+		win.detailInfo.Size = UDim2.new(1, -16, 1, -54)
+		win.unequipButton.AnchorPoint = Vector2.new(0, 1)
+		win.unequipButton.Position = UDim2.new(0, 8, 1, -6)
+		win.unequipButton.Size = UDim2.new(1, -16, 0, 40)
+	else
+		win.headerBar.Size = UDim2.new(1, 0, 0, 44)
+		win.slotCanvas.Position = UDim2.fromOffset(8, 50)
+		win.slotCanvas.Size = UDim2.fromOffset(layout.canvasWidth, layout.canvasHeight)
+
+		local statsY = 50 + layout.canvasHeight + 6
+		win.statsSummary.Position = UDim2.fromOffset(8, statsY)
+		win.statsSummary.Size = UDim2.fromOffset(layout.panelWidth - 16, 56)
+
+		local detailY = statsY + 62
+		win.detailCard.Position = UDim2.fromOffset(8, detailY)
+		win.detailCard.Size = UDim2.fromOffset(layout.panelWidth - 16, math.max(72, layout.panelHeight - detailY - 8))
+		win.detailInfo.Position = UDim2.fromOffset(8, 6)
+		win.detailInfo.Size = UDim2.new(1, -104, 1, -12)
+		win.unequipButton.AnchorPoint = Vector2.new(1, 0.5)
+		win.unequipButton.Position = UDim2.new(1, -8, 0.5, 0)
+		win.unequipButton.Size = UDim2.fromOffset(86, 40)
+	end
 end
 
 local function applyLayout(viewportWidth: number, viewportHeight: number)
@@ -437,70 +462,11 @@ local function applyLayout(viewportWidth: number, viewportHeight: number)
 	lastViewportHeight = if viewportHeight > 0 then viewportHeight else DEFAULT_VIEWPORT_HEIGHT
 
 	-- ใช้ความสูงหลังหัก GuiInset แต่เลือกโหมดจอจาก viewport เหมือนกระเป๋า
-	local layout = computeLayout(lastViewportWidth, lastViewportHeight, if guiRoot then guiRoot.AbsoluteSize.Y else nil)
+	local guiH = if guiRoot and guiRoot.AbsoluteSize then guiRoot.AbsoluteSize.Y else nil
+	local layout = computeLayout(lastViewportWidth, lastViewportHeight, guiH)
 
-	if
-		panelFrame == nil
-		or headerBarFrame == nil
-		or titleLabel == nil
-		or backToBagButton == nil
-		or pageTabBarFrame == nil
-		or slotCanvasFrame == nil
-		or statsSummaryFrame == nil
-		or detailCardFrame == nil
-		or detailInfoLabel == nil
-		or unequipButton == nil
-	then
-		return
-	end
-
-	panelFrame.AnchorPoint = Vector2.new(0, 0.5)
-	panelFrame.Position = UDim2.new(0, layout.panelX, 0.5, 0)
-	panelFrame.Size = UDim2.fromOffset(layout.panelWidth, layout.panelHeight)
-
-	backToBagButton.Visible = not layout.sideBySide
-	titleLabel.Size = if layout.sideBySide then UDim2.new(1, -56, 1, 0) else UDim2.new(1, -168, 1, 0)
-
-	if layout.compact then
-		local rightX = layout.canvasWidth + 16
-		local rightW = layout.panelWidth - rightX - 8
-		headerBarFrame.Size = UDim2.new(1, 0, 0, 40)
-		slotCanvasFrame.Position = UDim2.fromOffset(8, 46)
-		slotCanvasFrame.Size = UDim2.fromOffset(layout.canvasWidth, layout.canvasHeight)
-
-		pageTabBarFrame.Position = UDim2.fromOffset(rightX, 46)
-		pageTabBarFrame.Size = UDim2.fromOffset(rightW, 40)
-
-		statsSummaryFrame.Position = UDim2.fromOffset(rightX, 92)
-		statsSummaryFrame.Size = UDim2.fromOffset(rightW, 96)
-
-		detailCardFrame.Position = UDim2.fromOffset(rightX, 194)
-		detailCardFrame.Size = UDim2.fromOffset(rightW, layout.panelHeight - 202)
-		detailInfoLabel.Position = UDim2.fromOffset(8, 6)
-		detailInfoLabel.Size = UDim2.new(1, -16, 1, -54)
-		unequipButton.AnchorPoint = Vector2.new(0, 1)
-		unequipButton.Position = UDim2.new(0, 8, 1, -6)
-		unequipButton.Size = UDim2.new(1, -16, 0, 40)
-	else
-		headerBarFrame.Size = UDim2.new(1, 0, 0, 44)
-		pageTabBarFrame.Position = UDim2.fromOffset(0, 44)
-		pageTabBarFrame.Size = UDim2.new(1, 0, 0, 40)
-
-		slotCanvasFrame.Position = UDim2.fromOffset(8, 90)
-		slotCanvasFrame.Size = UDim2.fromOffset(layout.canvasWidth, layout.canvasHeight)
-
-		local statsY = 90 + layout.canvasHeight + 6
-		statsSummaryFrame.Position = UDim2.fromOffset(8, statsY)
-		statsSummaryFrame.Size = UDim2.fromOffset(layout.panelWidth - 16, 56)
-
-		local detailY = statsY + 62
-		detailCardFrame.Position = UDim2.fromOffset(8, detailY)
-		detailCardFrame.Size = UDim2.fromOffset(layout.panelWidth - 16, math.max(72, layout.panelHeight - detailY - 8))
-		detailInfoLabel.Position = UDim2.fromOffset(8, 6)
-		detailInfoLabel.Size = UDim2.new(1, -104, 1, -12)
-		unequipButton.AnchorPoint = Vector2.new(1, 0.5)
-		unequipButton.Position = UDim2.new(1, -8, 0.5, 0)
-		unequipButton.Size = UDim2.fromOffset(86, 40)
+	for _, win in windows do
+		applyLayoutForWindow(win, layout)
 	end
 
 	for _, rect in layout.equipmentSlots do
@@ -518,9 +484,15 @@ local function applyLayout(viewportWidth: number, viewportHeight: number)
 		end
 	end
 
-	-- ซิงก์การแทนที่กระเป๋าเมื่อหมุน/เปลี่ยนขนาดจอขณะที่แผงอุปกรณ์เปิดอยู่
-	if isOpen then
+	-- ซิงก์การแทนที่กระเป๋าเมื่อหมุน/เปลี่ยนขนาดจอขณะที่หน้าต่างใดเปิดอยู่
+	if openWindow ~= nil then
 		InventoryController:SetPanelSuppressed(not layout.sideBySide)
+	end
+end
+
+local function syncWindowVisibility()
+	for kind, win in windows do
+		win.panel.Visible = openWindow == kind
 	end
 end
 
@@ -532,10 +504,8 @@ local function onSlotClicked(slot: EquipmentConfig.Slot)
 	local sideBySide = InventoryController:IsRightAligned()
 	-- จอแคบ/เตี้ย: แตะช่องว่างแล้วพากลับไปกระเป๋าส่วนตัวโดยจำช่องไว้
 	if entry == nil and not sideBySide then
-		isOpen = false
-		if panelFrame ~= nil then
-			panelFrame.Visible = false
-		end
+		openWindow = nil
+		syncWindowVisibility()
 		InventoryController:SetActiveTab("personal")
 		InventoryController:SetPanelSuppressed(false)
 		return
@@ -544,33 +514,19 @@ local function onSlotClicked(slot: EquipmentConfig.Slot)
 	renderSlots()
 end
 
-local function buildGui()
-	local localPlayer = Players.LocalPlayer
-	if localPlayer == nil then
-		return
-	end
-	local playerGui = localPlayer:WaitForChild("PlayerGui", 10)
-	if playerGui == nil then
-		return
-	end
-
-	-- DisplayOrder = 9: อยู่เหนือแชต (0), ใต้ LootToast ใน InventoryGui (10) และใต้หน้าต่างเกิดใหม่ (20)
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "EquipmentGui"
-	screenGui.ResetOnSpawn = false
-	screenGui.DisplayOrder = 9
-	screenGui.Parent = playerGui
+-- สร้างหน้าต่างอุปกรณ์หรือหน้าต่างช่องเจ็มด้วยโครงสร้างร่วมกัน (ไม่ก็อปไฟล์)
+local function createWindowPanel(parent: ScreenGui, kind: WindowKind): GearWindowRefs
+	local meta = WINDOW_META[kind]
 
 	local panel = Instance.new("Frame")
-	panel.Name = "EquipmentPanel"
+	panel.Name = meta.panelName
 	panel.BackgroundColor3 = COLOR_PANEL_BG
 	panel.BackgroundTransparency = 0.04
 	panel.BorderSizePixel = 1
 	panel.BorderColor3 = COLOR_PANEL_BORDER
 	panel.Visible = false
-	panel.Parent = screenGui
+	panel.Parent = parent
 
-	-- 1) หัวหน้าต่างสีทองหม่น + ปุ่มกลับไปกระเป๋า (จอแคบ) + ปุ่มปิด
 	local headerBar = Instance.new("Frame")
 	headerBar.Name = "HeaderBar"
 	headerBar.Size = UDim2.new(1, 0, 0, 44)
@@ -588,7 +544,7 @@ local function buildGui()
 	title.Font = Enum.Font.SourceSansBold
 	title.TextSize = 20
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "อุปกรณ์"
+	title.Text = meta.title
 	title.Parent = headerBar
 
 	local backBtn = Instance.new("TextButton")
@@ -620,58 +576,6 @@ local function buildGui()
 	closeBtn.Text = "X"
 	closeBtn.Parent = headerBar
 
-	-- 2) แถบสลับ 2 หน้า: อุปกรณ์ | เจ็ม
-	local pageTabBar = Instance.new("Frame")
-	pageTabBar.Name = "PageTabBar"
-	pageTabBar.Size = UDim2.new(1, 0, 0, 40)
-	pageTabBar.Position = UDim2.fromOffset(0, 44)
-	pageTabBar.BackgroundColor3 = COLOR_TAB_BG
-	pageTabBar.BorderSizePixel = 0
-	pageTabBar.Parent = panel
-
-	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 4)
-	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	tabLayout.Parent = pageTabBar
-
-	table.clear(pageTabWidgets)
-	for index, pageKey in ipairs(PAGE_ORDER) do
-		local tabBtn = Instance.new("TextButton")
-		tabBtn.Name = "PageTab_" .. pageKey
-		tabBtn.LayoutOrder = index
-		tabBtn.Size = UDim2.new(0.5, -2, 1, 0)
-		tabBtn.BackgroundTransparency = 1
-		tabBtn.BorderSizePixel = 0
-		tabBtn.TextColor3 = COLOR_TEXT_MUTED
-		tabBtn.Font = Enum.Font.SourceSansBold
-		tabBtn.TextSize = 15
-		tabBtn.Text = PAGE_LABELS[pageKey]
-		tabBtn.Parent = pageTabBar
-
-		local underline = Instance.new("Frame")
-		underline.Name = "Underline"
-		underline.AnchorPoint = Vector2.new(0.5, 1)
-		underline.Position = UDim2.new(0.5, 0, 1, -1)
-		underline.Size = UDim2.new(0.76, 0, 0, 2)
-		underline.BackgroundColor3 = COLOR_GOLD_ACCENT
-		underline.BorderSizePixel = 0
-		underline.Visible = pageKey == activePage
-		underline.Parent = tabBtn
-
-		pageTabWidgets[pageKey] = {
-			button = tabBtn,
-			underline = underline,
-		}
-		table.insert(
-			connections,
-			tabBtn.Activated:Connect(function()
-				EquipmentController:SetPage(pageKey)
-			end)
-		)
-	end
-
-	-- 3) พื้นที่วางช่องอุปกรณ์/เจ็ม (สร้างครบทั้ง 32 ช่องครั้งเดียว สลับ Visible ตามหน้า)
 	local slotCanvas = Instance.new("Frame")
 	slotCanvas.Name = "SlotCanvas"
 	slotCanvas.BackgroundColor3 = COLOR_SURFACE_DARK
@@ -680,54 +584,54 @@ local function buildGui()
 	slotCanvas.BorderColor3 = COLOR_SLOT_EMPTY_BORDER
 	slotCanvas.Parent = panel
 
-	table.clear(slotWidgets)
 	for _, slot in EquipmentConfig.SLOTS do
-		local btn = Instance.new("TextButton")
-		btn.Name = "EquipSlot_" .. slot.id
-		btn.BackgroundColor3 = COLOR_SLOT_EMPTY_BG
-		btn.BorderSizePixel = 1
-		btn.BorderColor3 = COLOR_SLOT_EMPTY_BORDER
-		btn.Text = ""
-		btn.AutoButtonColor = true
-		btn.Parent = slotCanvas
+		if slotKind(slot) == kind then
+			local btn = Instance.new("TextButton")
+			btn.Name = "EquipSlot_" .. slot.id
+			btn.BackgroundColor3 = COLOR_SLOT_EMPTY_BG
+			btn.BorderSizePixel = 1
+			btn.BorderColor3 = COLOR_SLOT_EMPTY_BORDER
+			btn.Text = ""
+			btn.AutoButtonColor = true
+			btn.Parent = slotCanvas
 
-		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Name = "NameLabel"
-		nameLbl.Position = UDim2.fromOffset(2, 2)
-		nameLbl.BackgroundTransparency = 1
-		nameLbl.TextColor3 = COLOR_TEXT_MUTED
-		nameLbl.Font = Enum.Font.SourceSansSemibold
-		nameLbl.TextSize = 11
-		nameLbl.TextWrapped = true
-		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		nameLbl.TextYAlignment = Enum.TextYAlignment.Top
-		nameLbl.Text = slot.name
-		nameLbl.Parent = btn
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Name = "NameLabel"
+			nameLbl.Position = UDim2.fromOffset(2, 2)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.TextColor3 = COLOR_TEXT_MUTED
+			nameLbl.Font = Enum.Font.SourceSansSemibold
+			nameLbl.TextSize = 11
+			nameLbl.TextWrapped = true
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl.TextYAlignment = Enum.TextYAlignment.Top
+			nameLbl.Text = slot.name
+			nameLbl.Parent = btn
 
-		local subLbl = Instance.new("TextLabel")
-		subLbl.Name = "SubLabel"
-		subLbl.BackgroundTransparency = 1
-		subLbl.TextColor3 = COLOR_GOLD_ACCENT
-		subLbl.Font = Enum.Font.SourceSansBold
-		subLbl.TextSize = 10
-		subLbl.Text = ""
-		subLbl.Parent = btn
+			local subLbl = Instance.new("TextLabel")
+			subLbl.Name = "SubLabel"
+			subLbl.BackgroundTransparency = 1
+			subLbl.TextColor3 = COLOR_GOLD_ACCENT
+			subLbl.Font = Enum.Font.SourceSansBold
+			subLbl.TextSize = 10
+			subLbl.Text = ""
+			subLbl.Parent = btn
 
-		slotWidgets[slot.id] = {
-			slot = slot,
-			button = btn,
-			nameLabel = nameLbl,
-			subLabel = subLbl,
-		}
-		table.insert(
-			connections,
-			btn.Activated:Connect(function()
-				onSlotClicked(slot)
-			end)
-		)
+			slotWidgets[slot.id] = {
+				slot = slot,
+				button = btn,
+				nameLabel = nameLbl,
+				subLabel = subLbl,
+			}
+			table.insert(
+				connections,
+				btn.Activated:Connect(function()
+					onSlotClicked(slot)
+				end)
+			)
+		end
 	end
 
-	-- 4) แถบสรุปค่าสถานะ (หน้าอุปกรณ์อ่านจาก StatsController, หน้าเจ็มแสดงผลรวมจากเจ็ม)
 	local statsSummary = Instance.new("Frame")
 	statsSummary.Name = "StatsSummary"
 	statsSummary.BackgroundColor3 = COLOR_SURFACE_CARD
@@ -744,7 +648,7 @@ local function buildGui()
 	statsTitle.Font = Enum.Font.SourceSansBold
 	statsTitle.TextSize = 13
 	statsTitle.TextXAlignment = Enum.TextXAlignment.Left
-	statsTitle.Text = "ค่าสถานะตัวละคร"
+	statsTitle.Text = meta.statsTitle
 	statsTitle.Parent = statsSummary
 
 	local function makeStatLabel(name: string, pos: UDim2): TextLabel
@@ -767,7 +671,6 @@ local function buildGui()
 	local accLbl = makeStatLabel("AccuracyLabel", UDim2.fromOffset(8, 36))
 	local evaLbl = makeStatLabel("EvasionLabel", UDim2.new(0.5, 4, 0, 36))
 
-	-- 5) แผงรายละเอียดช่องที่เลือก + ปุ่ม "ถอด" (สูง 40px)
 	local detailCard = Instance.new("Frame")
 	detailCard.Name = "DetailCard"
 	detailCard.BackgroundColor3 = COLOR_SURFACE_CARD
@@ -807,14 +710,14 @@ local function buildGui()
 	table.insert(
 		connections,
 		backBtn.Activated:Connect(function()
-			EquipmentController:SetOpen(false)
+			EquipmentController:SetWindow(nil)
 		end)
 	)
 	table.insert(
 		connections,
 		closeBtn.Activated:Connect(function()
 			if InventoryController:IsRightAligned() then
-				EquipmentController:SetOpen(false)
+				EquipmentController:SetWindow(nil)
 			else
 				InventoryController:SetOpen(false)
 			end
@@ -827,34 +730,58 @@ local function buildGui()
 		end)
 	)
 
+	return {
+		kind = kind,
+		panel = panel,
+		headerBar = headerBar,
+		titleLabel = title,
+		backToBagButton = backBtn,
+		slotCanvas = slotCanvas,
+		statsSummary = statsSummary,
+		statsTitle = statsTitle,
+		apLabel = apLbl,
+		dpLabel = dpLbl,
+		accLabel = accLbl,
+		evaLabel = evaLbl,
+		detailCard = detailCard,
+		detailInfo = detailLbl,
+		unequipButton = unequipBtn,
+	}
+end
+
+local function buildGui()
+	local localPlayer = Players.LocalPlayer
+	if localPlayer == nil then
+		return
+	end
+	local playerGui = localPlayer:WaitForChild("PlayerGui", 10)
+	if playerGui == nil then
+		return
+	end
+
+	-- DisplayOrder = 9: อยู่เหนือแชต (0), ใต้ LootToast ใน InventoryGui (10) และใต้หน้าต่างเกิดใหม่ (20)
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "EquipmentGui"
+	screenGui.ResetOnSpawn = false
+	screenGui.DisplayOrder = 9
+	screenGui.Parent = playerGui
+
+	table.clear(slotWidgets)
+	table.clear(windows)
+	windows.equipment = createWindowPanel(screenGui, "equipment")
+	windows.gems = createWindowPanel(screenGui, "gems")
 	guiRoot = screenGui
-	panelFrame = panel
-	headerBarFrame = headerBar
-	titleLabel = title
-	backToBagButton = backBtn
-	pageTabBarFrame = pageTabBar
-	slotCanvasFrame = slotCanvas
-	statsSummaryFrame = statsSummary
-	statsTitleLabel = statsTitle
-	apValueLabel = apLbl
-	dpValueLabel = dpLbl
-	accValueLabel = accLbl
-	evaValueLabel = evaLbl
-	detailCardFrame = detailCard
-	detailInfoLabel = detailLbl
-	unequipButton = unequipBtn
 end
 
 function EquipmentController:Init()
 	started = false
-	isOpen = false
-	activePage = "equipment"
+	openWindow = nil
 	selectedSlotId = nil
 	lastViewportWidth = DEFAULT_VIEWPORT_WIDTH
 	lastViewportHeight = DEFAULT_VIEWPORT_HEIGHT
 	latestEquipped = {}
 	table.clear(slotWidgets)
-	table.clear(pageTabWidgets)
+	table.clear(windows)
 end
 
 function EquipmentController:Start()
@@ -880,11 +807,14 @@ function EquipmentController:Start()
 
 	InventoryController:SetEquipmentBridge({
 		OnToggleRequested = function()
-			self:Toggle()
+			self:ToggleWindow("equipment")
+		end,
+		OnToggleGemRequested = function()
+			self:ToggleWindow("gems")
 		end,
 		OnBagOpenChanged = function(bagIsOpen: boolean)
 			if not bagIsOpen then
-				self:SetOpen(false)
+				self:SetWindow(nil)
 			end
 		end,
 		OnViewportChanged = function(width: number, height: number, _isRightAligned: boolean)
@@ -903,7 +833,7 @@ function EquipmentController:Start()
 
 	if type((StatsController :: any).OnChanged) == "function" then
 		statsUnsub = StatsController:OnChanged(function(_snapshot: RemoteProtocol.Snapshot)
-			renderStatsSummary()
+			renderAllStatsSummaries()
 		end)
 	end
 
@@ -918,7 +848,7 @@ end
 
 function EquipmentController:Stop()
 	started = false
-	isOpen = false
+	openWindow = nil
 	selectedSlotId = nil
 	latestEquipped = {}
 
@@ -939,40 +869,32 @@ function EquipmentController:Stop()
 		guiRoot:Destroy()
 		guiRoot = nil
 	end
-	panelFrame = nil
-	headerBarFrame = nil
-	titleLabel = nil
-	backToBagButton = nil
-	pageTabBarFrame = nil
-	slotCanvasFrame = nil
-	statsSummaryFrame = nil
-	statsTitleLabel = nil
-	apValueLabel = nil
-	dpValueLabel = nil
-	accValueLabel = nil
-	evaValueLabel = nil
-	detailCardFrame = nil
-	detailInfoLabel = nil
-	unequipButton = nil
 	table.clear(slotWidgets)
-	table.clear(pageTabWidgets)
+	table.clear(windows)
 end
 
-function EquipmentController:SetOpen(open: boolean)
-	if open and not InventoryController:IsOpen() then
-		isOpen = false
-		if panelFrame ~= nil then
-			panelFrame.Visible = false
-		end
+-- เปิดหน้าต่าง "equipment" หรือ "gems" (เปิดอันหนึ่งปิดอีกอัน) หรือ nil เพื่อปิดทั้งคู่
+function EquipmentController:SetWindow(kind: WindowKind?)
+	if kind ~= nil and WINDOW_META[kind] == nil then
+		return
+	end
+	if kind ~= nil and not InventoryController:IsOpen() then
+		openWindow = nil
+		syncWindowVisibility()
 		return
 	end
 
-	isOpen = open
-	if panelFrame ~= nil then
-		panelFrame.Visible = open
+	openWindow = kind
+	if selectedSlotId ~= nil and kind ~= nil then
+		local slot = EquipmentConfig.BY_ID[selectedSlotId]
+		if slot == nil or slotKind(slot) ~= kind then
+			selectedSlotId = nil
+			InventoryController:SetPreferredEquipSlot(nil)
+		end
 	end
+	syncWindowVisibility()
 
-	if open then
+	if kind ~= nil then
 		local sideBySide = InventoryController:IsRightAligned()
 		InventoryController:SetPanelSuppressed(not sideBySide)
 		local snap = InventoryController:GetSnapshot()
@@ -989,31 +911,28 @@ function EquipmentController:SetOpen(open: boolean)
 	end
 end
 
+function EquipmentController:ToggleWindow(kind: WindowKind)
+	if openWindow == kind then
+		self:SetWindow(nil)
+	else
+		self:SetWindow(kind)
+	end
+end
+
+function EquipmentController:GetOpenWindow(): WindowKind?
+	return openWindow
+end
+
+function EquipmentController:SetOpen(open: boolean)
+	self:SetWindow(if open then "equipment" else nil)
+end
+
 function EquipmentController:Toggle()
-	self:SetOpen(not isOpen)
+	self:ToggleWindow("equipment")
 end
 
 function EquipmentController:IsOpen(): boolean
-	return isOpen
-end
-
-function EquipmentController:SetPage(page: EquipmentPage)
-	if PAGE_LABELS[page] == nil or page == activePage then
-		return
-	end
-	activePage = page
-	if selectedSlotId ~= nil then
-		local slot = EquipmentConfig.BY_ID[selectedSlotId]
-		if slot == nil or not isSlotOnPage(slot, activePage) then
-			selectedSlotId = nil
-			InventoryController:SetPreferredEquipSlot(nil)
-		end
-	end
-	renderSlots()
-end
-
-function EquipmentController:GetPage(): EquipmentPage
-	return activePage
+	return openWindow ~= nil
 end
 
 function EquipmentController:SelectSlot(slotId: string?)

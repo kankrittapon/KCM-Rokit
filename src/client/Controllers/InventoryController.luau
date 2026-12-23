@@ -109,6 +109,7 @@ local ACTION_ERROR_LABELS: { [string]: string } = {
 
 export type EquipmentBridge = {
 	OnToggleRequested: (() -> ())?,
+	OnToggleGemRequested: (() -> ())?,
 	OnBagOpenChanged: ((isOpen: boolean) -> ())?,
 	OnViewportChanged: ((width: number, height: number, isRightAligned: boolean) -> ())?,
 	OnSnapshotUpdated: ((snapshot: RemoteProtocol.InventorySnapshotData) -> ())?,
@@ -153,6 +154,7 @@ local currentGridColumns = GRID_MAX_COLUMNS
 local currentGridCellSize = 54
 
 local connections: { RBXScriptConnection } = {}
+local openListeners: { (boolean) -> () } = {}
 local cameraConn: RBXScriptConnection? = nil
 local guiRoot: ScreenGui? = nil
 local toggleButton: TextButton? = nil
@@ -929,8 +931,8 @@ local function buildGui()
 
 	local title = Instance.new("TextLabel")
 	title.Name = "Title"
-	title.Size = UDim2.new(1, -148, 1, 0)
-	title.Position = UDim2.fromOffset(14, 0)
+	title.Size = UDim2.new(1, -196, 1, 0)
+	title.Position = UDim2.fromOffset(12, 0)
 	title.BackgroundTransparency = 1
 	title.TextColor3 = COLOR_TEXT_PRIMARY
 	title.Font = Enum.Font.SourceSansBold
@@ -942,8 +944,8 @@ local function buildGui()
 	local equipmentBtn = Instance.new("TextButton")
 	equipmentBtn.Name = "EquipmentButton"
 	equipmentBtn.AnchorPoint = Vector2.new(1, 0.5)
-	equipmentBtn.Size = UDim2.fromOffset(86, 40)
-	equipmentBtn.Position = UDim2.new(1, -48, 0.5, 0)
+	equipmentBtn.Size = UDim2.fromOffset(72, 40)
+	equipmentBtn.Position = UDim2.new(1, -110, 0.5, 0)
 	equipmentBtn.BackgroundColor3 = Color3.fromRGB(46, 42, 34)
 	equipmentBtn.BorderSizePixel = 1
 	equipmentBtn.BorderColor3 = COLOR_GOLD_ACCENT
@@ -952,6 +954,20 @@ local function buildGui()
 	equipmentBtn.TextSize = 14
 	equipmentBtn.Text = "อุปกรณ์"
 	equipmentBtn.Parent = headerBar
+
+	local gemBtn = Instance.new("TextButton")
+	gemBtn.Name = "GemButton"
+	gemBtn.AnchorPoint = Vector2.new(1, 0.5)
+	gemBtn.Size = UDim2.fromOffset(60, 40)
+	gemBtn.Position = UDim2.new(1, -46, 0.5, 0)
+	gemBtn.BackgroundColor3 = Color3.fromRGB(46, 42, 34)
+	gemBtn.BorderSizePixel = 1
+	gemBtn.BorderColor3 = COLOR_GOLD_ACCENT
+	gemBtn.TextColor3 = COLOR_TEXT_PRIMARY
+	gemBtn.Font = Enum.Font.SourceSansBold
+	gemBtn.TextSize = 14
+	gemBtn.Text = "เจ็ม"
+	gemBtn.Parent = headerBar
 
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "CloseButton"
@@ -1370,6 +1386,14 @@ local function buildGui()
 	)
 	table.insert(
 		connections,
+		gemBtn.Activated:Connect(function()
+			if equipmentBridge ~= nil and equipmentBridge.OnToggleGemRequested ~= nil then
+				equipmentBridge.OnToggleGemRequested()
+			end
+		end)
+	)
+	table.insert(
+		connections,
 		closeBtn.Activated:Connect(function()
 			InventoryController:SetOpen(false)
 		end)
@@ -1503,6 +1527,7 @@ function InventoryController:Init()
 	toastToken = 0
 	table.clear(slotPool)
 	table.clear(tabWidgets)
+	table.clear(openListeners)
 end
 
 function InventoryController:Start()
@@ -1656,6 +1681,7 @@ function InventoryController:Stop()
 	detailVisible = false
 	table.clear(slotPool)
 	table.clear(tabWidgets)
+	table.clear(openListeners)
 end
 
 function InventoryController:SetOpen(isOpen: boolean)
@@ -1665,6 +1691,7 @@ function InventoryController:SetOpen(isOpen: boolean)
 		confirmDiscardUid = nil
 		confirmDiscardCount = nil
 		preferredEquipSlot = nil
+		renderDetailPanel()
 	end
 	syncPanelVisibility()
 	if isOpen then
@@ -1672,6 +1699,24 @@ function InventoryController:SetOpen(isOpen: boolean)
 	end
 	if equipmentBridge ~= nil and equipmentBridge.OnBagOpenChanged ~= nil then
 		equipmentBridge.OnBagOpenChanged(isOpen)
+	end
+	for _, fn in table.clone(openListeners) do
+		fn(isOpen)
+	end
+end
+
+function InventoryController:OnOpenChanged(callback: (boolean) -> ()): () -> ()
+	table.insert(openListeners, callback)
+	local active = true
+	return function()
+		if not active then
+			return
+		end
+		active = false
+		local idx = table.find(openListeners, callback)
+		if idx ~= nil then
+			table.remove(openListeners, idx)
+		end
 	end
 end
 

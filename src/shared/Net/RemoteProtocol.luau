@@ -133,6 +133,7 @@ export type InventorySortIntentValidation = {
 }
 
 export type EquipmentIntentValidation = { ok: boolean, reason: string?, uid: string?, slot: string? }
+export type CloseOnHitIntentValidation = { ok: boolean, enabled: boolean?, reason: string? }
 
 export type InventoryActionResultData = {
 	ok: boolean,
@@ -238,6 +239,7 @@ local INVENTORY_SPLIT_KEYS = { v = true, uid = true, bag = true }
 local INVENTORY_SORT_KEYS = { v = true, bag = true }
 local EQUIP_KEYS = { v = true, uid = true, slot = true }
 local UNEQUIP_KEYS = { v = true, slot = true }
+local CLOSE_ON_HIT_KEYS = { v = true, enabled = true }
 local ITEM_KEYS = { uid = true, itemId = true, count = true }
 local INVENTORY_ACTION_RESULT_KEYS = { v = true, ok = true, action = true, reason = true }
 local BAG_NAMES: { [string]: boolean } = {
@@ -873,6 +875,28 @@ end
 function RemoteProtocol.BuildUnequipIntent(slot: string)
 	local payload = { v = RemoteProtocol.PAYLOAD_VERSION, slot = slot }
 	assert(RemoteProtocol.ValidateUnequipIntent(payload).ok, "invalid unequip intent")
+	return payload
+end
+
+function RemoteProtocol.ValidateCloseOnHitIntent(payload: any): CloseOnHitIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+	if not hasOnlyKeys(payload, CLOSE_ON_HIT_KEYS) then
+		return { ok = false, reason = "unexpected_field" }
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "invalid_version" }
+	end
+	if type(payload.enabled) ~= "boolean" then
+		return { ok = false, reason = "invalid_enabled" }
+	end
+	return { ok = true, enabled = payload.enabled }
+end
+
+function RemoteProtocol.BuildCloseOnHitIntent(enabled: boolean): { v: number, enabled: boolean }
+	local payload = { v = RemoteProtocol.PAYLOAD_VERSION, enabled = enabled }
+	assert(RemoteProtocol.ValidateCloseOnHitIntent(payload).ok, "invalid closeOnHit intent")
 	return payload
 end
 

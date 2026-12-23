@@ -27,6 +27,7 @@ local suites = {
 	{ name = "MovementController", suite = require("./MovementController.spec") },
 	{ name = "InventoryController", suite = require("./InventoryController.spec") },
 	{ name = "EquipmentController", suite = require("./EquipmentController.spec") },
+	{ name = "SettingsController", suite = require("./SettingsController.spec") },
 	{ name = "Worktree", suite = require("./Worktree.spec") },
 }
 

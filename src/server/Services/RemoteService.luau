@@ -33,6 +33,7 @@ local statsService: any = nil
 local monsterService: any = nil
 local respawnService: any = nil
 local inventoryService: any = nil
+local playerService: any = nil
 local remotes: Remotes.RemoteMap? = nil
 local connections: { RBXScriptConnection } = {}
 local sprintLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
@@ -46,6 +47,7 @@ local inventorySplitLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.n
 local inventorySortLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local equipLimiter = RateLimiterModule.new()
 local unequipLimiter = RateLimiterModule.new()
+local closeOnHitLimiter = RateLimiterModule.new()
 local lastSnapshots: { [Player]: RemoteProtocol.Snapshot } = {}
 local cancelSnapshotTick: (() -> ())? = nil
 
@@ -63,6 +65,10 @@ function RemoteService:Init()
 	local invOk, foundInventory = pcall(ServiceRegistry.get, "InventoryService")
 	if invOk then
 		inventoryService = foundInventory
+	end
+	local playerOk, foundPlayer = pcall(ServiceRegistry.get, "PlayerService")
+	if playerOk then
+		playerService = foundPlayer
 	end
 	remotes = Remotes.CreateAll()
 end
@@ -142,6 +148,12 @@ function RemoteService:Start()
 	)
 	table.insert(
 		connections,
+		map.CloseOnHitIntent.OnServerEvent:Connect(function(player: Player, payload: any)
+			self:_onCloseOnHitIntent(player, payload)
+		end)
+	)
+	table.insert(
+		connections,
 		Players.PlayerRemoving:Connect(function(player: Player)
 			self:_clearPlayer(player)
 		end)
@@ -175,6 +187,7 @@ function RemoteService:Stop()
 	inventorySortLimiter:Clear()
 	equipLimiter:Clear()
 	unequipLimiter:Clear()
+	closeOnHitLimiter:Clear()
 end
 
 function RemoteService:_clearPlayer(player: Player)
@@ -191,6 +204,7 @@ function RemoteService:_clearPlayer(player: Player)
 	inventorySortLimiter:Remove(key)
 	equipLimiter:Remove(key)
 	unequipLimiter:Remove(key)
+	closeOnHitLimiter:Remove(key)
 end
 
 -- reject เงียบ ๆ ต่อ Client + log ฝั่ง Server เท่านั้น (ไม่ error กลับไปหา Client)
@@ -465,6 +479,28 @@ function RemoteService:_onInventorySortIntent(player: Player, payload: any)
 	end
 
 	local ok, reason = inventoryService:SortBag(player, validation.bag :: RemoteProtocol.BagName)
+	if not ok and reason ~= nil then
+		self:_reject(player, remoteName, reason)
+	end
+end
+
+function RemoteService:_onCloseOnHitIntent(player: Player, payload: any)
+	local remoteName = Remotes.Names.CloseOnHitIntent
+	local validation = RemoteProtocol.ValidateCloseOnHitIntent(payload)
+	if not validation.ok then
+		self:_reject(player, remoteName, validation.reason or "invalid_payload")
+		return
+	end
+	if statsService:GetState(player) == nil or playerService == nil then
+		self:_reject(player, remoteName, "not_loaded")
+		return
+	end
+	local limit = Balance.Net.RATE_LIMITS.SETTINGS_CLOSE_ON_HIT_INTENT
+	if not closeOnHitLimiter:Check(userKey(player), limit, os.clock()) then
+		self:_reject(player, remoteName, "rate_limited")
+		return
+	end
+	local ok, reason = playerService:SetCloseOnHit(player, validation.enabled :: boolean)
 	if not ok and reason ~= nil then
 		self:_reject(player, remoteName, reason)
 	end

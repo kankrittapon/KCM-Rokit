@@ -359,6 +359,20 @@ function suite.run()
 	changed = makeSnapshot()
 	changed.skillPoints = 3
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
+
+	-- Settings:CloseOnHitIntent
+	local closeOn = RemoteProtocol.BuildCloseOnHitIntent(true)
+	local closeOff = RemoteProtocol.BuildCloseOnHitIntent(false)
+	local valOn = RemoteProtocol.ValidateCloseOnHitIntent(closeOn)
+	local valOff = RemoteProtocol.ValidateCloseOnHitIntent(closeOff)
+	check(valOn.ok and valOn.enabled == true)
+	check(valOff.ok and valOff.enabled == false)
+	check(not RemoteProtocol.ValidateCloseOnHitIntent("bad").ok)
+	check(not RemoteProtocol.ValidateCloseOnHitIntent({ v = v, enabled = true, extra = 1 }).ok)
+	check(not RemoteProtocol.ValidateCloseOnHitIntent({ v = 8, enabled = true }).ok)
+	check(not RemoteProtocol.ValidateCloseOnHitIntent({ v = v, enabled = "true" }).ok)
+	check(not RemoteProtocol.ValidateCloseOnHitIntent({ v = v, enabled = 1 }).ok)
+	check(not RemoteProtocol.ValidateCloseOnHitIntent({ v = v }).ok)
 end
 
 return suite

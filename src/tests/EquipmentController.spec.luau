@@ -522,7 +522,10 @@ local function run()
 	local invPanel = findChild(invGui, "InventoryPanel")
 	local toggleBagBtn = findChild(invGui, "ToggleInventoryButton")
 	local invHeader = findChild(invPanel, "HeaderBar")
+	local invTitle = findChild(invHeader, "Title")
 	local openEqBtn = findChild(invHeader, "EquipmentButton")
+	local openGemBtn = findChild(invHeader, "GemButton")
+	local invCloseBtn = findChild(invHeader, "CloseButton")
 	local invDetail = findChild(invPanel, "DetailPanel")
 	local invDetailInfo = findChild(invDetail, "DetailInfo")
 	local invActionBar = findChild(invDetail, "ActionBar")
@@ -532,42 +535,82 @@ local function run()
 	local cancelDiscardBtn = findChild(invActionBar, "CancelDiscardButton")
 	local toastLbl = findChild(invGui, "LootToast")
 
+	-- ปุ่มหัวกระเป๋า (อุปกรณ์, เจ็ม, X) ต้องสูง >= 40px และไม่ทับกันหรือทับชื่อที่จอ 375 และ 844x390
+	check(openEqBtn ~= nil and openGemBtn ~= nil and invCloseBtn ~= nil, "bag header must have Equipment, Gem, Close")
+	check(openEqBtn.Size.yo >= 40 and openGemBtn.Size.yo >= 40 and invCloseBtn.Size.yo >= 40, "header buttons >= 40px")
+	for _, panelW in { 345, 500, 640 } do
+		local titleRight = invTitle.Position.xo + (panelW + invTitle.Size.xo)
+		local eqRight = panelW + openEqBtn.Position.xo
+		local eqLeft = eqRight - openEqBtn.Size.xo
+		local gemRight = panelW + openGemBtn.Position.xo
+		local gemLeft = gemRight - openGemBtn.Size.xo
+		local closeRight = panelW + invCloseBtn.Position.xo
+		local closeLeft = closeRight - invCloseBtn.Size.xo
+		check(titleRight <= eqLeft, "Title overlaps EquipmentButton at panelW=" .. tostring(panelW))
+		check(eqRight <= gemLeft, "EquipmentButton overlaps GemButton at panelW=" .. tostring(panelW))
+		check(gemRight <= closeLeft, "GemButton overlaps CloseButton at panelW=" .. tostring(panelW))
+		check(closeRight <= panelW, "CloseButton overflows header at panelW=" .. tostring(panelW))
+	end
+
+	-- หน้าต่างแยก 2 หน้าต่าง (EquipmentPanel "อุปกรณ์" และ GemPanel "ช่องเจ็ม") ไม่มี PageTabBar
 	local eqPanel = findChild(eqGui, "EquipmentPanel")
+	local gemPanel = findChild(eqGui, "GemPanel")
+	check(eqPanel ~= nil and gemPanel ~= nil, "EquipmentPanel and GemPanel must exist separately")
+	check(findChild(eqPanel, "PageTabBar") == nil and findChild(gemPanel, "PageTabBar") == nil, "no PageTabBar")
 	local eqHeader = findChild(eqPanel, "HeaderBar")
 	local backBtn = findChild(eqHeader, "BackToBagButton")
 	local eqCloseBtn = findChild(eqHeader, "CloseButton")
-	local pageTabBar = findChild(eqPanel, "PageTabBar")
-	local tabEq = findChild(pageTabBar, "PageTab_equipment")
-	local tabGems = findChild(pageTabBar, "PageTab_gems")
-	local slotCanvas = findChild(eqPanel, "SlotCanvas")
-	local statsSummary = findChild(eqPanel, "StatsSummary")
-	local apLbl = findChild(statsSummary, "ApLabel")
-	local dpLbl = findChild(statsSummary, "DpLabel")
-	local accLbl = findChild(statsSummary, "AccuracyLabel")
-	local evaLbl = findChild(statsSummary, "EvasionLabel")
-	local detailCard = findChild(eqPanel, "DetailCard")
-	local eqDetailInfo = findChild(detailCard, "DetailInfo")
-	local unequipBtn = findChild(detailCard, "UnequipButton")
+	local eqSlotCanvas = findChild(eqPanel, "SlotCanvas")
+	local eqStatsSummary = findChild(eqPanel, "StatsSummary")
+	local eqApLbl = findChild(eqStatsSummary, "ApLabel")
+	local eqDpLbl = findChild(eqStatsSummary, "DpLabel")
+	local eqAccLbl = findChild(eqStatsSummary, "AccuracyLabel")
+	local eqEvaLbl = findChild(eqStatsSummary, "EvasionLabel")
+	local eqDetailCard = findChild(eqPanel, "DetailCard")
+	local eqDetailInfo = findChild(eqDetailCard, "DetailInfo")
+	local unequipBtn = findChild(eqDetailCard, "UnequipButton")
 
-	-- 2) จอกว้าง 1280x720: เปิดกระเป๋า -> กดปุ่มอุปกรณ์ในหัวกระเป๋า -> เห็นคู่กัน · ปิดกระเป๋า = ปิดแผง
+	local gemHeader = findChild(gemPanel, "HeaderBar")
+	local gemTitle = findChild(gemHeader, "Title")
+	local gemBackBtn = findChild(gemHeader, "BackToBagButton")
+	local gemSlotCanvas = findChild(gemPanel, "SlotCanvas")
+	local gemStatsSummary = findChild(gemPanel, "StatsSummary")
+	local gemApLbl = findChild(gemStatsSummary, "ApLabel")
+	local gemDpLbl = findChild(gemStatsSummary, "DpLabel")
+	local gemAccLbl = findChild(gemStatsSummary, "AccuracyLabel")
+	local gemEvaLbl = findChild(gemStatsSummary, "EvasionLabel")
+	check(findChild(eqHeader, "Title").Text == "อุปกรณ์" and gemTitle.Text == "ช่องเจ็ม")
+
+	-- 2) จอกว้าง 1280x720: เปิดกระเป๋า -> สลับเปิดหน้าต่างอุปกรณ์และหน้าต่างเจ็ม (เปิดอันหนึ่งปิดอีกอัน) · ปิดกระเป๋า = ปิดทั้งหมด
 	invCtrl:UpdateLayoutForViewport(1280, 720)
 	eqGui.AbsoluteSize = { Y = 720 - 58 }
 	check(eqPanel.AnchorPoint.Y == invPanel.AnchorPoint.Y and eqPanel.Position.ys == invPanel.Position.ys)
 	check(eqPanel.Position.yo == 0 and eqPanel.Size.yo == math.round(eqGui.AbsoluteSize.Y * invPanel.Size.ys))
+	check(gemPanel.Position.xo == eqPanel.Position.xo and gemPanel.Size.xo == eqPanel.Size.xo)
 	eqGui.AbsoluteSize = { Y = 0 }
 	invCtrl:SetOpen(true)
-	check(invPanel.Visible == true and eqPanel.Visible == false)
+	check(invPanel.Visible == true and eqPanel.Visible == false and gemPanel.Visible == false)
 	openEqBtn.Activated:Fire()
-	check(eqCtrl:IsOpen() == true and eqPanel.Visible == true, "header button must open equipment panel")
-	check(invPanel.Visible == true and backBtn.Visible == false, "wide screen must show both panels side-by-side")
+	check(eqCtrl:GetOpenWindow() == "equipment" and eqPanel.Visible == true and gemPanel.Visible == false)
+	check(invPanel.Visible == true and backBtn.Visible == false, "wide screen must show bag + equipment side-by-side")
+	-- กดปุ่มเจ็ม → เปิดหน้าต่างเจ็มและปิดหน้าต่างอุปกรณ์อัตโนมัติ
+	openGemBtn.Activated:Fire()
+	check(eqCtrl:GetOpenWindow() == "gems" and gemPanel.Visible == true and eqPanel.Visible == false)
+	check(invPanel.Visible == true and gemBackBtn.Visible == false, "wide screen must show bag + gem side-by-side")
+	-- กดปุ่มเจ็มซ้ำ → ปิดหน้าต่างเจ็ม
+	openGemBtn.Activated:Fire()
+	check(eqCtrl:GetOpenWindow() == nil and gemPanel.Visible == false and eqPanel.Visible == false)
+	-- เปิดเจ็มแล้วปิดกระเป๋า → ปิดหน้าต่างเจ็มตาม
+	openGemBtn.Activated:Fire()
+	check(gemPanel.Visible == true)
 	invCtrl:SetOpen(false)
-	check(eqCtrl:IsOpen() == false and eqPanel.Visible == false, "closing bag must close equipment panel")
+	check(eqCtrl:IsOpen() == false and eqPanel.Visible == false and gemPanel.Visible == false)
 
-	-- จอแคบ 375x812 และจอเตี้ย 844x390: แผงอุปกรณ์แทนที่กระเป๋า และมีปุ่มกลับไปกระเป๋า
+	-- จอแคบ 375x812 และจอเตี้ย 844x390: แผงอุปกรณ์/เจ็มแทนที่กระเป๋า และมีปุ่มกลับไปกระเป๋า
 	invCtrl:UpdateLayoutForViewport(844, 390)
 	invCtrl:SetOpen(true)
 	openEqBtn.Activated:Fire()
-	check(eqPanel.Visible == true and invPanel.Visible == false, "844x390 equipment panel must replace bag")
+	check(eqPanel.Visible == true and gemPanel.Visible == false and invPanel.Visible == false)
 	check(
 		backBtn.Visible == true and toggleBagBtn.Visible == false,
 		"844x390 must show back button and hide bag toggle"
@@ -575,22 +618,28 @@ local function run()
 	backBtn.Activated:Fire()
 	check(eqPanel.Visible == false and invPanel.Visible == true, "back button must return to bag")
 
-	-- กด I ขณะแผงอุปกรณ์แทนที่กระเป๋าบนจอแคบ ต้องปิดทั้งคู่และคืนปุ่มกระเป๋า
-	invCtrl:UpdateLayoutForViewport(375, 812)
-	openEqBtn.Activated:Fire()
-	check(eqPanel.Visible == true and invPanel.Visible == false)
-	ctx.pressI()
-	check(eqPanel.Visible == false and invPanel.Visible == false and toggleBagBtn.Visible == true)
+	openGemBtn.Activated:Fire()
+	check(gemPanel.Visible == true and eqPanel.Visible == false and invPanel.Visible == false)
+	check(gemBackBtn.Visible == true)
+	gemBackBtn.Activated:Fire()
+	check(gemPanel.Visible == false and invPanel.Visible == true, "gem back button must return to bag")
 
-	-- 3) หน้าอุปกรณ์อ่าน AP/DP/แม่นยำ/หลบหลีก จาก StatsController โดยตรง (ไม่คำนวณเอง)
+	-- กด I ขณะหน้าต่างเจ็มแทนที่กระเป๋าบนจอแคบ ต้องปิดทั้งคู่และคืนปุ่มกระเป๋า
+	invCtrl:UpdateLayoutForViewport(375, 812)
+	openGemBtn.Activated:Fire()
+	check(gemPanel.Visible == true and invPanel.Visible == false)
+	ctx.pressI()
+	check(gemPanel.Visible == false and invPanel.Visible == false and toggleBagBtn.Visible == true)
+
+	-- 3) หน้าต่างอุปกรณ์อ่าน AP/DP/แม่นยำ/หลบหลีก จาก StatsController โดยตรง (ไม่คำนวณเอง)
 	invCtrl:UpdateLayoutForViewport(1280, 720)
 	invCtrl:SetOpen(true)
 	openEqBtn.Activated:Fire()
 	ctx.statsSnapshotSignal:Fire(makeStatsSnap(99, 77, 66, 55))
-	check(apLbl.Text == "AP: 99", "AP must read directly from StatsController")
-	check(dpLbl.Text == "DP: 77", "DP must read directly from StatsController")
-	check(accLbl.Text == "ความแม่นยำ: 66", "Accuracy must read directly from StatsController")
-	check(evaLbl.Text == "หลบหลีก: 55", "Evasion must read directly from StatsController")
+	check(eqApLbl.Text == "AP: 99", "AP must read directly from StatsController")
+	check(eqDpLbl.Text == "DP: 77", "DP must read directly from StatsController")
+	check(eqAccLbl.Text == "ความแม่นยำ: 66", "Accuracy must read directly from StatsController")
+	check(eqEvaLbl.Text == "หลบหลีก: 55", "Evasion must read directly from StatsController")
 
 	-- ช่องว่างแสดงชื่อช่องภาษาไทย, ช่องมีของแสดงชื่อไอเทม, หน้าเจ็มแสดง 16 ช่อง + ผลรวมจาก Items
 	ctx.invSnapshotSignal:Fire(makeInvSnap({
@@ -609,38 +658,38 @@ local function run()
 		{ uid = "f-blade", itemId = "tide_blade", count = 1 },
 	}))
 
-	local mainWeaponSlot = findChild(slotCanvas, "EquipSlot_MainWeapon")
-	local gem1Slot = findChild(slotCanvas, "EquipSlot_Gem1")
-	check(mainWeaponSlot.Visible == true and gem1Slot.Visible == false, "equipment page must hide gem slots")
+	local mainWeaponSlot = findChild(eqSlotCanvas, "EquipSlot_MainWeapon")
+	local gem1Slot = findChild(gemSlotCanvas, "EquipSlot_Gem1")
+	check(mainWeaponSlot ~= nil and findChild(eqSlotCanvas, "EquipSlot_Gem1") == nil, "equipment canvas holds gear")
+	check(gem1Slot ~= nil and findChild(gemSlotCanvas, "EquipSlot_MainWeapon") == nil, "gem canvas holds gems")
 	check(
 		findChild(mainWeaponSlot, "NameLabel").Text == "อาวุธหลัก",
 		"empty slot must show Thai slot name"
 	)
 
-	local artifact = findChild(slotCanvas, "EquipSlot_Artifact1")
+	local artifact = findChild(eqSlotCanvas, "EquipSlot_Artifact1")
 	local name, sub = findChild(artifact, "NameLabel"), findChild(artifact, "SubLabel")
 	check(sub.Text == "แม่น +1\nหลบ +1" and sub.Size.yo >= 20)
 	check(name.Position.yo + name.Size.yo <= sub.Position.yo, "stats overlap name")
 	artifact.Activated:Fire()
 	check(string.find(eqDetailInfo.Text, "แม่นยำ +1 · หลบหลีก +1", 1, true) ~= nil)
 
-	tabGems.Activated:Fire()
-	check(findChild(findChild(slotCanvas, "EquipSlot_Gem3"), "SubLabel").Text == "แม่น +2")
-	check(findChild(findChild(slotCanvas, "EquipSlot_Gem4"), "SubLabel").Text == "หลบ +2")
-	check(eqCtrl:GetPage() == "gems")
-	check(mainWeaponSlot.Visible == false and gem1Slot.Visible == true, "gem page must show gem slots")
+	openGemBtn.Activated:Fire()
+	check(findChild(findChild(gemSlotCanvas, "EquipSlot_Gem3"), "SubLabel").Text == "แม่น +2")
+	check(findChild(findChild(gemSlotCanvas, "EquipSlot_Gem4"), "SubLabel").Text == "หลบ +2")
+	check(eqCtrl:GetOpenWindow() == "gems" and gemPanel.Visible == true and eqPanel.Visible == false)
 	check(
 		findChild(gem1Slot, "NameLabel").Text == "เจ็มสะเก็ดเพลิง",
 		"occupied gem slot must show item name"
 	)
-	check(apLbl.Text == "AP +1" and dpLbl.Text == "DP +1", "gem summary must sum AP/DP from Items")
+	check(gemApLbl.Text == "AP +1" and gemDpLbl.Text == "DP +1", "gem summary must sum AP/DP from Items")
 	check(
-		accLbl.Text == "ความแม่นยำ +2" and evaLbl.Text == "หลบหลีก +2",
+		gemAccLbl.Text == "ความแม่นยำ +2" and gemEvaLbl.Text == "หลบหลีก +2",
 		"gem summary must sum ACC/EVA from Items"
 	)
 
-	tabEq.Activated:Fire()
-	check(eqCtrl:GetPage() == "equipment")
+	openEqBtn.Activated:Fire()
+	check(eqCtrl:GetOpenWindow() == "equipment" and eqPanel.Visible == true and gemPanel.Visible == false)
 
 	-- 4) ปุ่ม "ใส่" ในกระเป๋าส่วนตัว + ค่าสถานะ + กันขยับปุ่มทิ้ง + ไม่ใช่อุปกรณ์/อยู่แฟมิลี่ไม่มีปุ่ม
 	invCtrl:SetActiveTab("personal")
@@ -705,7 +754,7 @@ local function run()
 	)
 
 	-- ผู้เล่นแตะเลือกช่อง Ring2 ไว้ -> กดใส่แหวนต้องลง Ring2 แต่กดใส่หมวกต้องลง Helmet (ชนิดไม่ตรง Ring2)
-	local ring2Slot = findChild(slotCanvas, "EquipSlot_Ring2")
+	local ring2Slot = findChild(eqSlotCanvas, "EquipSlot_Ring2")
 	ring2Slot.Activated:Fire()
 	check(eqCtrl:GetSelectedSlot() == "Ring2")
 	invCtrl:SelectUid("u-ring3")
@@ -809,8 +858,7 @@ local function run()
 
 	-- จอกว้าง: เลือก Gem1 ครั้งเดียว เจ็มถัดไปต้องลงช่องว่างแม้แผงยังเปิด
 	invCtrl:UpdateLayoutForViewport(1280, 720)
-	eqCtrl:SetOpen(true)
-	tabGems.Activated:Fire()
+	eqCtrl:SetWindow("gems")
 	local firstGem = { uid = "g1", itemId = "ember_gem", count = 1 }
 	local secondGem = { uid = "g2", itemId = "cliff_gem", count = 1 }
 	ctx.invSnapshotSignal:Fire(makeInvSnap({ firstGem, secondGem }, {}))

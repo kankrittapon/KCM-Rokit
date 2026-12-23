@@ -30,6 +30,7 @@ export type RemoteKey =
 	| "LootNotice"
 	| "RespawnOptions"
 	| "RespawnChooseIntent"
+	| "CloseOnHitIntent"
 	| "StatsSnapshot"
 export type RemoteMap = { [RemoteKey]: RemoteEvent }
 
@@ -52,6 +53,7 @@ local Names: { [RemoteKey]: string } = {
 	LootNotice = "Loot:Notice",
 	RespawnOptions = "Respawn:Options",
 	RespawnChooseIntent = "Respawn:ChooseIntent",
+	CloseOnHitIntent = "Settings:CloseOnHitIntent",
 	StatsSnapshot = "Stats:Snapshot",
 }
 
@@ -74,6 +76,7 @@ local KEY_ORDER: { RemoteKey } = {
 	"LootNotice",
 	"RespawnOptions",
 	"RespawnChooseIntent",
+	"CloseOnHitIntent",
 	"StatsSnapshot",
 }
 

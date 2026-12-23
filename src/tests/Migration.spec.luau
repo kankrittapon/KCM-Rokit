@@ -17,6 +17,7 @@ function suite.run()
 	local result = migrator:Migrate({}, now)
 	check(result.schemaVersion == 4 and result.createdAt == now and result.lastSeenAt == now)
 	check(next(result.equipped) == nil)
+	check(result.closeOnHit == true)
 	check(
 		result.level == 1
 			and result.exp == 0
@@ -29,6 +30,15 @@ function suite.run()
 	check(type(result.inventory) == "table" and type(result.storage) == "table")
 	check(type(result.family) == "table" and type(result.enchant) == "table")
 	check(type(result.pets) == "table" and type(result.fairy) == "table")
+
+	-- closeOnHit: v3/v4 ที่ไม่มี field หรือค่าไม่ใช่ boolean → ได้ true · false/true ที่ถูกต้องคงเดิม
+	check(migrator:Migrate({ schemaVersion = 3, level = 5 }, now).closeOnHit == true)
+	check(migrator:Migrate({ schemaVersion = 4, level = 5 }, now).closeOnHit == true)
+	check(migrator:Migrate({ schemaVersion = 4, closeOnHit = "false" }, now).closeOnHit == true)
+	check(migrator:Migrate({ schemaVersion = 4, closeOnHit = 0 }, now).closeOnHit == true)
+	check(migrator:Migrate({ schemaVersion = 4, closeOnHit = {} }, now).closeOnHit == true)
+	check(migrator:Migrate({ schemaVersion = 4, closeOnHit = false }, now).closeOnHit == false)
+	check(migrator:Migrate({ schemaVersion = 4, closeOnHit = true }, now).closeOnHit == true)
 
 	-- NaN / ±inf ต้องไม่หลุดเข้า level/exp/skillPointsSpent/gold/travelerCoins/karma/stats
 	local nan = 0 / 0
