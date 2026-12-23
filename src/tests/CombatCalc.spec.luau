@@ -36,6 +36,10 @@ function suite.run()
 	check(Balance.Stats.hitChance(100, 100) == 85)
 	check(Balance.Stats.hitChance(200, 100) == 100)
 	check(Balance.Stats.hitChance(0, 1000) == 50)
+	-- Accuracy พื้นฐาน 60: EVA 0 = 100%, EVA 20 = 95%
+	check(Balance.Character.BASE_ACCURACY == 60)
+	check(Balance.Stats.hitChance(60, 0) == 100)
+	check(Balance.Stats.hitChance(60, 20) == 95)
 
 	local attacker = {
 		ap = 300,

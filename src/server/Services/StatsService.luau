@@ -82,6 +82,7 @@ type RuntimeState = {
 export type RuntimeSnapshot = {
 	level: number,
 	exp: number,
+	skillPoints: number,
 	maxHp: number,
 	maxMp: number,
 	maxStamina: number,
@@ -362,9 +363,13 @@ function StatsService:GetState(player: Player): RuntimeSnapshot?
 		return nil
 	end
 
+	local availableSkillPoints =
+		math.max(0, (state.data.level - 1) * Balance.Character.SKILL_POINTS_PER_LEVEL - state.data.skillPointsSpent)
+
 	return {
 		level = state.data.level,
 		exp = state.data.exp,
+		skillPoints = availableSkillPoints,
 		maxHp = state.derived.maxHp,
 		maxMp = state.derived.maxMp,
 		maxStamina = state.derived.maxStamina,

@@ -106,13 +106,14 @@ local DODGE_DURATION = 0.25 -- วินาที
 -- Base Character Stats (docs/BALANCE.md §2.1.6) — ค่าต่อสู้พื้นฐานเป็น PLACEHOLDER ปรับได้
 local BASE_AP = 25
 local BASE_DP = 10
-local BASE_ACCURACY = 100
+local BASE_ACCURACY = 60
 local BASE_EVASION = 0
 local BASE_CRIT_SCORE = 25
 local BASE_CRIT_DAMAGE_BONUS = 0
 local BASIC_ATTACK_RANGE = 10
 local BASIC_ATTACK_COOLDOWN = 0.6
 local BASE_KARMA = 0
+local SKILL_POINTS_PER_LEVEL = 0 -- PLACEHOLDER ผู้ใช้จะกำหนดเลขเองภายหลัง
 
 -- Combat (docs/BALANCE.md §2.2)
 local TARGET_DP_MITIGATION = 0.65
@@ -227,6 +228,7 @@ local Balance = {
 		BASIC_ATTACK_RANGE = BASIC_ATTACK_RANGE,
 		BASIC_ATTACK_COOLDOWN = BASIC_ATTACK_COOLDOWN,
 		BASE_KARMA = BASE_KARMA,
+		SKILL_POINTS_PER_LEVEL = SKILL_POINTS_PER_LEVEL,
 	},
 
 	Combat = {

@@ -289,16 +289,21 @@ function suite.run()
 	local revertedHp = statsService:GetState(player)
 	check(revertedHp.maxHp == beforeHp.maxHp and revertedHp.currentHp == beforeHp.currentHp)
 
-	-- 6b) บัฟ AP +100% ผ่าน StatModifiers → Derived และ Snapshot สะท้อนค่าต่อสู้ + karma ครบ
+	-- 6b) บัฟ AP +100% ผ่าน StatModifiers → Derived และ Snapshot สะท้อนค่าต่อสู้ + karma + skillPoints ครบ
 	local baseSnap = statsService:GetState(player)
 	check(
 		baseSnap.ap == Balance.Character.BASE_AP
 			and baseSnap.dp == Balance.Character.BASE_DP
-			and baseSnap.accuracy == Balance.Character.BASE_ACCURACY
+			and baseSnap.accuracy == 60
 			and baseSnap.evasion == Balance.Character.BASE_EVASION
 			and baseSnap.critScore == Balance.Character.BASE_CRIT_SCORE
 			and baseSnap.karma == Balance.Character.BASE_KARMA
+			and baseSnap.skillPoints == 0
 	)
+	-- skillPoints คำนวณไม่ติดลบแม้ skillPointsSpent เกินแต้มที่ได้รับ
+	profile.skillPointsSpent = 5
+	check(statsService:GetState(player).skillPoints == 0)
+	profile.skillPointsSpent = 0
 	check(statsService:AddModifier(player, { id = "ap_double", stat = "ap", kind = "mul", value = 2.0 }))
 	check(statsService:GetDerivedStats(player).ap == Balance.Character.BASE_AP * 2)
 	check(statsService:GetState(player).ap == Balance.Character.BASE_AP * 2)

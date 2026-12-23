@@ -310,6 +310,7 @@ function suite.run()
 	local standingSnapshot = RemoteProtocol.EncodeSnapshot({
 		level = 1,
 		exp = 0,
+		skillPoints = 0,
 		maxHp = 1035,
 		maxMp = 310,
 		maxStamina = 1020,
@@ -324,7 +325,7 @@ function suite.run()
 		moveSpeed = 16,
 		ap = 25,
 		dp = 10,
-		accuracy = 100,
+		accuracy = 60,
 		evasion = 0,
 		critScore = 25,
 		karma = 0,

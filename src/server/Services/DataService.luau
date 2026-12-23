@@ -46,7 +46,14 @@ type Session = {
 }
 
 -- Migration idempotent: key = schemaVersion เดิม -> คืนข้อมูลเวอร์ชันใหม่
-local MIGRATIONS: { [number]: (any) -> any } = {}
+local MIGRATIONS: { [number]: (any) -> any } = {
+	[1] = function(data: any): any
+		if data.skillPointsSpent == nil then
+			data.skillPointsSpent = 0
+		end
+		return data
+	end,
+}
 local profileMigrator = ProfileMigrateModule.new(Balance, PlayerData, MIGRATIONS)
 
 local DataService = {

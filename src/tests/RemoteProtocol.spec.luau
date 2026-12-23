@@ -10,6 +10,7 @@ local function makeSnapshot()
 	return {
 		level = 5,
 		exp = 120,
+		skillPoints = 0,
 		maxHp = 1260,
 		maxMp = 380,
 		maxStamina = 1080,
@@ -24,7 +25,7 @@ local function makeSnapshot()
 		moveSpeed = 24,
 		ap = 25,
 		dp = 10,
-		accuracy = 100,
+		accuracy = 60,
 		evasion = 0,
 		critScore = 25,
 		karma = 0,
@@ -38,7 +39,7 @@ local suite = {}
 
 function suite.run()
 	local v = RemoteProtocol.PAYLOAD_VERSION
-	check(v == 4)
+	check(v == 5)
 	check(Balance.Net.SNAPSHOT_INTERVAL_SECONDS > 0)
 
 	-- SprintIntent: payload ถูกต้อง
@@ -206,6 +207,9 @@ function suite.run()
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
 	changed = makeSnapshot()
 	changed.ap = 50
+	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
+	changed = makeSnapshot()
+	changed.skillPoints = 3
 	check(RemoteProtocol.SnapshotChanged(makeSnapshot(), changed) == true)
 end
 

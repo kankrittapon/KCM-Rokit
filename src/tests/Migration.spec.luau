@@ -15,34 +15,54 @@ function suite.run()
 
 	-- profile ใหม่ (raw = {}) → ได้ default ครบ
 	local result = migrator:Migrate({}, now)
-	check(result.schemaVersion == 1 and result.createdAt == now and result.lastSeenAt == now)
-	check(result.level == 1 and result.exp == 0 and result.gold == 0 and result.karma == 0)
+	check(result.schemaVersion == 2 and result.createdAt == now and result.lastSeenAt == now)
+	check(
+		result.level == 1
+			and result.exp == 0
+			and result.skillPointsSpent == 0
+			and result.gold == 0
+			and result.karma == 0
+	)
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
 	check(type(result.inventory) == "table" and type(result.storage) == "table")
 	check(type(result.family) == "table" and type(result.enchant) == "table")
 	check(type(result.pets) == "table" and type(result.fairy) == "table")
 
-	-- NaN / ±inf ต้องไม่หลุดเข้า level/exp/gold/karma/stats
+	-- NaN / ±inf ต้องไม่หลุดเข้า level/exp/skillPointsSpent/gold/karma/stats
 	local nan = 0 / 0
 	result = migrator:Migrate({
 		level = nan,
 		exp = nan,
+		skillPointsSpent = nan,
 		gold = nan,
 		karma = nan,
 		stats = { health = nan, breath = nan, strength = nan },
 	}, now)
-	check(result.level == 1 and result.exp == 0 and result.gold == 0 and result.karma == 0)
+	check(
+		result.level == 1
+			and result.exp == 0
+			and result.skillPointsSpent == 0
+			and result.gold == 0
+			and result.karma == 0
+	)
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
 
 	result = migrator:Migrate({
 		level = math.huge,
 		exp = math.huge,
+		skillPointsSpent = -5,
 		gold = -math.huge,
 		karma = math.huge,
 		stats = { health = math.huge, breath = -math.huge, strength = "bad" },
 	}, now)
 	-- ±inf ถือเป็นข้อมูลเสีย → ใช้ค่า default (level = 1) ไม่ใช่ clamp เป็นค่าสูงสุด
-	check(result.level == 1 and result.exp == 0 and result.gold == 0 and result.karma == 0)
+	check(
+		result.level == 1
+			and result.exp == 0
+			and result.skillPointsSpent == 0
+			and result.gold == 0
+			and result.karma == 0
+	)
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
 
 	-- ค่าปกติต้องคงเดิม (ปัดเศษ integer fields ตามเดิม)
@@ -84,11 +104,11 @@ function suite.run()
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
 	check(type(result.inventory) == "table" and type(result.storage) == "table")
 
-	-- schemaVersion เสีย (NaN/ต่ำกว่า 1) → ถือเป็น 1
+	-- schemaVersion เสีย (NaN/ต่ำกว่า 1) → migrate ขึ้นมาเป็น schemaVersion ปัจจุบัน (2)
 	result = migrator:Migrate({ schemaVersion = nan, level = 3 }, now)
-	check(result.schemaVersion == 1 and result.level == 3)
-	result = migrator:Migrate({ schemaVersion = 0, level = 3 }, now)
-	check(result.schemaVersion == 1 and result.level == 3)
+	check(result.schemaVersion == 2 and result.level == 3 and result.skillPointsSpent == 0)
+	result = migrator:Migrate({ schemaVersion = 0, level = 3, skillPointsSpent = 4.9 }, now)
+	check(result.schemaVersion == 2 and result.level == 3 and result.skillPointsSpent == 4)
 
 	-- createdAt เดิมต้องไม่ถูกเขียนทับ
 	result = migrator:Migrate({ createdAt = 111 }, now)
@@ -96,7 +116,7 @@ function suite.run()
 
 	-- future schemaVersion → error
 	check(not pcall(function()
-		migrator:Migrate({ schemaVersion = 2 }, now)
+		migrator:Migrate({ schemaVersion = 3 }, now)
 	end))
 	check(not pcall(function()
 		migrator:Migrate("not a table", now)

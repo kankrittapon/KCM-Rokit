@@ -17,6 +17,7 @@ export type PlayerData = {
 	lastSeenAt: number,
 	level: number,
 	exp: number,
+	skillPointsSpent: number,
 	stats: SecondaryStats,
 	karma: number,
 	gold: number,
@@ -30,7 +31,7 @@ export type PlayerData = {
 
 local PlayerData = {}
 
-PlayerData.SCHEMA_VERSION = 1
+PlayerData.SCHEMA_VERSION = 2
 
 function PlayerData.CreateDefault(now: number): PlayerData
 	return {
@@ -39,6 +40,7 @@ function PlayerData.CreateDefault(now: number): PlayerData
 		lastSeenAt = now,
 		level = 1,
 		exp = 0,
+		skillPointsSpent = 0,
 		stats = {
 			health = 1,
 			breath = 1,

@@ -76,6 +76,7 @@ function ProfileMigrate.new(balance: any, playerData: any, migrations: { [number
 		-- sanitize ค่าหลักไม่ให้หลุดช่วง (ข้อมูลเก่าหรือข้อมูลเสีย) — NaN/inf ต้องไม่หลุดเข้าไป
 		data.level = math.clamp(sanitizeInteger(data.level, 1), 1, balance.MAX_LEVEL)
 		data.exp = math.max(0, sanitizeInteger(data.exp, 0))
+		data.skillPointsSpent = math.max(0, sanitizeInteger(data.skillPointsSpent, 0))
 		data.gold = math.max(0, sanitizeInteger(data.gold, 0))
 		local baseKarma = if type(balance.Character) == "table"
 				and type(balance.Character.BASE_KARMA) == "number"

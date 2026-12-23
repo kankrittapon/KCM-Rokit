@@ -12,7 +12,7 @@ local DodgeMath = require("../Util/DodgeMath")
 
 local RemoteProtocol = {}
 
-RemoteProtocol.PAYLOAD_VERSION = 4
+RemoteProtocol.PAYLOAD_VERSION = 5
 
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
@@ -57,6 +57,7 @@ export type HitResultData = {
 export type Snapshot = {
 	level: number,
 	exp: number,
+	skillPoints: number,
 	maxHp: number,
 	maxMp: number,
 	maxStamina: number,
@@ -84,6 +85,7 @@ export type Snapshot = {
 local SNAPSHOT_SCHEMA: { [string]: string } = {
 	level = "number",
 	exp = "number",
+	skillPoints = "number",
 	maxHp = "number",
 	maxMp = "number",
 	maxStamina = "number",

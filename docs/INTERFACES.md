@@ -151,7 +151,7 @@ StatsService:RemoveModifier(player: Player, id: string): boolean
 
 ```lua
 {
-	level: number, exp: number,
+	level: number, exp: number, skillPoints: number,
 	maxHp: number, maxMp: number, maxStamina: number, maxWeight: number,
 	currentHp: number, currentMp: number, currentStamina: number,
 	exhausted: boolean, sprinting: boolean, crouching: boolean, attacking: boolean,
@@ -233,7 +233,7 @@ MonsterService:GetAverageTickMs(): number
 | Module | หน้าที่ |
 |---|---|
 | `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
-| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 4` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `EncodeDodgeApproved(direction, style)`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
+| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 5` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `EncodeDodgeApproved(direction, style)`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
 | `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
 - Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
@@ -291,9 +291,9 @@ MonsterService:GetAverageTickMs(): number
 | `CrouchIntent` | `Movement:CrouchIntent` | RE | C→S | `{ v = 3, crouching = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `crouching` — `v == 3`, `crouching` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `crouching == false`) → `StatsService:SetCrouching(player, crouching)` |
 | `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 3, direction = "Forward" \| "Back" \| "Left" \| "Right" }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v`, `direction` — `v == 3`, `direction` เป็น enum 4 ทิศ · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` (สำเร็จ → Server เลือก `style` เองแล้วส่ง `DodgeApproved`) |
 | `DodgeApproved` | `Movement:DodgeApproved` | RE | S→C | `{ v = 3, direction = "Forward" \| "Back" \| "Left" \| "Right", style = "Step" \| "Roll" }` | ส่งเฉพาะเมื่อ `ConsumeStamina("Dodge")` สำเร็จ · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeDodgeApproved` ก่อนเคลื่อนที่ด้วย `LinearVelocity` (`"Roll"` เมื่อนั่งย่อ, `"Step"` เมื่อยืน — payload เสีย = ignore) |
-| `BasicAttackIntent` | `Combat:BasicAttackIntent` | RE | C→S | `{ v = 4, targetId = string }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `targetId` — `v == 4`, `targetId` เป็น string 1..64 ตัวอักษร · loaded · rate limit → `MonsterService:HandlePlayerBasicAttack` (ตรวจเป้ามีจริง, ยังไม่ตาย, ระยะ, คูลดาวน์) |
-| `HitResult` | `Combat:HitResult` | RE | S→C | `{ v = 4, attackerId, targetId, damage, crit, miss }` | broadcast เมื่อเกิดการโจมตี (`FireAllClients` ใน core v1) | Client ตรวจด้วย `RemoteProtocol.DecodeHitResult` ก่อนแสดงตัวเลขดาเมจลอย (payload เสีย = ignore) |
-| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 4, level, exp, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
+| `BasicAttackIntent` | `Combat:BasicAttackIntent` | RE | C→S | `{ v = 5, targetId = string }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `targetId` — `v == 5`, `targetId` เป็น string 1..64 ตัวอักษร · loaded · rate limit → `MonsterService:HandlePlayerBasicAttack` (ตรวจเป้ามีจริง, ยังไม่ตาย, ระยะ, คูลดาวน์) |
+| `HitResult` | `Combat:HitResult` | RE | S→C | `{ v = 5, attackerId, targetId, damage, crit, miss }` | broadcast เมื่อเกิดการโจมตี (`FireAllClients` ใน core v1) | Client ตรวจด้วย `RemoteProtocol.DecodeHitResult` ก่อนแสดงตัวเลขดาเมจลอย (payload เสีย = ignore) |
+| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 5, level, exp, skillPoints, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
 
 > client ส่งได้เฉพาะ intent — ไม่มีตัวเลขใด ๆ จาก client ใน payload เหล่านี้ · reject = ไม่ตอบกลับ + log ฝั่ง Server เท่านั้น
 > ตรวจตามลำดับ: validate payload → loaded (`GetState ~= nil`) → rate limit → เรียก `StatsService`
@@ -313,8 +313,8 @@ MonsterService:GetAverageTickMs(): number
 
 ## 4. Data Schema (PlayerData profile)
 
-> Schema ของ `DataService` — **มีโค้ดแล้วใน `src/shared/Types/PlayerData.luau`** (`SCHEMA_VERSION = 1`)
-> ค่า HP / MP / Stamina ปัจจุบันและค่า max **ไม่เก็บใน profile** — คำนวณจาก `level` + `stats` ผ่าน `StatsService`/`StatsCalc`
+> Schema ของ `DataService` — **มีโค้ดแล้วใน `src/shared/Types/PlayerData.luau`** (`SCHEMA_VERSION = 2`)
+> ค่า HP / MP / Stamina ปัจจุบัน, ค่า max และ `skillPoints` คงเหลือ **ไม่เก็บใน profile** — คำนวณจาก `level` + `stats` + `skillPointsSpent` ผ่าน `StatsService`/`StatsCalc`
 
 ```lua
 export type SecondaryStats = {
@@ -324,11 +324,12 @@ export type SecondaryStats = {
 }
 
 export type PlayerData = {
-	schemaVersion: number,     -- เริ่มที่ 1 — ต้อง bump ทุกครั้งที่แก้ schema
+	schemaVersion: number,     -- ปัจจุบัน = 2 (v1→v2 เพิ่ม skillPointsSpent) — ต้อง bump ทุกครั้งที่แก้ schema
 	createdAt: number,
 	lastSeenAt: number,
 	level: number,             -- 1..70 (BALANCE §1)
 	exp: number,               -- 0..expToNext(level)-1 (Lv.70 = 0)
+	skillPointsSpent: number,  -- integer >= 0 (แต้มที่ใช้ไป; คงเหลือคำนวณจาก level และ SKILL_POINTS_PER_LEVEL)
 	stats: SecondaryStats,     -- ค่าเสริมเท่านั้น (BALANCE §2.1.2)
 	karma: number,
 	gold: number,              -- integer เท่านั้น (AGENT §7)

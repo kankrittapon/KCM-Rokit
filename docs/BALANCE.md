@@ -182,10 +182,11 @@ HitChance(%) = math.clamp(85 + (Accuracy - Evasion) * 0.25, 50, 100) -- base 85,
 | รายการ | ค่า | สถานะ | หมายเหตุ |
 |---|---|---|---|
 | `BASE_AP` / `BASE_DP` | 25 / 10 | PLACEHOLDER | พลังโจมตี/ป้องกันพื้นฐานก่อนสวมใส่อุปกรณ์ |
-| `BASE_ACCURACY` / `BASE_EVASION` | 100 / 0 | PLACEHOLDER | ใช้ในสูตร Hit Chance (§2.1.3) |
+| `BASE_ACCURACY` / `BASE_EVASION` | 60 / 0 | PLACEHOLDER | ใช้ในสูตร Hit Chance (§2.1.3) — ACC 60 ทำให้ EVA ต่ำเริ่มมีผล (EVA 0 = 100%, EVA 20 = 95%) · `Monsters.GLOBAL.DEFAULT_ACCURACY = 60` |
 | `BASE_CRIT_SCORE` / `BASE_CRIT_DAMAGE_BONUS` | 25 / 0 | PLACEHOLDER | ใช้ในสูตร Crit Rate / Crit Multiplier (§2.1.3, §2.2.3) |
 | `BASIC_ATTACK_RANGE` / `BASIC_ATTACK_COOLDOWN` | 10 studs / 0.6s | PLACEHOLDER | ระยะและคูลดาวน์การโจมตีพื้นฐานของผู้เล่น |
 | `BASE_KARMA` | 0 | PLACEHOLDER | เก็บใน `PlayerData.karma` (ยังไม่ทำระบบ PK — ดู `docs/BACKLOG.md`) |
+| `SKILL_POINTS_PER_LEVEL` | 0 | PLACEHOLDER | โครง Skill Point: แต้มคงเหลือคำนวณจาก `max(0, (level - 1) * SKILL_POINTS_PER_LEVEL - skillPointsSpent)` — ผู้ใช้จะกำหนดเลขเองภายหลัง |
 
 ### 2.2 ดาเมจ, Gear Score และ Critical — LOCKED (v0.5)
 
