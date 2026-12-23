@@ -297,17 +297,26 @@ function suite.run()
 	end)
 	check(#dOne == 1 and dOne[1].itemId == "always_drop")
 
-	-- 2) ตารางจริงของ MiniBoss: hide 100% (5), fang 50% (1), core 30% (1)
-	local rolls = { 0.50, 0.30 }
+	-- 2) ตารางจริงของ MiniBoss: hide 100% (5), fang 50% (1), core 30% (1), enchant_stone 50% (2) (ต่อท้าย ห้ามสลับลำดับเดิม)
+	local normalTable = ItemsConfig.LOOT_TABLES.Melee
+	check(
+		normalTable[1].itemId == "monster_hide"
+			and normalTable[2].itemId == "sharp_fang"
+			and normalTable[3].itemId == "enchant_stone"
+			and normalTable[3].chance == 0.03
+			and normalTable[3].count == 1
+	)
+	local rolls = { 0.50, 0.30, 0.50 }
 	local idx = 0
 	local bossAll = LootTable.Roll(ItemsConfig, "MiniBoss", function()
 		idx += 1
 		return rolls[idx]
 	end)
-	check(#bossAll == 3)
+	check(#bossAll == 4)
 	check(bossAll[1].itemId == "monster_hide" and bossAll[1].count == 5)
 	check(bossAll[2].itemId == "sharp_fang" and bossAll[2].count == 1)
 	check(bossAll[3].itemId == "guardian_core" and bossAll[3].count == 1)
+	check(bossAll[4].itemId == "enchant_stone" and bossAll[4].count == 2)
 
 	-- 3) ตีมอนที่ตายแล้วซ้ำต้องไม่ดรอปอีก
 	testDoubleKillNoDoubleLoot()

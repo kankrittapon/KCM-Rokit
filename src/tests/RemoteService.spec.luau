@@ -117,6 +117,21 @@ local function loadRemoteService()
 						return true, nil
 					end,
 				}
+			elseif name == "InventoryService" then
+				return {
+					MoveItem = function(_, _player: any, uid: string, _from: string, _to: string)
+						if uid == "missing" then
+							return false, "not_found"
+						end
+						return true, nil
+					end,
+					DiscardItem = function(_, _player: any, uid: string, _from: string)
+						if uid == "missing" then
+							return false, "not_found"
+						end
+						return true, nil
+					end,
+				}
 			end
 			error("unknown service: " .. name)
 		end,
@@ -127,6 +142,8 @@ local function loadRemoteService()
 	local dodgeSignal = makeSignal()
 	local basicAttackSignal = makeSignal()
 	local respawnChooseSignal = makeSignal()
+	local inventoryMoveSignal = makeSignal()
+	local inventoryDiscardSignal = makeSignal()
 	local playerRemovingSignal = makeSignal()
 
 	local remotesStub = {
@@ -138,6 +155,9 @@ local function loadRemoteService()
 			BasicAttackIntent = "Combat:BasicAttackIntent",
 			HitResult = "Combat:HitResult",
 			InventorySnapshot = "Inventory:Snapshot",
+			InventoryMoveIntent = "Inventory:MoveIntent",
+			InventoryDiscardIntent = "Inventory:DiscardIntent",
+			InventoryActionResult = "Inventory:ActionResult",
 			LootNotice = "Loot:Notice",
 			RespawnOptions = "Respawn:Options",
 			RespawnChooseIntent = "Respawn:ChooseIntent",
@@ -150,12 +170,15 @@ local function loadRemoteService()
 				DodgeIntent = { OnServerEvent = dodgeSignal },
 				BasicAttackIntent = { OnServerEvent = basicAttackSignal },
 				RespawnChooseIntent = { OnServerEvent = respawnChooseSignal },
+				InventoryMoveIntent = { OnServerEvent = inventoryMoveSignal },
+				InventoryDiscardIntent = { OnServerEvent = inventoryDiscardSignal },
 				HitResult = {
 					FireAllClients = function(_, payload: any)
 						table.insert(hitResultPayloads, payload)
 					end,
 				},
 				InventorySnapshot = { FireClient = function() end },
+				InventoryActionResult = { FireClient = function() end },
 				LootNotice = { FireClient = function() end },
 				RespawnOptions = { FireClient = function() end },
 				DodgeApproved = {
@@ -230,6 +253,8 @@ local function loadRemoteService()
 		dodgeSignal = dodgeSignal,
 		basicAttackSignal = basicAttackSignal,
 		respawnChooseSignal = respawnChooseSignal,
+		inventoryMoveSignal = inventoryMoveSignal,
+		inventoryDiscardSignal = inventoryDiscardSignal,
 		dodgeApprovedCalls = dodgeApprovedCalls,
 		hitResultPayloads = hitResultPayloads,
 		setAllowConsume = function(value: boolean)
@@ -305,6 +330,27 @@ function suite.run()
 	ctx.basicAttackSignal:Fire(player, RemoteProtocol.BuildBasicAttackIntent("missing"))
 	check(#ctx.warns == 4 and ctx.warns[4].fields.reason == "invalid_target")
 
+	-- 7b) InventoryMoveIntent / InventoryDiscardIntent: payload แปลกปลอมถูก reject + rate limit ทำงาน
+	ctx.inventoryMoveSignal:Fire(player, {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		uid = "u1",
+		from = "personal",
+		to = "family",
+		count = 5,
+	})
+	check(#ctx.warns == 5 and ctx.warns[5].fields.reason == "unexpected_field")
+
+	local moveCap = Balance.Net.RATE_LIMITS.INVENTORY_MOVE_INTENT.capacity
+	for _ = 1, moveCap do
+		ctx.inventoryMoveSignal:Fire(player, RemoteProtocol.BuildInventoryMoveIntent("u1", "personal", "family"))
+	end
+	check(#ctx.warns == 5)
+	ctx.inventoryMoveSignal:Fire(player, RemoteProtocol.BuildInventoryMoveIntent("u1", "personal", "family"))
+	check(#ctx.warns == 6 and ctx.warns[6].fields.reason == "rate_limited")
+
+	ctx.inventoryDiscardSignal:Fire(player, RemoteProtocol.BuildInventoryDiscardIntent("missing", "personal"))
+	check(#ctx.warns == 7 and ctx.warns[7].fields.reason == "not_found")
+
 	-- 8) BroadcastHitResult ส่งผ่าน HitResult:FireAllClients
 	ctx.service:BroadcastHitResult({
 		attackerId = "42",
@@ -319,7 +365,7 @@ function suite.run()
 
 	-- 9) RespawnChooseIntent: แอบส่งพิกัด → reject + log warn
 	ctx.respawnChooseSignal:Fire(player, { v = RemoteProtocol.PAYLOAD_VERSION, choice = "Village", x = 10 })
-	check(#ctx.warns == 5 and ctx.warns[5].fields.reason == "unexpected_field")
+	check(#ctx.warns == 8 and ctx.warns[8].fields.reason == "unexpected_field")
 end
 
 return suite

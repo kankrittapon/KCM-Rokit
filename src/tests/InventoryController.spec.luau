@@ -1,11 +1,15 @@
 --!strict
 --[[
-	InventoryController.spec — ทดสอบการผูกปุ่ม I ผ่าน ContextActionService (priority สูงกว่ากล้อง,
-	toggle เฉพาะ Begin, ไม่เปิดเมื่อโฟกัส TextBox/แชต, Unbind ตอน Stop) และ LayoutOrder ของแถวไอเทม
+	InventoryController.spec — ทดสอบ:
+	1) ผูกปุ่ม I ผ่าน ContextActionService (priority สูงกว่ากล้อง, Begin เท่านั้นที่ toggle, TextBox focus ไม่เปิด, Stop Unbind)
+	2) 3 แท็บ (ส่วนตัว / ตีบวก / แฟมิลี่), แสดงเงิน Gold มีคอมมา, แท็บตีบวกแสดง "ไม่จำกัด"
+	3) จำแท็บและช่องที่เลือกเมื่อ snapshot ใหม่มา · ถ้าของหายไปล้างการเลือกและการยืนยันทิ้ง (กันทิ้งผิดชิ้น)
+	4) ปุ่มย้าย/ทิ้งส่ง Remote ถูกต้อง (ทิ้งต้องยืนยัน 2 ขั้น) และใช้ slot pool ซ้ำไม่สร้างใหม่ทุก snapshot
 ]]
 
 local fs = require("@lune/fs")
 local ItemsConfig = require("../shared/Config/Items")
+local InventoryModel = require("../shared/Util/InventoryModel")
 local RemoteProtocol = require("../shared/Net/RemoteProtocol")
 
 local function check(condition: boolean, message: string?)
@@ -120,9 +124,10 @@ local EnumStub = {
 		SourceSansBold = "SourceSansBold",
 		SourceSansSemibold = "SourceSansSemibold",
 	},
-	TextXAlignment = { Left = "Left" },
+	TextXAlignment = { Left = "Left", Right = "Right" },
 	AutomaticSize = { Y = "Y" },
 	SortOrder = { LayoutOrder = "LayoutOrder" },
+	FillDirection = { Horizontal = "Horizontal" },
 }
 
 local function loadInventoryController()
@@ -134,9 +139,12 @@ local function loadInventoryController()
 	}? = nil
 	local unboundActions: { string } = {}
 	local focusedTextBox: any = nil
+	local movePayloads: { any } = {}
+	local discardPayloads: { any } = {}
 
 	local snapshotSignal = makeSignal()
 	local lootSignal = makeSignal()
+	local actionResultSignal = makeSignal()
 
 	local playerGui = makeInstance("PlayerGui")
 	playerGui.Name = "PlayerGui"
@@ -174,6 +182,20 @@ local function loadInventoryController()
 				return { OnClientEvent = snapshotSignal }
 			elseif key == "LootNotice" then
 				return { OnClientEvent = lootSignal }
+			elseif key == "InventoryActionResult" then
+				return { OnClientEvent = actionResultSignal }
+			elseif key == "InventoryMoveIntent" then
+				return {
+					FireServer = function(_, payload: any)
+						table.insert(movePayloads, payload)
+					end,
+				}
+			elseif key == "InventoryDiscardIntent" then
+				return {
+					FireServer = function(_, payload: any)
+						table.insert(discardPayloads, payload)
+					end,
+				}
 			end
 			error("unexpected remote: " .. tostring(key))
 		end,
@@ -231,6 +253,8 @@ local function loadInventoryController()
 			local path = target.path
 			if path == "ReplicatedStorage/Shared/Config/Items" then
 				return ItemsConfig
+			elseif path == "ReplicatedStorage/Shared/Util/InventoryModel" then
+				return InventoryModel
 			elseif path == "ReplicatedStorage/Shared/Net/Remotes" then
 				return RemotesStub
 			elseif path == "ReplicatedStorage/Shared/Net/RemoteProtocol" then
@@ -257,6 +281,9 @@ local function loadInventoryController()
 			end,
 			playerGui = playerGui,
 			snapshotSignal = snapshotSignal,
+			actionResultSignal = actionResultSignal,
+			movePayloads = movePayloads,
+			discardPayloads = discardPayloads,
 		}
 end
 
@@ -269,76 +296,131 @@ local function findChild(parent: any, name: string): any
 	return nil
 end
 
-local function run()
-	-- 1. BindActionAtPriority สูงกว่ากล้อง, toggle เฉพาะ Begin, End/Cancel ไม่ toggle, TextBox focus ไม่เปิด
-	do
-		local ctrl, ctx = loadInventoryController()
-		ctrl:Init()
-		ctrl:Start()
-
-		local action = ctx.getBoundAction()
-		check(action ~= nil, "Start must bind InventoryToggle via ContextActionService")
-		check(
-			action.priority > EnumStub.ContextActionPriority.Medium.Value,
-			"priority must be higher than camera zoom (Medium)"
-		)
-		check(action.key == EnumStub.KeyCode.I, "must bind KeyCode.I")
-
-		local gui = findChild(ctx.playerGui, "InventoryGui")
-		local panel = findChild(gui, "InventoryPanel")
-		check(panel.Visible == false, "panel starts closed")
-
-		-- Begin เปิดกระเป๋า และคืน Sink
-		local resBegin = action.fn(action.name, EnumStub.UserInputState.Begin, {})
-		check(resBegin == EnumStub.ContextActionResult.Sink, "Begin must return Sink")
-		check(panel.Visible == true, "Begin must open panel")
-
-		-- End ไม่ toggle และคืน Sink (กันกล้องซูมตอนปล่อยปุ่ม)
-		local resEnd = action.fn(action.name, EnumStub.UserInputState.End, {})
-		check(resEnd == EnumStub.ContextActionResult.Sink, "End must return Sink")
-		check(panel.Visible == true, "End must not toggle panel")
-
-		-- Cancel ไม่ toggle และคืน Pass
-		local resCancel = action.fn(action.name, EnumStub.UserInputState.Cancel, {})
-		check(resCancel == EnumStub.ContextActionResult.Pass, "Cancel must return Pass")
-		check(panel.Visible == true, "Cancel must not toggle panel")
-
-		-- เมื่อพิมพ์ในแชต (FocusedTextBox ~= nil) ต้องคืน Pass และไม่ toggle
-		ctx.setFocusedTextBox({})
-		local resChat = action.fn(action.name, EnumStub.UserInputState.Begin, {})
-		check(resChat == EnumStub.ContextActionResult.Pass, "focused TextBox must return Pass")
-		check(panel.Visible == true, "focused TextBox must not toggle panel")
-		ctx.setFocusedTextBox(nil)
-
-		-- Begin อีกรอบปิดกระเป๋า
-		action.fn(action.name, EnumStub.UserInputState.Begin, {})
-		check(panel.Visible == false, "second Begin must close panel")
-
-		-- 2. ตรวจ LayoutOrder ของแถวไอเทม
-		ctx.snapshotSignal:Fire(RemoteProtocol.EncodeInventorySnapshot({
-			items = {
-				{ uid = "u1", itemId = "monster_hide", count = 100 },
-				{ uid = "u2", itemId = "sharp_fang", count = 2 },
-				{ uid = "u3", itemId = "guardian_core", count = 1 },
-			},
-			usedSlots = 3,
+local function makeSnap(personalItems: { any }, enchantItems: { any }, familyItems: { any }, gold: number)
+	return RemoteProtocol.EncodeInventorySnapshot({
+		personal = {
+			items = personalItems,
+			usedSlots = #personalItems,
 			maxSlots = 50,
-			usedWeight = 114,
+			usedWeight = 10,
 			maxWeight = 515,
-		}))
-		local list = findChild(panel, "ItemList")
-		local row1 = findChild(list, "ItemRow_1")
-		local row2 = findChild(list, "ItemRow_2")
-		local row3 = findChild(list, "ItemRow_3")
-		check(row1 ~= nil and row1.LayoutOrder == 1, "ItemRow_1 must have LayoutOrder = 1")
-		check(row2 ~= nil and row2.LayoutOrder == 2, "ItemRow_2 must have LayoutOrder = 2")
-		check(row3 ~= nil and row3.LayoutOrder == 3, "ItemRow_3 must have LayoutOrder = 3")
+		},
+		enchant = {
+			items = enchantItems,
+			usedSlots = #enchantItems,
+			maxSlots = nil,
+			usedWeight = 2,
+			maxWeight = nil,
+		},
+		family = {
+			items = familyItems,
+			usedSlots = #familyItems,
+			maxSlots = 50,
+			usedWeight = 4,
+			maxWeight = 500,
+		},
+		gold = gold,
+	})
+end
 
-		-- 3. Stop ต้อง UnbindAction
-		ctrl:Stop()
-		check(ctx.getBoundAction() == nil, "Stop must unbind InventoryToggle")
-		check(table.find(ctx.unboundActions, action.name) ~= nil, "UnbindAction must be called with action name")
-	end
+local function run()
+	local ctrl, ctx = loadInventoryController()
+	ctrl:Init()
+	ctrl:Start()
+
+	-- 1) ปุ่ม I ผ่าน ContextActionService: Begin เท่านั้นที่ toggle, TextBox focus คืน Pass
+	local action = ctx.getBoundAction()
+	check(action ~= nil and action.priority > EnumStub.ContextActionPriority.Medium.Value)
+	check(action.key == EnumStub.KeyCode.I)
+
+	local gui = findChild(ctx.playerGui, "InventoryGui")
+	local panel = findChild(gui, "InventoryPanel")
+	check(panel.Visible == false)
+
+	check(action.fn(action.name, EnumStub.UserInputState.Begin, {}) == EnumStub.ContextActionResult.Sink)
+	check(panel.Visible == true)
+	check(action.fn(action.name, EnumStub.UserInputState.End, {}) == EnumStub.ContextActionResult.Sink)
+	check(panel.Visible == true)
+	check(action.fn(action.name, EnumStub.UserInputState.Cancel, {}) == EnumStub.ContextActionResult.Pass)
+	check(panel.Visible == true)
+
+	ctx.setFocusedTextBox({})
+	check(action.fn(action.name, EnumStub.UserInputState.Begin, {}) == EnumStub.ContextActionResult.Pass)
+	check(panel.Visible == true)
+	ctx.setFocusedTextBox(nil)
+
+	-- 2) Snapshot 3 กระเป๋า + เงิน Gold มีคอมมา + slot pool ไม่สร้างซ้ำ
+	ctx.snapshotSignal:Fire(
+		makeSnap(
+			{ { uid = "u1", itemId = "monster_hide", count = 10 }, { uid = "u2", itemId = "sharp_fang", count = 1 } },
+			{ { uid = "e1", itemId = "enchant_stone", count = 2 } },
+			{ { uid = "f1", itemId = "guardian_core", count = 1 } },
+			12345
+		)
+	)
+	local summaryRow = findChild(panel, "SummaryRow")
+	local goldLbl = findChild(summaryRow, "GoldLabel")
+	check(goldLbl.Text == "เงิน: 12,345 Gold")
+
+	local grid = findChild(panel, "ItemGrid")
+	local slot1Before = findChild(grid, "Slot_1")
+	check(slot1Before ~= nil and slot1Before.LayoutOrder == 1)
+
+	-- เลือก u1 แล้วกดทิ้งครั้งแรก (เข้าโหมดยืนยัน ยังไม่ยิง Remote)
+	ctrl:SelectUid("u1")
+	check(ctrl:GetSelectedUid() == "u1" and not ctrl:IsConfirmingDiscard())
+	ctrl:RequestDiscardSelected()
+	check(ctrl:IsConfirmingDiscard() and #ctx.discardPayloads == 0)
+
+	-- snapshot ใหม่ที่ u1 ยังอยู่: ต้องจำการเลือกไว้ และ reuse slot widget เดิม
+	ctx.snapshotSignal:Fire(
+		makeSnap(
+			{ { uid = "u1", itemId = "monster_hide", count = 12 }, { uid = "u2", itemId = "sharp_fang", count = 1 } },
+			{ { uid = "e1", itemId = "enchant_stone", count = 2 } },
+			{ { uid = "f1", itemId = "guardian_core", count = 1 } },
+			12345
+		)
+	)
+	check(ctrl:GetSelectedUid() == "u1" and ctrl:IsConfirmingDiscard())
+	check(findChild(grid, "Slot_1") == slot1Before, "slot pool must be reused across snapshots")
+
+	-- snapshot ใหม่ที่ u1 หายไปแล้ว: ต้องล้างทั้ง selectedUid และ confirmDiscard (ห้ามยืนยันทิ้งผิดชิ้น)
+	ctx.snapshotSignal:Fire(
+		makeSnap(
+			{ { uid = "u2", itemId = "sharp_fang", count = 1 } },
+			{ { uid = "e1", itemId = "enchant_stone", count = 2 } },
+			{ { uid = "f1", itemId = "guardian_core", count = 1 } },
+			12345
+		)
+	)
+	check(ctrl:GetSelectedUid() == nil and not ctrl:IsConfirmingDiscard())
+
+	-- กดย้าย u2 (ส่วนตัว → แฟมิลี่) และยืนยันทิ้ง 2 ขั้น
+	ctrl:SelectUid("u2")
+	ctrl:RequestMoveSelected()
+	check(#ctx.movePayloads == 1 and ctx.movePayloads[1].uid == "u2")
+	check(ctx.movePayloads[1].from == "personal" and ctx.movePayloads[1].to == "family")
+
+	ctrl:RequestDiscardSelected()
+	check(ctrl:IsConfirmingDiscard() and #ctx.discardPayloads == 0)
+	ctrl:RequestDiscardSelected()
+	check(not ctrl:IsConfirmingDiscard() and #ctx.discardPayloads == 1 and ctx.discardPayloads[1].uid == "u2")
+
+	-- แท็บตีบวกแสดง "ไม่จำกัด" และย้ายไม่ได้
+	ctrl:SetActiveTab("enchant")
+	check(ctrl:GetActiveTab() == "enchant")
+	local slotsLbl = findChild(summaryRow, "SlotsLabel")
+	local weightLbl = findChild(summaryRow, "WeightLabel")
+	check(string.find(slotsLbl.Text, "ไม่จำกัด", 1, true) ~= nil)
+	check(string.find(weightLbl.Text, "ไม่จำกัด", 1, true) ~= nil)
+	ctrl:SelectUid("e1")
+	ctrl:RequestMoveSelected()
+	check(#ctx.movePayloads == 1, "must not send move intent from enchant tab")
+
+	-- 3) Stop ต้อง UnbindAction
+	ctrl:Stop()
+	check(ctx.getBoundAction() == nil)
+	check(table.find(ctx.unboundActions, action.name) ~= nil)
 end
 
 return {

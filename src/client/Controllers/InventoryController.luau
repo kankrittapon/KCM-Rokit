@@ -1,9 +1,10 @@
 --!strict
 --[[
-	InventoryController — แสดงกระเป๋าตัวละคร (กด I หรือแตะปุ่มบนจอ) และแจ้งเตือนผลดรอป (docs/INTERFACES.md §2, §3.4)
+	InventoryController — กระเป๋า 3 แท็บแบบตาราง MMORPG + ย้าย/ทิ้งทั้งกอง + เงิน (docs/INTERFACES.md §2, §3.4)
 
-	- รับ Inventory:Snapshot และ Loot:Notice จาก Server เท่านั้น (ไม่มี Remote C→S ในรอบนี้)
-	- อ่านได้ทั้งจอคอมและมือถือ (มีปุ่มเปิดบนจอ + UISizeConstraint) — ไม่ทำ drag/drop
+	- กด I (ContextActionService priority สูงกว่ากล้อง) หรือแตะปุ่มบนจอเพื่อเปิด/ปิด
+	- แสดง 3 แท็บ: ไอเทมส่วนตัว | ไอเทมตีบวก | ไอเทมแฟมิลี่ พร้อมช่องว่าง แถบน้ำหนัก และเงิน (Gold)
+	- ใช้ pool ช่องซ้ำเมื่อ snapshot ใหม่มา ไม่สร้าง UI ใหม่ทั้งหมด และจำแท็บ/ช่องที่เลือกไว้
 ]]
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -13,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ItemsConfig = require(Shared:WaitForChild("Config"):WaitForChild("Items") :: ModuleScript)
+local InventoryModel = require(Shared:WaitForChild("Util"):WaitForChild("InventoryModel") :: ModuleScript)
 local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes") :: ModuleScript)
 local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemoteProtocol") :: ModuleScript)
 
@@ -20,6 +22,41 @@ local TOGGLE_ACTION_NAME = "InventoryToggle"
 local TOGGLE_KEY = Enum.KeyCode.I
 local TOGGLE_ACTION_PRIORITY = Enum.ContextActionPriority.High.Value
 local TOAST_DURATION_SECONDS = 3.0
+local MIN_ENCHANT_DISPLAY_SLOTS = 15
+
+local TAB_ORDER: { RemoteProtocol.BagName } = { "personal", "enchant", "family" }
+local TAB_LABELS: { [RemoteProtocol.BagName]: string } = {
+	personal = "ไอเทมส่วนตัว",
+	enchant = "ไอเทมตีบวก",
+	family = "ไอเทมแฟมิลี่",
+}
+local RARITY_LABELS: { [string]: string } = {
+	Common = "ทั่วไป",
+	Rare = "หายาก",
+	MiniBoss = "มินิบอส",
+}
+local RARITY_COLORS: { [string]: Color3 } = {
+	Common = Color3.fromRGB(130, 140, 155),
+	Rare = Color3.fromRGB(90, 165, 255),
+	MiniBoss = Color3.fromRGB(245, 195, 70),
+}
+local ACTION_ERROR_LABELS: { [string]: string } = {
+	inventory_full = "กระเป๋าปลายทางช่องเต็ม",
+	overweight = "กระเป๋าปลายทางน้ำหนักเกิน",
+	dead = "ไม่สามารถจัดการกระเป๋าได้ขณะตาย",
+	bag_not_allowed = "ไม่สามารถย้ายเข้า/ออกกระเป๋าตีบวกได้",
+	same_bag = "กระเป๋าต้นทางและปลายทางเดียวกัน",
+	not_found = "ไม่พบไอเทมในกระเป๋าแล้ว",
+	unknown_item = "ไอเทมไม่รู้จัก ไม่สามารถย้ายหรือทิ้งได้",
+	malformed_entry = "ข้อมูลไอเทมผิดปกติ ไม่สามารถย้ายหรือทิ้งได้",
+}
+
+type SlotWidget = {
+	button: TextButton,
+	nameLabel: TextLabel,
+	countLabel: TextLabel,
+	uid: string?,
+}
 
 local InventoryController = {
 	Name = "InventoryController",
@@ -27,28 +64,76 @@ local InventoryController = {
 
 local started = false
 local latestSnapshot: RemoteProtocol.InventorySnapshotData? = nil
+local activeTab: RemoteProtocol.BagName = "personal"
+local selectedUid: string? = nil
+local confirmDiscardUid: string? = nil
+
 local connections: { RBXScriptConnection } = {}
 local guiRoot: ScreenGui? = nil
 local panelFrame: Frame? = nil
-local summaryLabel: TextLabel? = nil
-local listFrame: ScrollingFrame? = nil
+local tabButtons: { [RemoteProtocol.BagName]: TextButton } = {}
+local slotsLabel: TextLabel? = nil
+local weightLabel: TextLabel? = nil
+local weightBarFill: Frame? = nil
+local goldLabel: TextLabel? = nil
+local gridFrame: ScrollingFrame? = nil
+local slotPool: { SlotWidget } = {}
+local detailInfoLabel: TextLabel? = nil
+local moveButton: TextButton? = nil
+local discardButton: TextButton? = nil
+local cancelDiscardButton: TextButton? = nil
 local toastLabel: TextLabel? = nil
 local toastToken = 0
 
+local function getItemDef(itemId: string): ItemsConfig.ItemDef?
+	return ItemsConfig.DEFINITIONS[itemId]
+end
+
 local function getItemDisplayName(itemId: string): string
-	local def = ItemsConfig.DEFINITIONS[itemId]
+	local def = getItemDef(itemId)
 	if def ~= nil then
 		return def.name
 	end
 	return itemId
 end
 
-local function getItemWeight(itemId: string, count: number): number
-	local def = ItemsConfig.DEFINITIONS[itemId]
-	if def == nil then
-		return 0
+local function getShortName(name: string): string
+	-- ตัดชื่อสั้นสำหรับช่องตารางโดยรองรับ UTF-8 ภาษาไทย
+	local count = 0
+	local lastEnd = #name
+	for pos, _ in utf8.codes(name) do
+		count += 1
+		if count == 7 then
+			lastEnd = pos - 1
+			break
+		end
 	end
-	return def.weight * count
+	if count >= 7 and lastEnd < #name then
+		return string.sub(name, 1, lastEnd) .. "…"
+	end
+	return name
+end
+
+local function getActiveBag(): RemoteProtocol.BagSnapshotPayload?
+	if latestSnapshot == nil then
+		return nil
+	end
+	return (latestSnapshot :: any)[activeTab]
+end
+
+local function findItemInBag(
+	bag: RemoteProtocol.BagSnapshotPayload?,
+	uid: string?
+): RemoteProtocol.InventoryItemPayload?
+	if bag == nil or uid == nil then
+		return nil
+	end
+	for _, item in bag.items do
+		if item.uid == uid then
+			return item
+		end
+	end
+	return nil
 end
 
 local function formatLootNotice(notice: RemoteProtocol.LootNoticeData): (string, boolean)
@@ -93,64 +178,223 @@ local function showToast(text: string, isWarning: boolean)
 	end)
 end
 
-local function renderInventory()
-	if summaryLabel == nil or listFrame == nil then
+local function createSlotWidget(index: number): SlotWidget
+	local btn = Instance.new("TextButton")
+	btn.Name = "Slot_" .. tostring(index)
+	btn.LayoutOrder = index
+	btn.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+	btn.BorderSizePixel = 2
+	btn.BorderColor3 = Color3.fromRGB(52, 56, 68)
+	btn.Text = ""
+	btn.AutoButtonColor = true
+	btn.Parent = gridFrame
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Name = "NameLabel"
+	nameLabel.Size = UDim2.new(1, -6, 0, 34)
+	nameLabel.Position = UDim2.fromOffset(3, 4)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.TextColor3 = Color3.fromRGB(238, 240, 248)
+	nameLabel.Font = Enum.Font.SourceSansSemibold
+	nameLabel.TextSize = 13
+	nameLabel.TextWrapped = true
+	nameLabel.Text = ""
+	nameLabel.Parent = btn
+
+	local countLabel = Instance.new("TextLabel")
+	countLabel.Name = "CountLabel"
+	countLabel.Size = UDim2.new(1, -6, 0, 18)
+	countLabel.Position = UDim2.new(0, 3, 1, -20)
+	countLabel.BackgroundTransparency = 1
+	countLabel.TextColor3 = Color3.fromRGB(245, 224, 150)
+	countLabel.Font = Enum.Font.SourceSansBold
+	countLabel.TextSize = 13
+	countLabel.TextXAlignment = Enum.TextXAlignment.Right
+	countLabel.Text = ""
+	countLabel.Parent = btn
+
+	local widget: SlotWidget = {
+		button = btn,
+		nameLabel = nameLabel,
+		countLabel = countLabel,
+		uid = nil,
+	}
+
+	table.insert(
+		connections,
+		btn.Activated:Connect(function()
+			InventoryController:SelectUid(widget.uid)
+		end)
+	)
+
+	return widget
+end
+
+local function ensureSlotPoolSize(targetCount: number)
+	if gridFrame == nil then
+		return
+	end
+	for i = #slotPool + 1, targetCount do
+		table.insert(slotPool, createSlotWidget(i))
+	end
+end
+
+local function renderDetailPanel()
+	if detailInfoLabel == nil or moveButton == nil or discardButton == nil or cancelDiscardButton == nil then
 		return
 	end
 
-	for _, child in listFrame:GetChildren() do
-		if child:IsA("TextLabel") then
-			child:Destroy()
+	local bag = getActiveBag()
+	local item = findItemInBag(bag, selectedUid)
+	if item == nil then
+		selectedUid = nil
+		confirmDiscardUid = nil
+		detailInfoLabel.Text = "แตะช่องไอเทมเพื่อดูรายละเอียด"
+		moveButton.Visible = false
+		discardButton.Visible = false
+		cancelDiscardButton.Visible = false
+		return
+	end
+
+	local def = getItemDef(item.itemId)
+	local fullName = if def ~= nil then def.name else item.itemId
+	local rarityText = if def ~= nil then (RARITY_LABELS[def.rarity] or def.rarity) else "ไม่รู้จัก"
+	local unitWeight = if def ~= nil then def.weight else 0
+	local totalWeight = unitWeight * item.count
+
+	detailInfoLabel.Text = string.format(
+		"%s [%s]  |  x%d  |  %d LT/ชิ้น (รวม %d LT)",
+		fullName,
+		rarityText,
+		item.count,
+		unitWeight,
+		totalWeight
+	)
+
+	-- ย้ายได้เฉพาะ ส่วนตัว <-> แฟมิลี่ และไม่ให้ย้ายไอเทมไม่รู้จัก
+	local canMove = def ~= nil and (activeTab == "personal" or activeTab == "family")
+	moveButton.Visible = canMove
+	if activeTab == "personal" then
+		moveButton.Text = "ย้ายไปแฟมิลี่"
+	elseif activeTab == "family" then
+		moveButton.Text = "ย้ายไปส่วนตัว"
+	end
+
+	local canDiscard = def ~= nil
+	discardButton.Visible = canDiscard
+	local isConfirming = confirmDiscardUid == item.uid
+	if isConfirming then
+		discardButton.Text = "ยืนยันทิ้ง?"
+		discardButton.BackgroundColor3 = Color3.fromRGB(165, 42, 42)
+		cancelDiscardButton.Visible = true
+	else
+		discardButton.Text = "ทิ้งทั้งกอง"
+		discardButton.BackgroundColor3 = Color3.fromRGB(92, 40, 44)
+		cancelDiscardButton.Visible = false
+	end
+end
+
+local function renderInventory()
+	if slotsLabel == nil or weightLabel == nil or weightBarFill == nil or goldLabel == nil or gridFrame == nil then
+		return
+	end
+
+	-- อัปเดตสีปุ่มแท็บ
+	for _, bagKey in TAB_ORDER do
+		local btn = tabButtons[bagKey]
+		if btn ~= nil then
+			local isActive = bagKey == activeTab
+			btn.BackgroundColor3 = if isActive then Color3.fromRGB(58, 72, 102) else Color3.fromRGB(30, 34, 44)
+			btn.TextColor3 = if isActive then Color3.fromRGB(255, 240, 190) else Color3.fromRGB(195, 202, 216)
 		end
 	end
 
 	local snap = latestSnapshot
 	if snap == nil then
-		summaryLabel.Text = "กำลังโหลดกระเป๋า..."
+		slotsLabel.Text = "ช่อง: ..."
+		weightLabel.Text = "น้ำหนัก: กำลังโหลด..."
+		weightBarFill.Size = UDim2.fromScale(0, 1)
+		goldLabel.Text = "เงิน: 0 Gold"
+		renderDetailPanel()
 		return
 	end
 
-	summaryLabel.Text = string.format(
-		"ช่อง: %d/%d  |  น้ำหนัก: %d/%d LT",
-		snap.usedSlots,
-		snap.maxSlots,
-		math.floor(snap.usedWeight + 0.5),
-		math.floor(snap.maxWeight + 0.5)
-	)
+	goldLabel.Text = string.format("เงิน: %s Gold", InventoryModel.FormatGold(snap.gold))
 
-	if #snap.items == 0 then
-		local emptyRow = Instance.new("TextLabel")
-		emptyRow.Name = "EmptyRow"
-		emptyRow.Size = UDim2.new(1, -8, 0, 32)
-		emptyRow.BackgroundTransparency = 1
-		emptyRow.TextColor3 = Color3.fromRGB(185, 185, 195)
-		emptyRow.Font = Enum.Font.SourceSans
-		emptyRow.TextSize = 18
-		emptyRow.Text = "ยังไม่มีไอเทมในกระเป๋า"
-		emptyRow.Parent = listFrame
-		return
+	local bag = getActiveBag() :: RemoteProtocol.BagSnapshotPayload
+
+	-- ถ้าไอเทมที่เลือกอยู่หายไปจากแท็บนี้แล้ว ให้ล้างการเลือกและการยืนยันทิ้งทันที
+	if selectedUid ~= nil and findItemInBag(bag, selectedUid) == nil then
+		selectedUid = nil
+		confirmDiscardUid = nil
 	end
 
-	for index, item in ipairs(snap.items) do
-		local row = Instance.new("TextLabel")
-		row.Name = "ItemRow_" .. tostring(index)
-		row.LayoutOrder = index
-		row.Size = UDim2.new(1, -8, 0, 34)
-		row.BackgroundColor3 = Color3.fromRGB(36, 39, 48)
-		row.BackgroundTransparency = 0.2
-		row.BorderSizePixel = 0
-		row.TextColor3 = Color3.fromRGB(240, 242, 248)
-		row.Font = Enum.Font.SourceSansSemibold
-		row.TextSize = 17
-		row.TextXAlignment = Enum.TextXAlignment.Left
-		row.Text = string.format(
-			"  %s  x%d  (%d LT)",
-			getItemDisplayName(item.itemId),
-			item.count,
-			getItemWeight(item.itemId, item.count)
-		)
-		row.Parent = listFrame
+	if bag.maxSlots == nil then
+		slotsLabel.Text = string.format("ช่อง: %d (ไม่จำกัด)", bag.usedSlots)
+	else
+		slotsLabel.Text = string.format("ช่อง: %d/%d", bag.usedSlots, bag.maxSlots)
 	end
+
+	if bag.maxWeight == nil then
+		weightLabel.Text = "น้ำหนัก: ไม่จำกัด"
+		weightBarFill.Size = UDim2.fromScale(0, 1)
+		weightBarFill.BackgroundColor3 = Color3.fromRGB(90, 165, 255)
+	else
+		local usedW = math.floor(bag.usedWeight + 0.5)
+		local maxW = math.floor(bag.maxWeight + 0.5)
+		local ratio = if maxW > 0 then math.clamp(bag.usedWeight / bag.maxWeight, 0, 1) else 0
+		weightLabel.Text = string.format("น้ำหนัก: %d/%d LT", usedW, maxW)
+		weightBarFill.Size = UDim2.fromScale(ratio, 1)
+		if ratio >= 0.9 then
+			weightBarFill.BackgroundColor3 = Color3.fromRGB(220, 72, 72)
+		elseif ratio >= 0.75 then
+			weightBarFill.BackgroundColor3 = Color3.fromRGB(235, 180, 62)
+		else
+			weightBarFill.BackgroundColor3 = Color3.fromRGB(72, 185, 115)
+		end
+	end
+
+	local displaySlots = if bag.maxSlots ~= nil
+		then bag.maxSlots
+		else math.max(MIN_ENCHANT_DISPLAY_SLOTS, #bag.items + 5)
+
+	ensureSlotPoolSize(displaySlots)
+
+	for i = 1, #slotPool do
+		local widget = slotPool[i]
+		if i > displaySlots then
+			widget.button.Visible = false
+			widget.uid = nil
+		else
+			widget.button.Visible = true
+			widget.button.LayoutOrder = i
+			local item = bag.items[i]
+			if item ~= nil then
+				local def = getItemDef(item.itemId)
+				local fullName = if def ~= nil then def.name else item.itemId
+				local rarityColor = if def ~= nil
+					then (RARITY_COLORS[def.rarity] or Color3.fromRGB(130, 140, 155))
+					else Color3.fromRGB(160, 100, 100)
+				local isSelected = selectedUid == item.uid
+
+				widget.uid = item.uid
+				widget.nameLabel.Text = getShortName(fullName)
+				widget.countLabel.Text = "x" .. tostring(item.count)
+				widget.button.BackgroundColor3 = if isSelected
+					then Color3.fromRGB(52, 60, 80)
+					else Color3.fromRGB(36, 40, 52)
+				widget.button.BorderColor3 = if isSelected then Color3.fromRGB(255, 255, 255) else rarityColor
+			else
+				widget.uid = nil
+				widget.nameLabel.Text = ""
+				widget.countLabel.Text = ""
+				widget.button.BackgroundColor3 = Color3.fromRGB(20, 22, 29)
+				widget.button.BorderColor3 = Color3.fromRGB(42, 46, 56)
+			end
+		end
+	end
+
+	renderDetailPanel()
 end
 
 local function buildGui()
@@ -181,75 +425,254 @@ local function buildGui()
 	toggleBtn.Text = "กระเป๋า [I]"
 	toggleBtn.Parent = screenGui
 
-	-- หน้าต่างกระเป๋าแบบเรียบ (Responsive ทั้งมือถือและคอม)
+	-- หน้าต่างกระเป๋าแบบ Responsive (รองรับ 1280x720, 844x390, 375x812)
 	local panel = Instance.new("Frame")
 	panel.Name = "InventoryPanel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromScale(0.86, 0.72)
+	panel.Size = UDim2.fromScale(0.92, 0.84)
 	panel.BackgroundColor3 = Color3.fromRGB(22, 24, 32)
-	panel.BackgroundTransparency = 0.08
+	panel.BackgroundTransparency = 0.06
 	panel.BorderSizePixel = 0
 	panel.Visible = false
 	panel.Parent = screenGui
 
 	local sizeConstraint = Instance.new("UISizeConstraint")
-	sizeConstraint.MaxSize = Vector2.new(420, 440)
-	sizeConstraint.MinSize = Vector2.new(260, 260)
+	sizeConstraint.MaxSize = Vector2.new(540, 560)
+	sizeConstraint.MinSize = Vector2.new(320, 320)
 	sizeConstraint.Parent = panel
 
 	local title = Instance.new("TextLabel")
 	title.Name = "Title"
-	title.Size = UDim2.new(1, -44, 0, 36)
-	title.Position = UDim2.fromOffset(12, 6)
+	title.Size = UDim2.new(1, -56, 0, 40)
+	title.Position = UDim2.fromOffset(12, 4)
 	title.BackgroundTransparency = 1
 	title.TextColor3 = Color3.fromRGB(250, 232, 180)
 	title.Font = Enum.Font.SourceSansBold
-	title.TextSize = 21
+	title.TextSize = 20
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "กระเป๋าตัวละคร"
+	title.Text = "กระเป๋า"
 	title.Parent = panel
 
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "CloseButton"
-	closeBtn.Size = UDim2.fromOffset(32, 32)
-	closeBtn.Position = UDim2.new(1, -38, 0, 8)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(60, 36, 40)
+	closeBtn.Size = UDim2.fromOffset(40, 40)
+	closeBtn.Position = UDim2.new(1, -44, 0, 4)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(68, 36, 40)
 	closeBtn.TextColor3 = Color3.fromRGB(255, 230, 230)
 	closeBtn.Font = Enum.Font.SourceSansBold
 	closeBtn.TextSize = 18
 	closeBtn.Text = "X"
 	closeBtn.Parent = panel
 
-	local summary = Instance.new("TextLabel")
-	summary.Name = "Summary"
-	summary.Size = UDim2.new(1, -24, 0, 26)
-	summary.Position = UDim2.fromOffset(12, 44)
-	summary.BackgroundTransparency = 1
-	summary.TextColor3 = Color3.fromRGB(205, 212, 226)
-	summary.Font = Enum.Font.SourceSansSemibold
-	summary.TextSize = 16
-	summary.TextXAlignment = Enum.TextXAlignment.Left
-	summary.Text = "ช่อง: 0/50  |  น้ำหนัก: 0/515 LT"
-	summary.Parent = panel
+	-- แถบ 3 แท็บ (สูง 40px)
+	local tabBar = Instance.new("Frame")
+	tabBar.Name = "TabBar"
+	tabBar.Size = UDim2.new(1, -20, 0, 40)
+	tabBar.Position = UDim2.fromOffset(10, 48)
+	tabBar.BackgroundTransparency = 1
+	tabBar.Parent = panel
 
+	local tabLayout = Instance.new("UIListLayout")
+	tabLayout.FillDirection = Enum.FillDirection.Horizontal
+	tabLayout.Padding = UDim.new(0, 6)
+	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tabLayout.Parent = tabBar
+
+	table.clear(tabButtons)
+	for index, bagKey in ipairs(TAB_ORDER) do
+		local tabBtn = Instance.new("TextButton")
+		tabBtn.Name = "Tab_" .. bagKey
+		tabBtn.LayoutOrder = index
+		tabBtn.Size = UDim2.new(1 / 3, -4, 1, 0)
+		tabBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
+		tabBtn.BorderSizePixel = 0
+		tabBtn.TextColor3 = Color3.fromRGB(215, 220, 232)
+		tabBtn.Font = Enum.Font.SourceSansBold
+		tabBtn.TextSize = 14
+		tabBtn.Text = TAB_LABELS[bagKey]
+		tabBtn.Parent = tabBar
+
+		tabButtons[bagKey] = tabBtn
+		table.insert(
+			connections,
+			tabBtn.Activated:Connect(function()
+				InventoryController:SetActiveTab(bagKey)
+			end)
+		)
+	end
+
+	-- แถวสรุป: ช่อง, แถบน้ำหนัก, เงิน (เว้นพื้นที่ด้านขวาสำหรับสกุลเงินในอนาคต — ห้ามแสดง Robux)
+	local summaryFrame = Instance.new("Frame")
+	summaryFrame.Name = "SummaryRow"
+	summaryFrame.Size = UDim2.new(1, -20, 0, 50)
+	summaryFrame.Position = UDim2.fromOffset(10, 92)
+	summaryFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 25)
+	summaryFrame.BackgroundTransparency = 0.2
+	summaryFrame.BorderSizePixel = 0
+	summaryFrame.Parent = panel
+
+	local slotsLbl = Instance.new("TextLabel")
+	slotsLbl.Name = "SlotsLabel"
+	slotsLbl.Size = UDim2.new(0.45, -8, 0, 22)
+	slotsLbl.Position = UDim2.fromOffset(8, 2)
+	slotsLbl.BackgroundTransparency = 1
+	slotsLbl.TextColor3 = Color3.fromRGB(210, 218, 232)
+	slotsLbl.Font = Enum.Font.SourceSansSemibold
+	slotsLbl.TextSize = 14
+	slotsLbl.TextXAlignment = Enum.TextXAlignment.Left
+	slotsLbl.Text = "ช่อง: 0/50"
+	slotsLbl.Parent = summaryFrame
+
+	local weightLbl = Instance.new("TextLabel")
+	weightLbl.Name = "WeightLabel"
+	weightLbl.Size = UDim2.new(0.55, -8, 0, 18)
+	weightLbl.Position = UDim2.new(0.45, 0, 0, 2)
+	weightLbl.BackgroundTransparency = 1
+	weightLbl.TextColor3 = Color3.fromRGB(210, 218, 232)
+	weightLbl.Font = Enum.Font.SourceSansSemibold
+	weightLbl.TextSize = 13
+	weightLbl.TextXAlignment = Enum.TextXAlignment.Right
+	weightLbl.Text = "น้ำหนัก: 0/515 LT"
+	weightLbl.Parent = summaryFrame
+
+	local weightBarBg = Instance.new("Frame")
+	weightBarBg.Name = "WeightBarBg"
+	weightBarBg.Size = UDim2.new(0.55, -8, 0, 6)
+	weightBarBg.Position = UDim2.new(0.45, 0, 0, 21)
+	weightBarBg.BackgroundColor3 = Color3.fromRGB(40, 44, 56)
+	weightBarBg.BorderSizePixel = 0
+	weightBarBg.Parent = summaryFrame
+
+	local weightFill = Instance.new("Frame")
+	weightFill.Name = "WeightBarFill"
+	weightFill.Size = UDim2.fromScale(0, 1)
+	weightFill.BackgroundColor3 = Color3.fromRGB(72, 185, 115)
+	weightFill.BorderSizePixel = 0
+	weightFill.Parent = weightBarBg
+
+	local goldLbl = Instance.new("TextLabel")
+	goldLbl.Name = "GoldLabel"
+	goldLbl.Size = UDim2.new(0.55, -8, 0, 20)
+	goldLbl.Position = UDim2.fromOffset(8, 27)
+	goldLbl.BackgroundTransparency = 1
+	goldLbl.TextColor3 = Color3.fromRGB(250, 215, 105)
+	goldLbl.Font = Enum.Font.SourceSansBold
+	goldLbl.TextSize = 15
+	goldLbl.TextXAlignment = Enum.TextXAlignment.Left
+	goldLbl.Text = "เงิน: 0 Gold"
+	goldLbl.Parent = summaryFrame
+
+	-- พื้นที่ว่างด้านขวาของแถวเงิน เว้นไว้สำหรับสกุลเงินอื่นในอนาคต (ไม่แสดง Robux)
+	local currencyReserved = Instance.new("Frame")
+	currencyReserved.Name = "CurrencySlotReserved"
+	currencyReserved.Size = UDim2.new(0.45, -8, 0, 20)
+	currencyReserved.Position = UDim2.new(0.55, 0, 0, 27)
+	currencyReserved.BackgroundTransparency = 1
+	currencyReserved.Parent = summaryFrame
+
+	-- ตารางช่องแบบ MMORPG
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "ItemList"
-	scroll.Size = UDim2.new(1, -24, 1, -84)
-	scroll.Position = UDim2.fromOffset(12, 74)
-	scroll.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
-	scroll.BackgroundTransparency = 0.25
+	scroll.Name = "ItemGrid"
+	scroll.Size = UDim2.new(1, -20, 1, -238)
+	scroll.Position = UDim2.fromOffset(10, 146)
+	scroll.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+	scroll.BackgroundTransparency = 0.2
 	scroll.BorderSizePixel = 0
 	scroll.CanvasSize = UDim2.fromScale(0, 0)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.ScrollBarThickness = 6
 	scroll.Parent = panel
 
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 4)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = scroll
+	local gridPadding = Instance.new("UIPadding")
+	gridPadding.PaddingTop = UDim.new(0, 6)
+	gridPadding.PaddingBottom = UDim.new(0, 6)
+	gridPadding.PaddingLeft = UDim.new(0, 6)
+	gridPadding.PaddingRight = UDim.new(0, 6)
+	gridPadding.Parent = scroll
 
+	local gridLayout = Instance.new("UIGridLayout")
+	gridLayout.CellSize = UDim2.fromOffset(60, 60)
+	gridLayout.CellPadding = UDim2.fromOffset(6, 6)
+	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gridLayout.Parent = scroll
+
+	-- แผงรายละเอียด + ปุ่มย้าย/ทิ้งด้านล่าง (ปุ่มสูง 40px)
+	local detailPanel = Instance.new("Frame")
+	detailPanel.Name = "DetailPanel"
+	detailPanel.Size = UDim2.new(1, -20, 0, 84)
+	detailPanel.Position = UDim2.new(0, 10, 1, -88)
+	detailPanel.BackgroundColor3 = Color3.fromRGB(16, 18, 25)
+	detailPanel.BackgroundTransparency = 0.15
+	detailPanel.BorderSizePixel = 0
+	detailPanel.Parent = panel
+
+	local detailLbl = Instance.new("TextLabel")
+	detailLbl.Name = "DetailInfo"
+	detailLbl.Size = UDim2.new(1, -16, 0, 34)
+	detailLbl.Position = UDim2.fromOffset(8, 4)
+	detailLbl.BackgroundTransparency = 1
+	detailLbl.TextColor3 = Color3.fromRGB(235, 238, 246)
+	detailLbl.Font = Enum.Font.SourceSansSemibold
+	detailLbl.TextSize = 14
+	detailLbl.TextWrapped = true
+	detailLbl.TextXAlignment = Enum.TextXAlignment.Left
+	detailLbl.Text = "แตะช่องไอเทมเพื่อดูรายละเอียด"
+	detailLbl.Parent = detailPanel
+
+	local actionBar = Instance.new("Frame")
+	actionBar.Name = "ActionBar"
+	actionBar.Size = UDim2.new(1, -16, 0, 40)
+	actionBar.Position = UDim2.fromOffset(8, 40)
+	actionBar.BackgroundTransparency = 1
+	actionBar.Parent = detailPanel
+
+	local actionLayout = Instance.new("UIListLayout")
+	actionLayout.FillDirection = Enum.FillDirection.Horizontal
+	actionLayout.Padding = UDim.new(0, 8)
+	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	actionLayout.Parent = actionBar
+
+	local moveBtn = Instance.new("TextButton")
+	moveBtn.Name = "MoveButton"
+	moveBtn.LayoutOrder = 1
+	moveBtn.Size = UDim2.fromOffset(112, 40)
+	moveBtn.BackgroundColor3 = Color3.fromRGB(48, 86, 130)
+	moveBtn.BorderSizePixel = 0
+	moveBtn.TextColor3 = Color3.fromRGB(245, 248, 255)
+	moveBtn.Font = Enum.Font.SourceSansBold
+	moveBtn.TextSize = 14
+	moveBtn.Text = "ย้ายไปแฟมิลี่"
+	moveBtn.Visible = false
+	moveBtn.Parent = actionBar
+
+	local discardBtn = Instance.new("TextButton")
+	discardBtn.Name = "DiscardButton"
+	discardBtn.LayoutOrder = 2
+	discardBtn.Size = UDim2.fromOffset(96, 40)
+	discardBtn.BackgroundColor3 = Color3.fromRGB(92, 40, 44)
+	discardBtn.BorderSizePixel = 0
+	discardBtn.TextColor3 = Color3.fromRGB(255, 235, 235)
+	discardBtn.Font = Enum.Font.SourceSansBold
+	discardBtn.TextSize = 14
+	discardBtn.Text = "ทิ้งทั้งกอง"
+	discardBtn.Visible = false
+	discardBtn.Parent = actionBar
+
+	local cancelBtn = Instance.new("TextButton")
+	cancelBtn.Name = "CancelDiscardButton"
+	cancelBtn.LayoutOrder = 3
+	cancelBtn.Size = UDim2.fromOffset(72, 40)
+	cancelBtn.BackgroundColor3 = Color3.fromRGB(54, 58, 70)
+	cancelBtn.BorderSizePixel = 0
+	cancelBtn.TextColor3 = Color3.fromRGB(235, 238, 246)
+	cancelBtn.Font = Enum.Font.SourceSansBold
+	cancelBtn.TextSize = 14
+	cancelBtn.Text = "ยกเลิก"
+	cancelBtn.Visible = false
+	cancelBtn.Parent = actionBar
+
+	-- Toast แจ้งผลดรอป / ข้อผิดพลาด (ด้านบนกลางจอ ขยายสูงตามข้อความ)
 	local toast = Instance.new("TextLabel")
 	toast.Name = "LootToast"
 	toast.AnchorPoint = Vector2.new(0.5, 0)
@@ -291,18 +714,48 @@ local function buildGui()
 			InventoryController:SetOpen(false)
 		end)
 	)
+	table.insert(
+		connections,
+		moveBtn.Activated:Connect(function()
+			InventoryController:RequestMoveSelected()
+		end)
+	)
+	table.insert(
+		connections,
+		discardBtn.Activated:Connect(function()
+			InventoryController:RequestDiscardSelected()
+		end)
+	)
+	table.insert(
+		connections,
+		cancelBtn.Activated:Connect(function()
+			InventoryController:CancelDiscard()
+		end)
+	)
 
 	guiRoot = screenGui
 	panelFrame = panel
-	summaryLabel = summary
-	listFrame = scroll
+	slotsLabel = slotsLbl
+	weightLabel = weightLbl
+	weightBarFill = weightFill
+	goldLabel = goldLbl
+	gridFrame = scroll
+	detailInfoLabel = detailLbl
+	moveButton = moveBtn
+	discardButton = discardBtn
+	cancelDiscardButton = cancelBtn
 	toastLabel = toast
 end
 
 function InventoryController:Init()
 	started = false
 	latestSnapshot = nil
+	activeTab = "personal"
+	selectedUid = nil
+	confirmDiscardUid = nil
 	toastToken = 0
+	table.clear(slotPool)
+	table.clear(tabButtons)
 end
 
 function InventoryController:Start()
@@ -333,6 +786,19 @@ function InventoryController:Start()
 			if decoded ~= nil then
 				local message, isWarn = formatLootNotice(decoded)
 				showToast(message, isWarn)
+			end
+		end)
+	)
+
+	local actionResultRemote = Remotes.Get("InventoryActionResult")
+	table.insert(
+		connections,
+		actionResultRemote.OnClientEvent:Connect(function(payload: any)
+			local decoded = RemoteProtocol.DecodeInventoryActionResult(payload)
+			if decoded ~= nil and not decoded.ok then
+				local text = ACTION_ERROR_LABELS[decoded.reason or ""]
+					or "ไม่สามารถทำรายการได้"
+				showToast(text, true)
 			end
 		end)
 	)
@@ -377,15 +843,29 @@ function InventoryController:Stop()
 		guiRoot = nil
 	end
 	panelFrame = nil
-	summaryLabel = nil
-	listFrame = nil
+	slotsLabel = nil
+	weightLabel = nil
+	weightBarFill = nil
+	goldLabel = nil
+	gridFrame = nil
+	detailInfoLabel = nil
+	moveButton = nil
+	discardButton = nil
+	cancelDiscardButton = nil
 	toastLabel = nil
 	latestSnapshot = nil
+	selectedUid = nil
+	confirmDiscardUid = nil
+	table.clear(slotPool)
+	table.clear(tabButtons)
 end
 
 function InventoryController:SetOpen(isOpen: boolean)
 	if panelFrame ~= nil then
 		panelFrame.Visible = isOpen
+		if not isOpen then
+			confirmDiscardUid = nil
+		end
 		if isOpen then
 			renderInventory()
 		end
@@ -396,6 +876,85 @@ function InventoryController:Toggle()
 	if panelFrame ~= nil then
 		self:SetOpen(not panelFrame.Visible)
 	end
+end
+
+function InventoryController:SetActiveTab(tab: RemoteProtocol.BagName)
+	if TAB_LABELS[tab] == nil or tab == activeTab then
+		return
+	end
+	activeTab = tab
+	selectedUid = nil
+	confirmDiscardUid = nil
+	renderInventory()
+end
+
+function InventoryController:SelectUid(uid: string?)
+	if uid == nil then
+		selectedUid = nil
+		confirmDiscardUid = nil
+	else
+		if selectedUid ~= uid then
+			confirmDiscardUid = nil
+		end
+		selectedUid = uid
+	end
+	renderInventory()
+end
+
+function InventoryController:RequestMoveSelected()
+	if selectedUid == nil then
+		return
+	end
+	local toBag: RemoteProtocol.BagName? = nil
+	if activeTab == "personal" then
+		toBag = "family"
+	elseif activeTab == "family" then
+		toBag = "personal"
+	end
+	if toBag == nil then
+		return
+	end
+	confirmDiscardUid = nil
+	local moveRemote = Remotes.Get("InventoryMoveIntent")
+	moveRemote:FireServer(RemoteProtocol.BuildInventoryMoveIntent(selectedUid, activeTab, toBag))
+end
+
+function InventoryController:RequestDiscardSelected()
+	if selectedUid == nil then
+		return
+	end
+	local bag = getActiveBag()
+	local item = findItemInBag(bag, selectedUid)
+	if item == nil or getItemDef(item.itemId) == nil then
+		return
+	end
+	if confirmDiscardUid ~= selectedUid then
+		confirmDiscardUid = selectedUid
+		renderDetailPanel()
+		return
+	end
+	local uidToDiscard = selectedUid
+	confirmDiscardUid = nil
+	local discardRemote = Remotes.Get("InventoryDiscardIntent")
+	discardRemote:FireServer(RemoteProtocol.BuildInventoryDiscardIntent(uidToDiscard, activeTab))
+	renderDetailPanel()
+end
+
+function InventoryController:CancelDiscard()
+	confirmDiscardUid = nil
+	renderDetailPanel()
+end
+
+function InventoryController:GetActiveTab(): RemoteProtocol.BagName
+	return activeTab
+end
+
+function InventoryController:GetSelectedUid(): string?
+	return selectedUid
+end
+
+function InventoryController:IsConfirmingDiscard(): boolean
+	return confirmDiscardUid ~= nil
 end
 
 function InventoryController:GetSnapshot(): RemoteProtocol.InventorySnapshotData?

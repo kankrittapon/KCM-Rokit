@@ -12,11 +12,13 @@ local DodgeMath = require("../Util/DodgeMath")
 
 local RemoteProtocol = {}
 
-RemoteProtocol.PAYLOAD_VERSION = 5
+RemoteProtocol.PAYLOAD_VERSION = 6
 
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
 export type RespawnChoice = "DeathPoint" | "SafeZone" | "Village"
+export type BagName = "personal" | "enchant" | "family"
+export type InventoryActionKind = "move" | "discard"
 
 export type SprintIntentValidation = {
 	ok: boolean,
@@ -78,12 +80,40 @@ export type InventoryItemPayload = {
 	count: number,
 }
 
-export type InventorySnapshotData = {
+export type BagSnapshotPayload = {
 	items: { InventoryItemPayload },
 	usedSlots: number,
-	maxSlots: number,
+	maxSlots: number?,
 	usedWeight: number,
-	maxWeight: number,
+	maxWeight: number?,
+}
+
+export type InventorySnapshotData = {
+	personal: BagSnapshotPayload,
+	enchant: BagSnapshotPayload,
+	family: BagSnapshotPayload,
+	gold: number,
+}
+
+export type InventoryMoveIntentValidation = {
+	ok: boolean,
+	uid: string?,
+	from: BagName?,
+	to: BagName?,
+	reason: string?,
+}
+
+export type InventoryDiscardIntentValidation = {
+	ok: boolean,
+	uid: string?,
+	from: BagName?,
+	reason: string?,
+}
+
+export type InventoryActionResultData = {
+	ok: boolean,
+	action: InventoryActionKind,
+	reason: string?,
 }
 
 export type LootGrantedPayload = {
@@ -164,11 +194,29 @@ local BASIC_ATTACK_KEYS = { v = true, targetId = true }
 local HIT_RESULT_KEYS = { v = true, attackerId = true, targetId = true, damage = true, crit = true, miss = true }
 local INVENTORY_SNAPSHOT_KEYS = {
 	v = true,
+	personal = true,
+	enchant = true,
+	family = true,
+	gold = true,
+}
+local BAG_SNAPSHOT_KEYS = {
 	items = true,
 	usedSlots = true,
 	maxSlots = true,
 	usedWeight = true,
 	maxWeight = true,
+}
+local INVENTORY_MOVE_KEYS = { v = true, uid = true, from = true, to = true }
+local INVENTORY_DISCARD_KEYS = { v = true, uid = true, from = true }
+local INVENTORY_ACTION_RESULT_KEYS = { v = true, ok = true, action = true, reason = true }
+local BAG_NAMES: { [string]: boolean } = {
+	personal = true,
+	enchant = true,
+	family = true,
+}
+local INVENTORY_ACTION_KINDS: { [string]: boolean } = {
+	move = true,
+	discard = true,
 }
 local LOOT_NOTICE_KEYS = { v = true, granted = true, rejected = true }
 local RESPAWN_CHOOSE_KEYS = { v = true, choice = true }
@@ -201,6 +249,18 @@ end
 
 local function isRespawnChoice(value: any): boolean
 	return type(value) == "string" and RESPAWN_CHOICES[value] == true
+end
+
+local function isBagName(value: any): boolean
+	return type(value) == "string" and BAG_NAMES[value] == true
+end
+
+local function isInventoryActionKind(value: any): boolean
+	return type(value) == "string" and INVENTORY_ACTION_KINDS[value] == true
+end
+
+local function isFiniteNonNegative(value: any): boolean
+	return type(value) == "number" and value >= 0 and value == value and value ~= math.huge
 end
 
 local function fail(reason: string): SprintIntentValidation
@@ -524,28 +584,28 @@ function RemoteProtocol.DecodeHitResult(payload: any): HitResultData?
 	}
 end
 
--- Server: ห่อข้อมูลกระเป๋าตัวละครเป็น payload Inventory:Snapshot
-function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { [string]: any }
-	assert(type(data.items) == "table", "RemoteProtocol.EncodeInventorySnapshot: invalid items")
+local function encodeBagSnapshot(bag: BagSnapshotPayload, bagLabel: string): BagSnapshotPayload
+	assert(type(bag) == "table", "RemoteProtocol.EncodeInventorySnapshot: invalid " .. bagLabel)
+	assert(type(bag.items) == "table", "RemoteProtocol.EncodeInventorySnapshot: invalid items in " .. bagLabel)
 	assert(
-		type(data.usedSlots) == "number" and data.usedSlots >= 0,
-		"RemoteProtocol.EncodeInventorySnapshot: invalid usedSlots"
+		isFiniteNonNegative(bag.usedSlots),
+		"RemoteProtocol.EncodeInventorySnapshot: invalid usedSlots in " .. bagLabel
 	)
 	assert(
-		type(data.maxSlots) == "number" and data.maxSlots >= 1,
-		"RemoteProtocol.EncodeInventorySnapshot: invalid maxSlots"
+		bag.maxSlots == nil or (type(bag.maxSlots) == "number" and bag.maxSlots >= 1),
+		"RemoteProtocol.EncodeInventorySnapshot: invalid maxSlots in " .. bagLabel
 	)
 	assert(
-		type(data.usedWeight) == "number" and data.usedWeight >= 0,
-		"RemoteProtocol.EncodeInventorySnapshot: invalid usedWeight"
+		isFiniteNonNegative(bag.usedWeight),
+		"RemoteProtocol.EncodeInventorySnapshot: invalid usedWeight in " .. bagLabel
 	)
 	assert(
-		type(data.maxWeight) == "number" and data.maxWeight >= 1,
-		"RemoteProtocol.EncodeInventorySnapshot: invalid maxWeight"
+		bag.maxWeight == nil or (type(bag.maxWeight) == "number" and bag.maxWeight >= 1),
+		"RemoteProtocol.EncodeInventorySnapshot: invalid maxWeight in " .. bagLabel
 	)
 
 	local itemsCopy: { InventoryItemPayload } = {}
-	for _, item in data.items do
+	for _, item in bag.items do
 		table.insert(itemsCopy, {
 			uid = item.uid,
 			itemId = item.itemId,
@@ -554,42 +614,46 @@ function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { 
 	end
 
 	return {
-		v = RemoteProtocol.PAYLOAD_VERSION,
 		items = itemsCopy,
-		usedSlots = data.usedSlots,
-		maxSlots = data.maxSlots,
-		usedWeight = data.usedWeight,
-		maxWeight = data.maxWeight,
+		usedSlots = bag.usedSlots,
+		maxSlots = bag.maxSlots,
+		usedWeight = bag.usedWeight,
+		maxWeight = bag.maxWeight,
 	}
 end
 
--- Client: ตรวจ payload Inventory:Snapshot — คืน nil ถ้าไม่ผ่าน
-function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshotData?
-	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_SNAPSHOT_KEYS) then
-		return nil
-	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+local function decodeBagSnapshot(raw: any): BagSnapshotPayload?
+	if type(raw) ~= "table" or not hasOnlyKeys(raw, BAG_SNAPSHOT_KEYS) then
 		return nil
 	end
 	if
-		type(payload.items) ~= "table"
-		or type(payload.usedSlots) ~= "number"
-		or type(payload.maxSlots) ~= "number"
-		or type(payload.usedWeight) ~= "number"
-		or type(payload.maxWeight) ~= "number"
+		type(raw.items) ~= "table"
+		or not isFiniteNonNegative(raw.usedSlots)
+		or not isFiniteNonNegative(raw.usedWeight)
+	then
+		return nil
+	end
+	if raw.maxSlots ~= nil and (type(raw.maxSlots) ~= "number" or raw.maxSlots < 1 or raw.maxSlots == math.huge) then
+		return nil
+	end
+	if
+		raw.maxWeight ~= nil and (type(raw.maxWeight) ~= "number" or raw.maxWeight < 1 or raw.maxWeight == math.huge)
 	then
 		return nil
 	end
 
 	local items: { InventoryItemPayload } = {}
-	for _, entry in ipairs(payload.items) do
+	for _, entry in ipairs(raw.items) do
 		if
 			type(entry) ~= "table"
 			or type(entry.uid) ~= "string"
+			or #entry.uid == 0
 			or type(entry.itemId) ~= "string"
+			or #entry.itemId == 0
 			or type(entry.count) ~= "number"
 			or entry.count < 1
 			or entry.count % 1 ~= 0
+			or entry.count == math.huge
 		then
 			return nil
 		end
@@ -602,10 +666,160 @@ function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshot
 
 	return {
 		items = items,
-		usedSlots = payload.usedSlots,
-		maxSlots = payload.maxSlots,
-		usedWeight = payload.usedWeight,
-		maxWeight = payload.maxWeight,
+		usedSlots = raw.usedSlots,
+		maxSlots = raw.maxSlots,
+		usedWeight = raw.usedWeight,
+		maxWeight = raw.maxWeight,
+	}
+end
+
+-- Server: ตรวจ payload Inventory:MoveIntent จาก Client
+function RemoteProtocol.ValidateInventoryMoveIntent(payload: any): InventoryMoveIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+	local keysOk, keysReason = hasOnlyKeys(payload, INVENTORY_MOVE_KEYS)
+	if not keysOk then
+		return { ok = false, reason = keysReason }
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "invalid_version" }
+	end
+	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
+		return { ok = false, reason = "invalid_uid" }
+	end
+	if not isBagName(payload.from) or not isBagName(payload.to) then
+		return { ok = false, reason = "invalid_bag" }
+	end
+	return {
+		ok = true,
+		uid = payload.uid,
+		from = payload.from :: BagName,
+		to = payload.to :: BagName,
+	}
+end
+
+function RemoteProtocol.BuildInventoryMoveIntent(
+	uid: string,
+	from: BagName,
+	to: BagName
+): { v: number, uid: string, from: BagName, to: BagName }
+	assert(type(uid) == "string" and #uid > 0 and #uid <= MAX_TARGET_ID_LENGTH, "invalid uid")
+	assert(isBagName(from) and isBagName(to), "invalid bag")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, uid = uid, from = from, to = to }
+end
+
+-- Server: ตรวจ payload Inventory:DiscardIntent จาก Client
+function RemoteProtocol.ValidateInventoryDiscardIntent(payload: any): InventoryDiscardIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+	local keysOk, keysReason = hasOnlyKeys(payload, INVENTORY_DISCARD_KEYS)
+	if not keysOk then
+		return { ok = false, reason = keysReason }
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "invalid_version" }
+	end
+	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
+		return { ok = false, reason = "invalid_uid" }
+	end
+	if not isBagName(payload.from) then
+		return { ok = false, reason = "invalid_bag" }
+	end
+	return {
+		ok = true,
+		uid = payload.uid,
+		from = payload.from :: BagName,
+	}
+end
+
+function RemoteProtocol.BuildInventoryDiscardIntent(
+	uid: string,
+	from: BagName
+): { v: number, uid: string, from: BagName }
+	assert(type(uid) == "string" and #uid > 0 and #uid <= MAX_TARGET_ID_LENGTH, "invalid uid")
+	assert(isBagName(from), "invalid bag")
+	return { v = RemoteProtocol.PAYLOAD_VERSION, uid = uid, from = from }
+end
+
+-- Server: ห่อผลการย้าย/ทิ้งไอเทมเป็น payload Inventory:ActionResult
+function RemoteProtocol.EncodeInventoryActionResult(data: InventoryActionResultData): { [string]: any }
+	assert(type(data.ok) == "boolean", "RemoteProtocol.EncodeInventoryActionResult: invalid ok")
+	assert(isInventoryActionKind(data.action), "RemoteProtocol.EncodeInventoryActionResult: invalid action")
+	assert(
+		data.reason == nil or (type(data.reason) == "string" and #data.reason > 0),
+		"RemoteProtocol.EncodeInventoryActionResult: invalid reason"
+	)
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		ok = data.ok,
+		action = data.action,
+		reason = data.reason,
+	}
+end
+
+-- Client: ตรวจ payload Inventory:ActionResult — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeInventoryActionResult(payload: any): InventoryActionResultData?
+	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_ACTION_RESULT_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if type(payload.ok) ~= "boolean" or not isInventoryActionKind(payload.action) then
+		return nil
+	end
+	if payload.reason ~= nil and (type(payload.reason) ~= "string" or #payload.reason == 0) then
+		return nil
+	end
+	return {
+		ok = payload.ok,
+		action = payload.action :: InventoryActionKind,
+		reason = payload.reason,
+	}
+end
+
+-- Server: ห่อข้อมูลกระเป๋า 3 ชนิด + เงิน เป็น payload Inventory:Snapshot
+function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { [string]: any }
+	assert(
+		isFiniteNonNegative(data.gold) and data.gold % 1 == 0,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid gold"
+	)
+
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		personal = encodeBagSnapshot(data.personal, "personal"),
+		enchant = encodeBagSnapshot(data.enchant, "enchant"),
+		family = encodeBagSnapshot(data.family, "family"),
+		gold = data.gold,
+	}
+end
+
+-- Client: ตรวจ payload Inventory:Snapshot — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshotData?
+	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_SNAPSHOT_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if not isFiniteNonNegative(payload.gold) or payload.gold % 1 ~= 0 then
+		return nil
+	end
+
+	local personal = decodeBagSnapshot(payload.personal)
+	local enchant = decodeBagSnapshot(payload.enchant)
+	local family = decodeBagSnapshot(payload.family)
+	if personal == nil or enchant == nil or family == nil then
+		return nil
+	end
+
+	return {
+		personal = personal,
+		enchant = enchant,
+		family = family,
+		gold = payload.gold,
 	}
 end
 

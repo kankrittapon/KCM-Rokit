@@ -289,15 +289,34 @@ end
 
 ## 4. ไอเทมและการดรอป (Items & Loot) — PLACEHOLDER (`src/shared/Config/Items.luau`)
 
-> ตัวเลขในหัวข้อนี้เป็นค่าชั่วคราว (`PLACEHOLDER`) สำหรับรอบแรก — ปรับได้ใน `src/shared/Config/Items.luau`
+> ตัวเลขในหัวข้อนี้เป็นค่าชั่วคราว (`PLACEHOLDER`) — ปรับได้ใน `src/shared/Config/Items.luau` ที่เดียว
 
 | รายการ | ค่า | สถานะ | หมายเหตุ |
 |---|---|---|---|
-| ไอเทมวัตถุดิบ (ซ้อนได้ 100/ช่อง) | `monster_hide` ("หนังมอนสเตอร์", Common, 1 LT) · `sharp_fang` ("เขี้ยวคม", Rare, 2 LT) · `guardian_core` ("แกนผู้พิทักษ์", Mini-Boss, 10 LT) | PLACEHOLDER | `Items.DEFINITIONS` |
-| ดรอปมอนปกติ (Melee/Ranged/Support) | `monster_hide` 60% (1 ชิ้น) · `sharp_fang` 5% (1 ชิ้น) | PLACEHOLDER | สุ่มแต่ละรายการแยกกัน |
-| ดรอป Mini-Boss | `monster_hide` 100% (5 ชิ้น) · `sharp_fang` 50% (1 ชิ้น) · `guardian_core` 30% (1 ชิ้น) | PLACEHOLDER | สุ่มแต่ละรายการแยกกัน |
+| ไอเทมวัตถุดิบ (`category = "Material"`, ซ้อน 100/ช่อง) | `monster_hide` ("หนังมอนสเตอร์", Common, 1 LT) · `sharp_fang` ("เขี้ยวคม", Rare, 2 LT) · `guardian_core` ("แกนผู้พิทักษ์", Mini-Boss, 10 LT) | PLACEHOLDER | `Items.DEFINITIONS` |
+| ไอเทมตีบวก (`category = "Enchant"`, ซ้อน 100/ช่อง) | `enchant_stone` ("หินตีบวก", Rare, 1 LT) — เข้ากระเป๋าตีบวกอัตโนมัติ (ไม่นับน้ำหนักตัวละคร) | PLACEHOLDER | `Items.DEFINITIONS` |
+| ดรอปมอนปกติ (Melee/Ranged/Support) | `monster_hide` 60% (1) · `sharp_fang` 5% (1) · `enchant_stone` 3% (1) | PLACEHOLDER | สุ่มแต่ละรายการแยกกัน (ต่อท้ายเท่านั้น) |
+| ดรอป Mini-Boss | `monster_hide` 100% (5) · `sharp_fang` 50% (1) · `guardian_core` 30% (1) · `enchant_stone` 50% (2) | PLACEHOLDER | สุ่มแต่ละรายการแยกกัน (ต่อท้ายเท่านั้น) |
 | โอกาสดรอปซ้ำเมื่อฟาร์มต่อเนื่อง (pity/fail stack) | ยังไม่ทำ | TBD | ดู `docs/BACKLOG.md` |
 | ราคาขายให้ NPC | — | TBD | ยังไม่ทำระบบขาย/เงิน |
+
+### โครงน้ำหนักไอเทมตามหมวด (สำหรับผู้ใช้กำหนดค่าจริง)
+
+| หมวด (`category`) | น้ำหนักต่อชิ้น (LT) | สถานะ | หมายเหตุ |
+|---|---|---|---|
+| วัตถุดิบ (`Material`) | 1 / 2 / 10 LT (ตามไอเทมใน `Items.luau`) | PLACEHOLDER | หนังมอน 1, เขี้ยวคม 2, แกนผู้พิทักษ์ 10 |
+| ตีบวก (`Enchant`) | 1 LT (เก็บในกระเป๋าตีบวก ไม่นับน้ำหนักตัวละคร) | PLACEHOLDER | หินตีบวก 1 LT (อ้างอิงเฉพาะข้อมูลไอเทม) |
+| อาวุธ (Weapon) | — | TBD | ยังไม่มีไอเทมจริง |
+| เกราะ (Armor) | — | TBD | ยังไม่มีไอเทมจริง |
+| ยา / อาหาร (Consumable) | — | TBD | ยังไม่มีไอเทมจริง |
+| เควส (Quest) | — | TBD | ยังไม่มีไอเทมจริง |
+
+> **ตัวอย่างคำนวณน้ำหนักเริ่มต้น (ตัวละคร Lv.1, Strength Lv.1):** `maxWeight = 500 + 15 = 515 LT`
+> - ถือ `monster_hide` (1 LT) ได้สูงสุด **515 ชิ้น** (ใช้ 6 ช่อง)
+> - ถือ `sharp_fang` (2 LT) ได้สูงสุด **257 ชิ้น** (ใช้ 3 ช่อง, 514 LT)
+> - ถือ `guardian_core` (10 LT) ได้สูงสุด **51 ชิ้น** (ใช้ 1 ช่อง, 510 LT)
+> - `enchant_stone` เข้ากระเป๋าตีบวกโดยอัตโนมัติ (ไม่จำกัดช่อง/น้ำหนัก และไม่กินโควตา 515 LT)
+> - กระเป๋าแฟมิลี่ (500 LT, `PLACEHOLDER`) แยกน้ำหนักจากตัวละคร ถือ `guardian_core` ได้เพิ่มอีก 50 ชิ้น
 
 ---
 
@@ -326,8 +345,8 @@ end
 |---|---|---|---|---|---|
 | Town Storage | ใช่ (ทุกตัวในบัญชี) | TBD | TBD | TBD | LOCKED (แนวคิด) |
 | Character Inventory | ไม่ | 50 ช่อง (`PLACEHOLDER`) | ใช้ `maxWeight` จาก `StatsService` | ใช่ (Dev Shop — TBD) | LOCKED (แนวคิด) · `Items.CHARACTER_INVENTORY_SLOTS` |
-| Family Inventory | ใช่ (ระดับตระกูล) | TBD (ค่าเริ่มต้น) | TBD (ค่าเริ่มต้น) | ใช่ (Dev Shop) | LOCKED (แนวคิด) |
-| Enchant Inventory | — | ไม่จำกัด | ไม่จำกัด | — | LOCKED (เฉพาะไอเทม/วัตถุดิบ Enchantment) |
+| Family Inventory | ใช่ (ระดับตระกูล — ปัจจุบันเก็บใน profile เดิม) | 50 ช่อง (`PLACEHOLDER`) | 500 LT (`PLACEHOLDER`) | ใช่ (Dev Shop — TBD) | LOCKED (แนวคิด) · `Items.FAMILY_INVENTORY_SLOTS` / `FAMILY_INVENTORY_MAX_WEIGHT` |
+| Enchant Inventory | — | ไม่จำกัด | ไม่จำกัด (ไม่นับรวมตัวละคร) | — | LOCKED (เฉพาะไอเทม/วัตถุดิบ `category = "Enchant"`) |
 
 | รายการ | ค่า | สถานะ |
 |---|---|---|
@@ -413,6 +432,8 @@ end
 | `Movement:DodgeIntent` | RE · C→S | token bucket capacity 2, refill 1 token/วินาที |
 | `Combat:BasicAttackIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
 | `Respawn:ChooseIntent` | RE · C→S | token bucket capacity 4, refill 1 token/วินาที |
+| `Inventory:MoveIntent` | RE · C→S | token bucket capacity 6, refill 3 token/วินาที |
+| `Inventory:DiscardIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
 | `Stats:Snapshot` | RE · S→C | ส่งทุก **0.1 วินาที (10 Hz)** เฉพาะเมื่อค่าเปลี่ยน · `FireClient` เฉพาะเจ้าของ |
 
 > token bucket: เริ่มเต็ม capacity, คำขอที่ถูกปฏิเสธไม่หัก token · ค่าทั้งหมดอยู่ใน `src/shared/Config/Balance.luau` (`Balance.Net`) · Rate limit เป็นเพียงด่านกัน spam — การตัดสินผลเกม (Stamina พอ/ไม่พอ, Exhausted) ยังเป็นของ `StatsService`

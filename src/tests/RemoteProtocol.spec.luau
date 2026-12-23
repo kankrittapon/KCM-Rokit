@@ -39,7 +39,7 @@ local suite = {}
 
 function suite.run()
 	local v = RemoteProtocol.PAYLOAD_VERSION
-	check(v == 5)
+	check(v == 6)
 	check(Balance.Net.SNAPSHOT_INTERVAL_SECONDS > 0)
 
 	-- SprintIntent: payload ถูกต้อง
@@ -172,17 +172,70 @@ function suite.run()
 		extra = 1,
 	}) == nil)
 
-	-- InventorySnapshot & LootNotice: round-trip + reject payload เสีย
+	-- InventorySnapshot (3 กระเป๋า + gold), MoveIntent, DiscardIntent, ActionResult & LootNotice
 	local invEnc = RemoteProtocol.EncodeInventorySnapshot({
-		items = { { uid = "u1", itemId = "monster_hide", count = 5 } },
-		usedSlots = 1,
-		maxSlots = 50,
-		usedWeight = 5,
-		maxWeight = 515,
+		personal = {
+			items = { { uid = "u1", itemId = "monster_hide", count = 5 } },
+			usedSlots = 1,
+			maxSlots = 50,
+			usedWeight = 5,
+			maxWeight = 515,
+		},
+		enchant = {
+			items = { { uid = "e1", itemId = "enchant_stone", count = 2 } },
+			usedSlots = 1,
+			maxSlots = nil,
+			usedWeight = 2,
+			maxWeight = nil,
+		},
+		family = {
+			items = {},
+			usedSlots = 0,
+			maxSlots = 50,
+			usedWeight = 0,
+			maxWeight = 500,
+		},
+		gold = 1250,
 	})
 	local invDec = RemoteProtocol.DecodeInventorySnapshot(invEnc)
-	check(invDec ~= nil and invDec.usedSlots == 1 and #invDec.items == 1 and invDec.items[1].count == 5)
-	check(RemoteProtocol.DecodeInventorySnapshot({ v = v, items = "bad" }) == nil)
+	check(
+		invDec ~= nil
+			and invDec.personal.usedSlots == 1
+			and invDec.enchant.maxSlots == nil
+			and invDec.family.maxWeight == 500
+			and invDec.gold == 1250
+	)
+	check(RemoteProtocol.DecodeInventorySnapshot({ v = v, personal = "bad" }) == nil)
+
+	-- MoveIntent & DiscardIntent: ผ่าน + ปฏิเสธ payload แปลกปลอม
+	local moveOk =
+		RemoteProtocol.ValidateInventoryMoveIntent(RemoteProtocol.BuildInventoryMoveIntent("u1", "personal", "family"))
+	check(moveOk.ok and moveOk.uid == "u1" and moveOk.from == "personal" and moveOk.to == "family")
+	check(not RemoteProtocol.ValidateInventoryMoveIntent({ v = v, uid = "u1", from = "personal", to = "town" }).ok)
+	check(not RemoteProtocol.ValidateInventoryMoveIntent({
+		v = v,
+		uid = "u1",
+		from = "personal",
+		to = "family",
+		count = 999,
+	}).ok)
+	check(not RemoteProtocol.ValidateInventoryMoveIntent({ v = v, uid = "", from = "personal", to = "family" }).ok)
+	check(not RemoteProtocol.ValidateInventoryMoveIntent({ v = 1, uid = "u1", from = "personal", to = "family" }).ok)
+
+	local discOk =
+		RemoteProtocol.ValidateInventoryDiscardIntent(RemoteProtocol.BuildInventoryDiscardIntent("u1", "personal"))
+	check(discOk.ok and discOk.uid == "u1" and discOk.from == "personal")
+	check(not RemoteProtocol.ValidateInventoryDiscardIntent({ v = v, uid = "u1", from = "bad" }).ok)
+	check(not RemoteProtocol.ValidateInventoryDiscardIntent({ v = v, uid = "u1", from = "personal", extra = 1 }).ok)
+
+	local actEnc = RemoteProtocol.EncodeInventoryActionResult({
+		ok = false,
+		action = "move",
+		reason = "overweight",
+	})
+	local actDec = RemoteProtocol.DecodeInventoryActionResult(actEnc)
+	check(actDec ~= nil and not actDec.ok and actDec.action == "move" and actDec.reason == "overweight")
+	check(RemoteProtocol.DecodeInventoryActionResult({ v = v, ok = false, action = "sell" }) == nil)
 
 	local lootEnc = RemoteProtocol.EncodeLootNotice({
 		granted = { { itemId = "monster_hide", count = 1 } },
