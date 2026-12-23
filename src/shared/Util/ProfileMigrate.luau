@@ -43,7 +43,7 @@ end
 function ProfileMigrate.new(balance: any, playerData: any, migrations: { [number]: (any) -> any }): ProfileMigrate
 	local instance = setmetatable({}, ProfileMigrate)
 
-	function instance:Migrate(raw: any, now: number): any
+	function instance.Migrate(_self: ProfileMigrate, raw: any, now: number): any
 		assert(type(raw) == "table", "ProfileMigrate: profile is not a table")
 
 		local schemaVersion: number = playerData.SCHEMA_VERSION
@@ -103,6 +103,10 @@ function ProfileMigrate.new(balance: any, playerData: any, migrations: { [number
 			end
 		end
 
+		-- เก็บค่าผิดรูปไว้ใต้ key ที่ไม่ใช่ช่องจริง ห้ามให้ stat หรือเขียนทับของเดิม
+		if data.equipped ~= nil and type(data.equipped) ~= "table" then
+			data.equipped = { _invalid = data.equipped }
+		end
 		data.schemaVersion = schemaVersion
 		return data
 	end

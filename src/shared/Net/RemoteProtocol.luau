@@ -9,16 +9,23 @@
 ]]
 
 local DodgeMath = require("../Util/DodgeMath")
+local Equipment = require("../Config/Equipment")
+local EquipmentModel = require("../Util/EquipmentModel")
 
 local RemoteProtocol = {}
 
-RemoteProtocol.PAYLOAD_VERSION = 8
+RemoteProtocol.PAYLOAD_VERSION = 9
+
+-- อ่านรูปแบบเดิมได้อีกหนึ่งรุ่น (INTERFACES §7) ส่วนคำสั่งสวมใส่เริ่มที่ v9
+local function supportedVersion(v: any): boolean
+	return v == RemoteProtocol.PAYLOAD_VERSION or v == 8
+end
 
 export type DodgeDirection = DodgeMath.DodgeDirection
 export type DodgeStyle = "Step" | "Roll"
 export type RespawnChoice = "DeathPoint" | "SafeZone" | "Village"
 export type BagName = "personal" | "enchant" | "family"
-export type InventoryActionKind = "move" | "discard" | "split" | "sort"
+export type InventoryActionKind = "move" | "discard" | "split" | "sort" | "equip" | "unequip"
 
 export type SprintIntentValidation = {
 	ok: boolean,
@@ -92,6 +99,7 @@ export type InventorySnapshotData = {
 	personal: BagSnapshotPayload,
 	enchant: BagSnapshotPayload,
 	family: BagSnapshotPayload,
+	equipped: { [string]: InventoryItemPayload },
 	gold: number,
 	travelerCoins: number,
 }
@@ -123,6 +131,8 @@ export type InventorySortIntentValidation = {
 	bag: BagName?,
 	reason: string?,
 }
+
+export type EquipmentIntentValidation = { ok: boolean, reason: string?, uid: string?, slot: string? }
 
 export type InventoryActionResultData = {
 	ok: boolean,
@@ -211,6 +221,7 @@ local INVENTORY_SNAPSHOT_KEYS = {
 	personal = true,
 	enchant = true,
 	family = true,
+	equipped = true,
 	gold = true,
 	travelerCoins = true,
 }
@@ -225,6 +236,9 @@ local INVENTORY_MOVE_KEYS = { v = true, uid = true, from = true, to = true }
 local INVENTORY_DISCARD_KEYS = { v = true, uid = true, from = true }
 local INVENTORY_SPLIT_KEYS = { v = true, uid = true, bag = true }
 local INVENTORY_SORT_KEYS = { v = true, bag = true }
+local EQUIP_KEYS = { v = true, uid = true, slot = true }
+local UNEQUIP_KEYS = { v = true, slot = true }
+local ITEM_KEYS = { uid = true, itemId = true, count = true }
 local INVENTORY_ACTION_RESULT_KEYS = { v = true, ok = true, action = true, reason = true }
 local BAG_NAMES: { [string]: boolean } = {
 	personal = true,
@@ -236,6 +250,8 @@ local INVENTORY_ACTION_KINDS: { [string]: boolean } = {
 	discard = true,
 	split = true,
 	sort = true,
+	equip = true,
+	unequip = true,
 }
 local LOOT_NOTICE_KEYS = { v = true, granted = true, rejected = true }
 local RESPAWN_CHOOSE_KEYS = { v = true, choice = true }
@@ -306,7 +322,7 @@ function RemoteProtocol.ValidateSprintIntent(payload: any): SprintIntentValidati
 		return fail(keysReason or "unexpected_field")
 	end
 
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return fail("unsupported_version")
 	end
 
@@ -328,7 +344,7 @@ function RemoteProtocol.ValidateCrouchIntent(payload: any): CrouchIntentValidati
 		return { ok = false, reason = keysReason or "unexpected_field" }
 	end
 
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return { ok = false, reason = "unsupported_version" }
 	end
 
@@ -350,7 +366,7 @@ function RemoteProtocol.ValidateDodgeIntent(payload: any): DodgeIntentValidation
 		return { ok = false, reason = keysReason or "unexpected_field" }
 	end
 
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return { ok = false, reason = "unsupported_version" }
 	end
 
@@ -372,7 +388,7 @@ function RemoteProtocol.ValidateBasicAttackIntent(payload: any): BasicAttackInte
 		return { ok = false, reason = keysReason or "unexpected_field" }
 	end
 
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return { ok = false, reason = "unsupported_version" }
 	end
 
@@ -394,7 +410,7 @@ function RemoteProtocol.ValidateRespawnChooseIntent(payload: any): RespawnChoose
 		return { ok = false, reason = keysReason or "unexpected_field" }
 	end
 
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return { ok = false, reason = "unsupported_version" }
 	end
 
@@ -477,7 +493,7 @@ function RemoteProtocol.DecodeRespawnOptions(payload: any): RespawnOptionsData?
 	if type(payload) ~= "table" or not hasOnlyKeys(payload, RESPAWN_OPTIONS_KEYS) then
 		return nil
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return nil
 	end
 	if
@@ -529,7 +545,7 @@ function RemoteProtocol.DecodeDodgeApproved(payload: any): DodgeApprovedData?
 		return nil
 	end
 
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return nil
 	end
 
@@ -574,7 +590,7 @@ function RemoteProtocol.DecodeHitResult(payload: any): HitResultData?
 	if not hasOnlyKeys(payload, HIT_RESULT_KEYS) then
 		return nil
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return nil
 	end
 	if type(payload.attackerId) ~= "string" or #payload.attackerId == 0 then
@@ -662,9 +678,11 @@ local function decodeBagSnapshot(raw: any): BagSnapshotPayload?
 	end
 
 	local items: { InventoryItemPayload } = {}
-	for _, entry in ipairs(raw.items) do
+	for index, entry in raw.items do
 		if
-			type(entry) ~= "table"
+			index ~= #items + 1
+			or type(entry) ~= "table"
+			or not hasOnlyKeys(entry, ITEM_KEYS)
 			or type(entry.uid) ~= "string"
 			or #entry.uid == 0
 			or type(entry.itemId) ~= "string"
@@ -701,7 +719,7 @@ function RemoteProtocol.ValidateInventoryMoveIntent(payload: any): InventoryMove
 	if not keysOk then
 		return { ok = false, reason = keysReason }
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return { ok = false, reason = "invalid_version" }
 	end
 	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
@@ -737,7 +755,7 @@ function RemoteProtocol.ValidateInventoryDiscardIntent(payload: any): InventoryD
 	if not keysOk then
 		return { ok = false, reason = keysReason }
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return { ok = false, reason = "invalid_version" }
 	end
 	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
@@ -771,7 +789,7 @@ function RemoteProtocol.ValidateInventorySplitIntent(payload: any): InventorySpl
 	if not keysOk then
 		return { ok = false, reason = keysReason }
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return { ok = false, reason = "invalid_version" }
 	end
 	if type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH then
@@ -802,7 +820,7 @@ function RemoteProtocol.ValidateInventorySortIntent(payload: any): InventorySort
 	if not keysOk then
 		return { ok = false, reason = keysReason }
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return { ok = false, reason = "invalid_version" }
 	end
 	if not isBagName(payload.bag) then
@@ -817,6 +835,45 @@ end
 function RemoteProtocol.BuildInventorySortIntent(bag: BagName): { v: number, bag: BagName }
 	assert(isBagName(bag), "invalid bag")
 	return { v = RemoteProtocol.PAYLOAD_VERSION, bag = bag }
+end
+
+local function validateEquipment(payload: any, equip: boolean): EquipmentIntentValidation
+	if type(payload) ~= "table" then
+		return { ok = false, reason = "payload_not_table" }
+	end
+	if not hasOnlyKeys(payload, if equip then EQUIP_KEYS else UNEQUIP_KEYS) then
+		return { ok = false, reason = "unexpected_field" }
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return { ok = false, reason = "invalid_version" }
+	end
+	if type(payload.slot) ~= "string" or not Equipment.BY_ID[payload.slot] then
+		return { ok = false, reason = "invalid_slot" }
+	end
+	if equip and (type(payload.uid) ~= "string" or #payload.uid == 0 or #payload.uid > MAX_TARGET_ID_LENGTH) then
+		return { ok = false, reason = "invalid_uid" }
+	end
+	return { ok = true, uid = payload.uid, slot = payload.slot }
+end
+
+function RemoteProtocol.ValidateEquipIntent(payload: any): EquipmentIntentValidation
+	return validateEquipment(payload, true)
+end
+
+function RemoteProtocol.ValidateUnequipIntent(payload: any): EquipmentIntentValidation
+	return validateEquipment(payload, false)
+end
+
+function RemoteProtocol.BuildEquipIntent(uid: string, slot: string)
+	local payload = { v = RemoteProtocol.PAYLOAD_VERSION, uid = uid, slot = slot }
+	assert(RemoteProtocol.ValidateEquipIntent(payload).ok, "invalid equip intent")
+	return payload
+end
+
+function RemoteProtocol.BuildUnequipIntent(slot: string)
+	local payload = { v = RemoteProtocol.PAYLOAD_VERSION, slot = slot }
+	assert(RemoteProtocol.ValidateUnequipIntent(payload).ok, "invalid unequip intent")
+	return payload
 end
 
 -- Server: ห่อผลการจัดการไอเทมเป็น payload Inventory:ActionResult
@@ -840,7 +897,10 @@ function RemoteProtocol.DecodeInventoryActionResult(payload: any): InventoryActi
 	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_ACTION_RESULT_KEYS) then
 		return nil
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if payload.v == 8 and (payload.action == "equip" or payload.action == "unequip") then
+		return nil
+	end
+	if not supportedVersion(payload.v) then
 		return nil
 	end
 	if type(payload.ok) ~= "boolean" or not isInventoryActionKind(payload.action) then
@@ -856,7 +916,35 @@ function RemoteProtocol.DecodeInventoryActionResult(payload: any): InventoryActi
 	}
 end
 
--- Server: ห่อข้อมูลกระเป๋า 3 ชนิด + เงิน + เหรียญนักเดินทาง เป็น payload Inventory:Snapshot
+local function copyEquipped(
+	raw: any,
+	personal: BagSnapshotPayload,
+	enchant: BagSnapshotPayload,
+	family: BagSnapshotPayload
+): { [string]: InventoryItemPayload }?
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local result: { [string]: InventoryItemPayload } = {}
+	local seen: { [string]: boolean } = {}
+	for slot, entry in raw do
+		if not EquipmentModel.Matches(slot, entry) or seen[entry.uid] then
+			return nil
+		end
+		seen[entry.uid] = true
+		result[slot] = table.clone(entry)
+	end
+	for _, entries in { personal.items, enchant.items, family.items } do
+		for _, entry in entries do
+			if seen[entry.uid] then
+				return nil
+			end
+		end
+	end
+	return result
+end
+
+-- Server: ห่อข้อมูลกระเป๋า 3 ชนิด + อุปกรณ์ + เงิน เป็น payload Inventory:Snapshot
 function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { [string]: any }
 	assert(
 		isFiniteNonNegative(data.gold) and data.gold % 1 == 0,
@@ -872,6 +960,7 @@ function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { 
 		personal = encodeBagSnapshot(data.personal, "personal"),
 		enchant = encodeBagSnapshot(data.enchant, "enchant"),
 		family = encodeBagSnapshot(data.family, "family"),
+		equipped = assert(copyEquipped(data.equipped, data.personal, data.enchant, data.family), "invalid equipment"),
 		gold = data.gold,
 		travelerCoins = data.travelerCoins,
 	}
@@ -882,7 +971,7 @@ function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshot
 	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_SNAPSHOT_KEYS) then
 		return nil
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return nil
 	end
 	if not isFiniteNonNegative(payload.gold) or payload.gold % 1 ~= 0 then
@@ -898,11 +987,19 @@ function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshot
 	if personal == nil or enchant == nil or family == nil then
 		return nil
 	end
+	if payload.v == 8 and payload.equipped ~= nil then
+		return nil
+	end
+	local equipped = if payload.v == 8 then {} else copyEquipped(payload.equipped, personal, enchant, family)
+	if not equipped then
+		return nil
+	end
 
 	return {
 		personal = personal,
 		enchant = enchant,
 		family = family,
+		equipped = equipped,
 		gold = payload.gold,
 		travelerCoins = payload.travelerCoins,
 	}
@@ -934,7 +1031,7 @@ function RemoteProtocol.DecodeLootNotice(payload: any): LootNoticeData?
 	if type(payload) ~= "table" or not hasOnlyKeys(payload, LOOT_NOTICE_KEYS) then
 		return nil
 	end
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return nil
 	end
 	if type(payload.granted) ~= "table" or type(payload.rejected) ~= "table" then
@@ -942,7 +1039,7 @@ function RemoteProtocol.DecodeLootNotice(payload: any): LootNoticeData?
 	end
 
 	local granted: { LootGrantedPayload } = {}
-	for _, entry in ipairs(payload.granted) do
+	for _, entry: any in ipairs(payload.granted) do
 		if type(entry) ~= "table" or type(entry.itemId) ~= "string" or type(entry.count) ~= "number" then
 			return nil
 		end
@@ -950,7 +1047,7 @@ function RemoteProtocol.DecodeLootNotice(payload: any): LootNoticeData?
 	end
 
 	local rejected: { LootRejectedPayload } = {}
-	for _, entry in ipairs(payload.rejected) do
+	for _, entry: any in ipairs(payload.rejected) do
 		if
 			type(entry) ~= "table"
 			or type(entry.itemId) ~= "string"
@@ -993,7 +1090,7 @@ function RemoteProtocol.DecodeSnapshot(payload: any): Snapshot?
 		end
 	end
 
-	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+	if not supportedVersion(payload.v) then
 		return nil
 	end
 

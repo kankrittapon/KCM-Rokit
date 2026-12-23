@@ -25,6 +25,7 @@ export type ItemTransaction = {
 	itemId: string,
 	itemUid: string,
 	destUid: string?,
+	slot: string?,
 	amount: number,
 	fromBag: string?,
 	toBag: string?,
@@ -74,6 +75,29 @@ function EconomyService:RecordItemGrant(
 		ts = os.time(),
 	}
 
+	log.info("transaction", record)
+	return record
+end
+
+function EconomyService:RecordEquipment(
+	actorId: number,
+	txType: "Equip" | "Unequip",
+	itemId: string,
+	itemUid: string,
+	slot: string
+): ItemTransaction
+	validateCommon(actorId, txType, itemId, itemUid, 1)
+	assert(type(slot) == "string" and slot ~= "", "EconomyService: invalid slot")
+	local record: ItemTransaction = {
+		id = HttpService:GenerateGUID(false),
+		type = txType,
+		actorId = actorId,
+		itemId = itemId,
+		itemUid = itemUid,
+		slot = slot,
+		amount = 1,
+		ts = os.time(),
+	}
 	log.info("transaction", record)
 	return record
 end

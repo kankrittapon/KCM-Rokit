@@ -9,7 +9,8 @@
 ]]
 
 export type ItemRarity = "Common" | "Rare" | "MiniBoss"
-export type ItemCategory = "Material" | "Enchant"
+export type ItemCategory = "Material" | "Enchant" | "Equipment" | "Gem" | "Artifact"
+export type ItemStats = { ap: number?, dp: number?, accuracy: number?, evasion: number?, critScore: number? }
 
 export type ItemDef = {
 	id: string,
@@ -18,6 +19,8 @@ export type ItemDef = {
 	category: ItemCategory,
 	weight: number, -- LT ต่อชิ้น
 	maxStack: number,
+	equipType: string?,
+	stats: ItemStats?,
 }
 
 export type LootEntry = {
@@ -85,5 +88,37 @@ local Items = {
 		},
 	} :: { [string]: { LootEntry } },
 }
+
+-- PLACEHOLDER สำหรับทดสอบเท่านั้น ยังไม่กำหนดแหล่งที่มา
+local function wearable(id: string, name: string, equipType: string, stats: ItemStats)
+	Items.DEFINITIONS[id] = {
+		id = id,
+		name = name,
+		category = if equipType == "Gem" then "Gem" elseif equipType == "Artifact" then "Artifact" else "Equipment",
+		equipType = equipType,
+		stats = stats,
+		rarity = "Common",
+		weight = 1,
+		maxStack = 1,
+	}
+end
+
+wearable("tide_blade", "ดาบผ่ากระแส", "MainWeapon", { ap = 2 })
+wearable("reef_dagger", "กริชพรายปะการัง", "SubWeapon", { ap = 1 })
+wearable("storm_spear", "ทวนปลุกวายุ", "AwakeningWeapon", { ap = 2 })
+wearable("shell_helm", "หมวกเปลือกคลื่น", "Helmet", { dp = 1 })
+wearable("reef_armor", "เกราะแนวผา", "Armor", { dp = 2 })
+wearable("rope_gloves", "ถุงมือปมสมอ", "Gloves", { dp = 1 })
+wearable("shore_boots", "รองเท้าย่ำฝั่ง", "Shoes", { dp = 1 })
+wearable("pearl_necklace", "สร้อยมุกอรุณ", "Necklace", { ap = 1 })
+wearable("sail_belt", "เข็มขัดผ้าใบเรือ", "Belt", { dp = 1 })
+wearable("tide_ring", "แหวนเกลียวสมุทร", "Ring", { ap = 1 })
+wearable("foam_earring", "ต่างหูฟองคลื่น", "Earring", { dp = 1 })
+wearable("anchor_stone", "หินใจสมอ", "StatusStone", { dp = 1 })
+wearable("mist_compass", "เข็มทิศฝ่าหมอก", "Artifact", { accuracy = 1, evasion = 1 })
+wearable("ember_gem", "เจ็มสะเก็ดเพลิง", "Gem", { ap = 1 })
+wearable("cliff_gem", "เจ็มแก่นผา", "Gem", { dp = 1 })
+wearable("hawk_gem", "เจ็มตาเหยี่ยว", "Gem", { accuracy = 2 })
+wearable("breeze_gem", "เจ็มพลิ้วลม", "Gem", { evasion = 2 })
 
 return Items

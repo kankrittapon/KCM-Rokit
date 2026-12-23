@@ -40,8 +40,8 @@ end
 
 local function totalCountAcross(profile: any, itemId: string): number
 	local total = 0
-	for _, bag in { profile.inventory, profile.enchant, profile.family } do
-		for _, entry in ipairs(bag) do
+	for _, bag in { profile.inventory, profile.enchant, profile.family, profile.storage, profile.equipped } do
+		for _, entry in bag do
 			if type(entry) == "table" and entry.itemId == itemId and type(entry.count) == "number" then
 				total += entry.count
 			end
@@ -50,17 +50,13 @@ local function totalCountAcross(profile: any, itemId: string): number
 	return total
 end
 
-local function loadInventoryServiceHarness(maxWeight: number)
+local function loadInventoryServiceHarness(maxWeight: number, stats: any?)
 	local source = fs.readFile("src/server/Services/InventoryService.luau")
 	local chunk, compileErr = loadstring(source, "=InventoryService")
 	check(chunk ~= nil, tostring(compileErr))
 
-	local profile: any = {
-		gold = 0,
-		inventory = {},
-		enchant = {},
-		family = {},
-	}
+	local profile: any = require("../shared/Types/PlayerData").CreateDefault(0)
+	local loaded = true
 	local currentHp = 1000
 	local dirtyCount = 0
 	local transactions: { any } = {}
@@ -71,7 +67,7 @@ local function loadInventoryServiceHarness(maxWeight: number)
 
 	local dataServiceStub = {
 		GetProfile = function()
-			return profile
+			return if loaded then profile else nil
 		end,
 		MarkDirty = function()
 			dirtyCount += 1
@@ -86,6 +82,12 @@ local function loadInventoryServiceHarness(maxWeight: number)
 		end,
 	}
 	local economyServiceStub = {
+		RecordEquipment = function(_, actorId, txType, itemId, itemUid, slot)
+			table.insert(
+				transactions,
+				{ actorId = actorId, type = txType, itemId = itemId, itemUid = itemUid, slot = slot }
+			)
+		end,
 		RecordItemGrant = function(_, actorId: number, txType: string, itemId: string, itemUid: string, amount: number)
 			table.insert(transactions, {
 				actorId = actorId,
@@ -169,7 +171,7 @@ local function loadInventoryServiceHarness(maxWeight: number)
 			if name == "DataService" then
 				return dataServiceStub
 			elseif name == "StatsService" then
-				return statsServiceStub
+				return stats or statsServiceStub
 			elseif name == "EconomyService" then
 				return economyServiceStub
 			elseif name == "RemoteService" then
@@ -184,6 +186,7 @@ local function loadInventoryServiceHarness(maxWeight: number)
 		["Server/Core/ServiceRegistry"] = registryStub,
 		["ReplicatedStorage/Shared/Config/Items"] = ItemsConfig,
 		["ReplicatedStorage/Shared/Util/InventoryModel"] = InventoryModel,
+		["ReplicatedStorage/Shared/Util/EquipmentModel"] = require("../shared/Util/EquipmentModel"),
 	}
 
 	local gameStub = {
@@ -215,6 +218,9 @@ local function loadInventoryServiceHarness(maxWeight: number)
 	return {
 		service = service,
 		profile = profile,
+		setLoaded = function(value: boolean)
+			loaded = value
+		end,
 		setHp = function(hp: number)
 			currentHp = hp
 		end,
@@ -377,7 +383,7 @@ function suite.run()
 	local uidGen = makeUidGen()
 
 	-- 0) ตรวจทุกไอเทมใน ItemsConfig: weight จำกัด >= 0, category และ maxStack ถูกต้อง
-	local validCategories = { Material = true, Enchant = true }
+	local validCategories = { Material = true, Enchant = true, Equipment = true, Artifact = true, Gem = true }
 	local defCount = 0
 	for id, def in pairs(ItemsConfig.DEFINITIONS) do
 		defCount += 1
@@ -593,6 +599,11 @@ function suite.run()
 		"log must list both dest grants"
 	)
 	check(string.find(loggedLines[1], "table:", 1, true) == nil, "log must not print raw table address")
+	for _, kind in { "Equip", "Unequip" } do
+		local record = econService:RecordEquipment(99, kind, "tide_ring", "ring-a", "Ring1")
+		check(record.type == kind and record.amount == 1 and record.itemUid == "ring-a" and record.slot == "Ring1")
+		check(string.find(loggedLines[#loggedLines], "slot=Ring1", 1, true) ~= nil)
+	end
 	for _, txType in { "InventorySplit", "InventorySort" } do
 		econService:RecordStackTransfer(99, txType, "monster_hide", "src", "dst", 2, "family")
 		local line = loggedLines[#loggedLines]
@@ -605,6 +616,17 @@ function suite.run()
 	local thread = coroutine.create(testSplitAndSort)
 	assert(coroutine.resume(thread, loadInventoryServiceHarness(1)))
 	check(coroutine.status(thread) == "dead", "split and sort must complete without yielding")
+
+	local dup = loadInventoryServiceHarness(500)
+	local blocked = { uid = "shared", itemId = "monster_hide", count = 5 }
+	dup.profile.inventory = { blocked, { uid = "other", itemId = "monster_hide", count = 1 } }
+	dup.profile.equipped.Ring1 = { uid = "shared", itemId = "tide_ring", count = 1 }
+	check(not dup.service:SplitItem(player, "shared", "personal"))
+	check(dup.service:SortBag(player, "personal"))
+	check(dup.profile.inventory[2] == blocked and #dup.transactions == 0)
+	check(dup.service:AddItem(player, "monster_hide", 1, "MonsterLoot"))
+	check(blocked.count == 5 and dup.profile.inventory[1].count == 2)
 end
 
+suite.loadHarness = loadInventoryServiceHarness
 return suite

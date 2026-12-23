@@ -17,6 +17,7 @@ local Logger = require(Core:WaitForChild("Logger") :: ModuleScript)
 local ServiceRegistry = require(Core:WaitForChild("ServiceRegistry") :: ModuleScript)
 local ItemsConfig = require(Shared:WaitForChild("Config"):WaitForChild("Items") :: ModuleScript)
 local InventoryModel = require(Shared:WaitForChild("Util"):WaitForChild("InventoryModel") :: ModuleScript)
+local EquipmentModel = require(Shared:WaitForChild("Util"):WaitForChild("EquipmentModel") :: ModuleScript)
 
 local log = Logger.scope("InventoryService")
 
@@ -24,6 +25,7 @@ export type FullInventoryView = {
 	personal: InventoryModel.InventoryView,
 	enchant: InventoryModel.InventoryView,
 	family: InventoryModel.InventoryView,
+	equipped: { [string]: InventoryModel.InventoryStack },
 	gold: number,
 	travelerCoins: number,
 }
@@ -37,8 +39,15 @@ local statsService: any = nil
 local economyService: any = nil
 local remoteService: any = nil
 
-local function generateUid(): string
-	return HttpService:GenerateGUID(false)
+local function uidGenerator(counts: { [string]: number }): () -> string
+	return function()
+		local uid = HttpService:GenerateGUID(false)
+		while counts[uid] do
+			uid = HttpService:GenerateGUID(false)
+		end
+		counts[uid] = 1
+		return uid
+	end
 end
 
 local BAG_FIELDS: { [string]: string } = { personal = "inventory", enchant = "enchant", family = "family" }
@@ -75,7 +84,11 @@ local function toBagPayload(view: InventoryModel.InventoryView)
 	}
 end
 
-local function notifyFailure(player: Player, action: "move" | "discard" | "split" | "sort", reason: string)
+local function notifyFailure(
+	player: Player,
+	action: "move" | "discard" | "split" | "sort" | "equip" | "unequip",
+	reason: string
+)
 	if remoteService ~= nil then
 		remoteService:SendInventoryActionResult(player, {
 			ok = false,
@@ -146,6 +159,7 @@ function InventoryService:GetFullView(player: Player): FullInventoryView?
 		personal = personal,
 		enchant = enchant,
 		family = family,
+		equipped = EquipmentModel.BuildView(profile),
 		gold = gold,
 		travelerCoins = travelerCoins,
 	}
@@ -171,6 +185,7 @@ function InventoryService:SyncPlayer(player: Player)
 		personal = toBagPayload(full.personal),
 		enchant = toBagPayload(full.enchant),
 		family = toBagPayload(full.family),
+		equipped = full.equipped,
 		gold = full.gold,
 		travelerCoins = full.travelerCoins,
 	})
@@ -191,7 +206,17 @@ function InventoryService:AddItem(player: Player, itemId: string, count: number,
 	local entries = ensureBagTable(profile, targetBag) :: { any }
 	local maxSlots, maxWeight = bagLimits(targetBag, derived)
 
-	local result = InventoryModel.TryAddItem(entries, ItemsConfig, itemId, count, maxSlots, maxWeight, generateUid)
+	local counts = InventoryModel.CountUids(profile)
+	local result = InventoryModel.TryAddItem(
+		entries,
+		ItemsConfig,
+		itemId,
+		count,
+		maxSlots,
+		maxWeight,
+		uidGenerator(counts),
+		counts
+	)
 	if not result.ok then
 		return false, result.reason
 	end
@@ -250,6 +275,7 @@ function InventoryService:MoveItem(
 	end
 
 	local destMaxSlots, destMaxWeight = bagLimits(toBag, derived)
+	local counts = InventoryModel.CountUids(profile)
 	local result = InventoryModel.TryMoveStack(
 		sourceEntries,
 		destEntries,
@@ -257,7 +283,8 @@ function InventoryService:MoveItem(
 		uid,
 		destMaxSlots,
 		destMaxWeight,
-		generateUid
+		uidGenerator(counts),
+		counts
 	)
 	if not result.ok then
 		local reason = result.reason or "move_failed"
@@ -301,6 +328,10 @@ function InventoryService:DiscardItem(player: Player, uid: string, fromBag: Inve
 		return false, "invalid_bag"
 	end
 
+	if (InventoryModel.CountUids(profile)[uid] or 0) > 1 then
+		notifyFailure(player, "discard", "malformed_entry")
+		return false, "malformed_entry"
+	end
 	local result = InventoryModel.TryDiscardStack(entries, ItemsConfig, uid)
 	if not result.ok then
 		local reason = result.reason or "discard_failed"
@@ -341,7 +372,13 @@ function InventoryService:SplitItem(player: Player, uid: string, bag: InventoryM
 	end
 
 	local maxSlots = bagLimits(bag, derived)
-	local entries, reason = InventoryModel.TrySplitStack(profile[field], ItemsConfig, uid, maxSlots, generateUid())
+	local counts = InventoryModel.CountUids(profile)
+	if (counts[uid] or 0) > 1 then
+		notifyFailure(player, "split", "malformed_entry")
+		return false, "malformed_entry"
+	end
+	local entries, reason =
+		InventoryModel.TrySplitStack(profile[field], ItemsConfig, uid, maxSlots, uidGenerator(counts)())
 	if entries == nil then
 		notifyFailure(player, "split", reason :: string)
 		return false, reason
@@ -370,7 +407,7 @@ function InventoryService:SortBag(player: Player, bag: InventoryModel.BagName): 
 		return false, "invalid_bag"
 	end
 
-	local sorted, transfers = InventoryModel.SortBag(profile[field], ItemsConfig)
+	local sorted, transfers = InventoryModel.SortBag(profile[field], ItemsConfig, InventoryModel.CountUids(profile))
 	if sorted == profile[field] then
 		return true, nil
 	end
@@ -389,6 +426,52 @@ function InventoryService:SortBag(player: Player, bag: InventoryModel.BagName): 
 	end
 	self:SyncPlayer(player)
 	return true, nil
+end
+
+local function changeEquipment(
+	player: Player,
+	action: "equip" | "unequip",
+	slot: string,
+	uid: string?
+): (boolean, string?)
+	local profile = dataService:GetProfile(player)
+	local state = statsService:GetState(player)
+	local reason: string? = nil
+	local old = nil
+	if profile == nil or state == nil then
+		reason = "not_loaded"
+	elseif type(state.currentHp) ~= "number" or not (state.currentHp > 0) then
+		reason = "dead"
+	elseif action == "equip" and type(uid) ~= "string" then
+		reason = "invalid_uid"
+	else
+		old = type(profile.equipped) == "table" and profile.equipped[slot]
+		reason = EquipmentModel.TryChange(profile, slot, uid)
+	end
+	if reason then
+		notifyFailure(player, action, reason)
+		return false, reason
+	end
+
+	dataService:MarkDirty(player)
+	if old then
+		economyService:RecordEquipment(player.UserId, "Unequip", old.itemId, old.uid, slot)
+	end
+	local current = profile.equipped[slot]
+	if current then
+		economyService:RecordEquipment(player.UserId, "Equip", current.itemId, current.uid, slot)
+	end
+	statsService:RefreshEquipment(player)
+	InventoryService:SyncPlayer(player)
+	return true, nil
+end
+
+function InventoryService:Equip(player: Player, uid: string, slot: string): (boolean, string?)
+	return changeEquipment(player, "equip", slot, uid)
+end
+
+function InventoryService:Unequip(player: Player, slot: string): (boolean, string?)
+	return changeEquipment(player, "unequip", slot, nil)
 end
 
 return InventoryService

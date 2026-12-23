@@ -4,7 +4,7 @@
 > **ห้าม Agent เดาค่าเอง** — ค่าไหนเป็น `TBD` แปลว่ายังไม่ตัดสินใจ ให้ **ถามก่อน** แล้วค่อยเติม
 > เมื่อเติมค่าจริงแล้ว: เปลี่ยนสถานะเป็น `LOCKED` และอัปเดต `src/shared/Config/` ใน commit เดียวกัน
 
-**สถานะเอกสาร:** v0.7 · **อัปเดตล่าสุด:** 2026-12-21
+**สถานะเอกสาร:** v0.8 · **อัปเดตล่าสุด:** 2026-12-23
 
 ---
 
@@ -300,14 +300,28 @@ end
 | โอกาสดรอปซ้ำเมื่อฟาร์มต่อเนื่อง (pity/fail stack) | ยังไม่ทำ | TBD | ดู `docs/BACKLOG.md` |
 | ราคาขายให้ NPC | — | TBD | ยังไม่ทำระบบขาย/เงิน |
 
+### ของสวมใส่ตัวอย่าง 17 แบบ (PLACEHOLDER)
+
+ทุกชิ้นเป็น Common น้ำหนัก 1 LT ต่อชิ้นในกระเป๋า ซ้อนไม่ได้ (`maxStack = 1`) ไม่มีใน `LOOT_TABLES` ค่าด้านล่างเป็นโบนัสต่อชิ้น
+
+| หมวด | ชนิด | โบนัส |
+|---|---|---|
+| Equipment | MainWeapon, AwakeningWeapon | AP +2 |
+| Equipment | SubWeapon, Necklace, Ring | AP +1 |
+| Equipment | Armor | DP +2 |
+| Equipment | Helmet, Gloves, Shoes, Belt, Earring, StatusStone | DP +1 |
+| Artifact | เข็มทิศฝ่าหมอก | Accuracy +1 และ Evasion +1 |
+| Gem | เจ็มสะเก็ดเพลิง / เจ็มแก่นผา / เจ็มตาเหยี่ยว / เจ็มพลิ้วลม | AP +1 / DP +1 / Accuracy +2 / Evasion +2 ตามลำดับ |
+
+อุปกรณ์ให้เฉพาะ AP/DP ค่าความแม่นยำและหลบหลีกจากของสวมใส่มาจากเจ็มและอาร์ติแฟกต์เท่านั้น เมื่อใส่เต็มแต่ละค่าต้องต่ำกว่า 60 โดยไม่นับค่าพื้นฐานใน §2.1.6 ชุดตัวอย่างทำได้สูงสุดอย่างละ 34 (16 × 2 + 2 × 1) เมื่อเน้นค่านั้น
+
 ### โครงน้ำหนักไอเทมตามหมวด (สำหรับผู้ใช้กำหนดค่าจริง)
 
 | หมวด (`category`) | น้ำหนักต่อชิ้น (LT) | สถานะ | หมายเหตุ |
 |---|---|---|---|
 | วัตถุดิบ (`Material`) | 1 / 2 / 10 LT (ตามไอเทมใน `Items.luau`) | PLACEHOLDER | หนังมอน 1, เขี้ยวคม 2, แกนผู้พิทักษ์ 10 |
 | ตีบวก (`Enchant`) | 1 LT (เก็บในกระเป๋าตีบวก ไม่นับน้ำหนักตัวละคร) | PLACEHOLDER | หินตีบวก 1 LT (อ้างอิงเฉพาะข้อมูลไอเทม) |
-| อาวุธ (Weapon) | — | TBD | ยังไม่มีไอเทมจริง |
-| เกราะ (Armor) | — | TBD | ยังไม่มีไอเทมจริง |
+| อุปกรณ์ เจ็ม และอาร์ติแฟกต์ | 1 LT | PLACEHOLDER | ค่าจริงยังไม่กำหนด |
 | ยา / อาหาร (Consumable) | — | TBD | ยังไม่มีไอเทมจริง |
 | เควส (Quest) | — | TBD | ยังไม่มีไอเทมจริง |
 
@@ -349,6 +363,7 @@ end
 | Character Inventory | ไม่ | 50 ช่อง (`PLACEHOLDER`) | ใช้ `maxWeight` จาก `StatsService` | ใช่ (Dev Shop — TBD) | LOCKED (แนวคิด) · `Items.CHARACTER_INVENTORY_SLOTS` |
 | Family Inventory | ใช่ (ระดับตระกูล — ปัจจุบันเก็บใน profile เดิม) | 50 ช่อง (`PLACEHOLDER`) | 500 LT (`PLACEHOLDER`) | ใช่ (Dev Shop — TBD) | LOCKED (แนวคิด) · `Items.FAMILY_INVENTORY_SLOTS` / `FAMILY_INVENTORY_MAX_WEIGHT` |
 | Enchant Inventory | — | ไม่จำกัด | ไม่จำกัด (ไม่นับรวมตัวละคร) | — | LOCKED (เฉพาะไอเทม/วัตถุดิบ `category = "Enchant"`) |
+| สวมใส่ (`equipped`) | ไม่ | 32 ช่อง (อุปกรณ์ 14 อาร์ติแฟกต์ 2 เจ็ม 16) | ไม่นับน้ำหนัก | — | LOCKED · ใส่จากส่วนตัว สลับได้แม้เต็ม ถอดต้องมีช่องว่างแต่เกินน้ำหนักได้ |
 
 | รายการ | ค่า | สถานะ |
 |---|---|---|
@@ -438,6 +453,8 @@ end
 | `Inventory:DiscardIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
 | `Inventory:SplitIntent` | RE · C→S | token bucket capacity 6, refill 3 token/วินาที |
 | `Inventory:SortIntent` | RE · C→S | token bucket capacity 4, refill 2 token/วินาที |
+| `Equipment:EquipIntent` | RE · C→S | token bucket capacity 6, refill 3 token/วินาที |
+| `Equipment:UnequipIntent` | RE · C→S | token bucket capacity 6, refill 3 token/วินาที แยกจาก EquipIntent |
 | `Stats:Snapshot` | RE · S→C | ส่งทุก **0.1 วินาที (10 Hz)** เฉพาะเมื่อค่าเปลี่ยน · `FireClient` เฉพาะเจ้าของ |
 
 > token bucket: เริ่มเต็ม capacity, คำขอที่ถูกปฏิเสธไม่หัก token · ค่าทั้งหมดอยู่ใน `src/shared/Config/Balance.luau` (`Balance.Net`) · Rate limit เป็นเพียงด่านกัน spam — การตัดสินผลเกม (Stamina พอ/ไม่พอ, Exhausted) ยังเป็นของ `StatsService`

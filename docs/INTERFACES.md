@@ -3,7 +3,7 @@
 > ไฟล์นี้คือ **สัญญาที่ทุก Agent ต้องถือปฏิบัติ** ตามกฎ *Do Not Break Interfaces* ใน `AGENT.md §11`
 > การเปลี่ยนชื่อฟังก์ชัน, พารามิเตอร์, payload หรือ schema ในไฟล์นี้ **ต้องอัปเดตไฟล์นี้ใน commit เดียวกันเสมอ**
 
-**สถานะของเอกสาร:** v0.4 (Core Services + Remote/Controller layer: DataService, StatsService, PlayerService, CombatService, RemoteService, controllers ใน `src/client/Controllers/`)
+**สถานะของเอกสาร:** v0.5 (Core Services + Remote/Controller layer: DataService, StatsService, PlayerService, CombatService, RemoteService, controllers ใน `src/client/Controllers/`)
 **อัปเดตล่าสุด:** 2026-12-23
 
 ---
@@ -76,9 +76,9 @@ log.error("message", fields?)
 | `StatsService` | Primary stats (HP/MP/Stamina base + growth), Secondary stats (Health/Breath/Strength), Stamina regen/cost, การเพิ่ม EXP/เลเวล | AGENT §2.2 · BALANCE §2.1 | ✅ implemented |
 | `CombatService` | Base Damage, Crit, Hit Chance, Damage Cap (ZoneCap), Gear Score | Structure §2–§3 · BALANCE §2.2 | ✅ implemented |
 | `MonsterService` | Spawn มอนสเตอร์ 4 archetype (Melee/Ranged/Support/MiniBoss) เป็นฝูง, AI state machine, Support buff, BasicAttack handler, ให้ EXP + เรียก `LootService` | Structure §2–§3 · BALANCE §3 | ✅ implemented (foundation v1) |
-| `RemoteService` | รับ intent จาก Client (Movement, Combat, Respawn, Inventory) + ส่ง `Stats:Snapshot`, `Inventory:Snapshot`, `Loot:Notice` | INTERFACES §3.4 · AGENT §5, §8 | ✅ implemented |
+| `RemoteService` | รับ intent จาก Client (Movement, Combat, Respawn, Inventory, Equipment) + ส่ง `Stats:Snapshot`, `Inventory:Snapshot`, `Loot:Notice` | INTERFACES §3.4 · AGENT §5, §8 | ✅ implemented |
 | `EconomyService` | บันทึกธุรกรรมไอเทมแบบ append-only (GUID, type, actorId, itemId, itemUid, amount, ts) — ยังไม่ทำเงิน/ตลาด | AGENT §7 · INTERFACES §5 | ✅ implemented (item ledger v1) |
-| `InventoryService` | กระเป๋าส่วนตัว ตีบวก และแฟมิลี่ · รับของ ย้าย ทิ้ง แบ่งกอง และจัดเรียง | Structure §5 · BALANCE §6 | ✅ implemented |
+| `InventoryService` | กระเป๋าส่วนตัว ตีบวก และแฟมิลี่ · รับของ ย้าย ทิ้ง แบ่งกอง จัดเรียง และสวมใส่ | Structure §5 · BALANCE §6 | ✅ implemented |
 | `LootService` | สุ่มไอเทมดรอปจากมอนสเตอร์ผ่าน `LootTable` แล้วเพิ่มเข้ากระเป๋าผู้ตีครั้งสุดท้าย + ส่ง `Loot:Notice` | Structure §2 · BALANCE §4 | ✅ implemented (monster loot v1) |
 | `RespawnService` | ปิด `CharacterAutoLoads`, เกิดเริ่มต้นที่หมู่บ้าน, เลือกจุดเกิดใหม่ 3 แบบ (จุดที่ตาย/เขตปลอดภัยใกล้สุด/หมู่บ้านใกล้สุด), ช่วงไม่โดนดาเมจหลังเกิด | Structure §1 · BALANCE §1.3 | ✅ implemented (respawn & safe nodes v1) |
 | `MarketplaceService` | ตลาดกลาง + escrow | AGENT §7 | planned |
@@ -149,6 +149,7 @@ StatsService:ClearSpawnProtection(player: Player)
 StatsService:IsSpawnProtected(player: Player): boolean
 StatsService:AddModifier(player: Player, modifier: StatModifier): boolean
 StatsService:RemoveModifier(player: Player, id: string): boolean
+StatsService:RefreshEquipment(player: Player) -- รวมโบนัสใหม่จาก equipped แล้วแทนที่ modifier equipment:<stat> เมื่อโหลด เกิดใหม่ และใส่/ถอด
 ```
 
 `RuntimeSnapshot` (คืนจาก `GetState`):
@@ -226,8 +227,14 @@ RespawnService:IsPlayerDead(player: Player): boolean
 ```lua
 InventoryService:SplitItem(player: Player, uid: string, bag: BagName): (boolean, string?)
 InventoryService:SortBag(player: Player, bag: BagName): (boolean, string?)
+InventoryService:Equip(player: Player, uid: string, slot: string): (boolean, string?)
+InventoryService:Unequip(player: Player, slot: string): (boolean, string?)
 ```
 
+- `Config/Equipment.SLOTS` เรียง 32 ช่องตามลำดับ `{ id, name, group, accepts }` และ `BY_ID[id]` อ้างถึงช่องเดียวกัน หมวด Equipment มี MainWeapon, SubWeapon, AwakeningWeapon, Helmet, Armor, Gloves, Shoes, Necklace, Belt, Ring1/2 (Ring), Earring1/2 (Earring), StatusStone (กลาง) ตามด้วย Artifact1/2 (ซ้าย/ขวา รับ Artifact) และ Gem1..Gem16 (รับ Gem ทุกแบบ)
+- `Items.ItemDef` เพิ่มหมวด `Equipment | Artifact | Gem` และฟิลด์เสริม `equipType: string?`, `stats: { ap?, dp?, accuracy?, evasion?, critScore? }?` ตัวเลขอ้างอิง [BALANCE §4](BALANCE.md) เท่านั้น
+- ต้องโหลดแล้ว มีชีวิต UID ใน `personal` เพียงแห่งเดียว จำนวน 1 และหมวด/ชนิดตรง `group/accepts` ตรวจ UID ข้าม inventory, storage, family, enchant และ equipped รวมรายการเสีย ของสวมใส่คง UID แม้ย้ายไปกลับแฟมิลี่ การแบ่ง/จัดเรียง/เติมกองข้าม UID ซ้ำ ห้ามย้ายหรือทิ้งชิ้นซ้ำ
+- สลับโดยคืนของเดิมลงตำแหน่งต้นทางแม้กระเป๋าเต็ม ถอดเข้าช่องว่างได้แม้น้ำหนักเกิน ของสวมใส่ไม่นับน้ำหนัก เขียนทั้งสองตารางพร้อมกันโดยไม่มี yield แล้ว MarkDirty ลง log คำนวณ stat และ SyncPlayer ครั้งเดียว การปฏิเสธไม่เปลี่ยนข้อมูล เช่น `dead`, `not_found`, `malformed_entry`, `wrong_slot`, `empty_slot`, `inventory_full`
 - `BagName` คือ `"personal" | "enchant" | "family"` ใช้ข้อมูลของเจ้าของเท่านั้น ต้องโหลดแล้วและมีชีวิต ทั้งสองคำสั่งเขียนผลครั้งเดียวโดยไม่มี yield แล้วเรียก `MarkDirty` และ `SyncPlayer` เมื่อข้อมูลเปลี่ยน
 - `SplitItem` แบ่งได้เฉพาะ `personal` และ `family` โดยปฏิเสธ `enchant` ด้วย `bag_not_allowed` ก่อนแก้ข้อมูล ส่วน `SortBag` ใช้ได้ทั้งสามกระเป๋า
 - แบ่ง `floor(count / 2)` ไปช่องใหม่ด้วย UID จาก Server ส่วนที่เหลือคง UID เดิม ถ้าส่ง UID เดิมซ้ำจะตรวจจำนวนปัจจุบันอีกครั้ง ปฏิเสธเมื่อเหลือชิ้นเดียว (`invalid_count`) หรือช่องเต็ม (`inventory_full`) แบ่งได้แม้น้ำหนักเกิน
@@ -257,8 +264,9 @@ InventoryService:SortBag(player: Player, bag: BagName): (boolean, string?)
 | `MonsterStats.luau` | pure module | `Compute(monstersConfig, balance, archetype, level)`, `PickPackSize(monstersConfig, archetype, roll01?)` |
 | `MonsterAI.luau` | pure module | `FindNearestTarget`, `Step`, `ARCHETYPE_BEHAVIORS` — state machine 4 archetype แบบบริสุทธิ์ (ข้ามเป้าที่อยู่ในโหนดปลอดภัย) |
 | `WorldNodes.luau` | pure module | `GetNodeById`, `IsInsideNode`, `FindContainingNode`, `IsInAnyNode`, `FindNearestByKind`, `ZoneClearanceXZ` — คำนวณโหนดในแนวราบ XZ |
-| `InventoryModel.luau` | pure module | `IsValidEntry`, `ComputeUsage`, `TryAddItem` (all-or-nothing), `TryMoveStack`, `TryDiscardStack`, `TrySplitStack(entries, itemsConfig, uid, maxSlots, newUid)` → `(entries?, reason?)`, `SortBag(entries, itemsConfig)` → `(entries, transfers)` สองฟังก์ชันหลังไม่แก้ input, `BuildView` — คงของไม่รู้จักและไม่ลบข้อมูลเสียเงียบ ๆ |
+| `InventoryModel.luau` | pure module | `CountUids(profile)`, `IsValidEntry`, `ComputeUsage`, `TryAddItem` (all-or-nothing), `TryMoveStack`, `TryDiscardStack`, `TrySplitStack(entries, itemsConfig, uid, maxSlots, newUid)` → `(entries?, reason?)`, `SortBag(entries, itemsConfig, counts?)` → `(entries, transfers)` สองฟังก์ชันหลังไม่แก้ input, `BuildView` — คงของไม่รู้จักและไม่ลบข้อมูลเสียเงียบ ๆ |
 | `LootTable.luau` | pure module | `Roll(itemsConfig, archetype, nextRoll?)` — สุ่มดรอปแต่ละรายการแยกกัน |
+| `EquipmentModel.luau` | pure module | `Matches(slot, entry)`, `BuildView(profile)`, `Stats(profile)`, `TryChange(profile, slot, uid?)` คืนเหตุผลถ้าปฏิเสธ หรือ nil เมื่อเขียนสำเร็จ (ไม่ส่ง UID คือถอด) |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
 | `ProfileMigrate.luau` | `ProfileMigrate.new(Balance, PlayerData, migrations)` | `Migrate(raw, now)` — migration chain + sanitize (กัน NaN/±inf/ชนิดผิด/นอกช่วง); `DataService:_migrate` เรียกตัวนี้ |
 
@@ -266,8 +274,8 @@ InventoryService:SortBag(player: Player, bag: BagName): (boolean, string?)
 
 | Module | หน้าที่ |
 |---|---|
-| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`InventorySnapshot`/`InventoryMoveIntent`/`InventoryDiscardIntent`/`InventorySplitIntent`/`InventorySortIntent`/`InventoryActionResult`/`LootNotice`/`RespawnOptions`/`RespawnChooseIntent`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
-| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 8` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `ValidateRespawnChooseIntent`, `ValidateInventoryMoveIntent`, `ValidateInventoryDiscardIntent`, `ValidateInventorySplitIntent(payload)`, `ValidateInventorySortIntent(payload)`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `BuildRespawnChooseIntent`, `BuildInventoryMoveIntent`, `BuildInventoryDiscardIntent`, `BuildInventorySplitIntent(uid, bag)`, `BuildInventorySortIntent(bag)`, `EncodeDodgeApproved`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeInventorySnapshot`, `DecodeInventorySnapshot`, `EncodeInventoryActionResult`, `DecodeInventoryActionResult`, `EncodeLootNotice`, `DecodeLootNotice`, `EncodeRespawnOptions`, `DecodeRespawnOptions`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
+| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`InventorySnapshot`/`InventoryMoveIntent`/`InventoryDiscardIntent`/`InventorySplitIntent`/`InventorySortIntent`/`EquipIntent`/`UnequipIntent`/`InventoryActionResult`/`LootNotice`/`RespawnOptions`/`RespawnChooseIntent`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
+| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 9` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `ValidateRespawnChooseIntent`, `ValidateInventoryMoveIntent`, `ValidateInventoryDiscardIntent`, `ValidateInventorySplitIntent(payload)`, `ValidateInventorySortIntent(payload)`, `ValidateEquipIntent(payload)`, `ValidateUnequipIntent(payload)`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `BuildRespawnChooseIntent`, `BuildInventoryMoveIntent`, `BuildInventoryDiscardIntent`, `BuildInventorySplitIntent(uid, bag)`, `BuildInventorySortIntent(bag)`, `BuildEquipIntent(uid, slot)`, `BuildUnequipIntent(slot)`, `EncodeDodgeApproved`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeInventorySnapshot`, `DecodeInventorySnapshot`, `EncodeInventoryActionResult`, `DecodeInventoryActionResult`, `EncodeLootNotice`, `DecodeLootNotice`, `EncodeRespawnOptions`, `DecodeRespawnOptions`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
 | `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
 - Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
@@ -298,8 +306,8 @@ InventoryService:SortBag(player: Player, bag: BagName): (boolean, string?)
 
 ### 3.1 กฎการประกาศ
 - Remote ทุกตัวต้องถูกสร้างจาก **ที่เดียว**: `src/shared/Net/Remotes.luau` (**implemented** — `Remotes.CreateAll()` เรียกโดย `RemoteService:Init`) — ห้ามสร้าง `RemoteEvent`/`RemoteFunction` ด้วยมือใน Studio หรือใน Service
-- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "BasicAttackIntent" | "HitResult" | "InventorySnapshot" | "InventoryMoveIntent" | "InventoryDiscardIntent" | "InventorySplitIntent" | "InventorySortIntent" | "InventoryActionResult" | "LootNotice" | "RespawnOptions" | "RespawnChooseIntent" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
-- ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Movement:SprintIntent`, `Inventory:EquipItem`, `Marketplace:CreateListing`
+- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "BasicAttackIntent" | "HitResult" | "InventorySnapshot" | "InventoryMoveIntent" | "InventoryDiscardIntent" | "InventorySplitIntent" | "InventorySortIntent" | "EquipIntent" | "UnequipIntent" | "InventoryActionResult" | "LootNotice" | "RespawnOptions" | "RespawnChooseIntent" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
+- ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Movement:SprintIntent`, `Equipment:EquipIntent`, `Marketplace:CreateListing`
 - Payload ต้องเป็น **flat table ที่ระบุ field ชัดเจน** ห้ามส่ง Object/Instance ข้าม remote
 
 ### 3.2 Envelope มาตรฐาน
@@ -307,12 +315,15 @@ InventoryService:SortBag(player: Player, bag: BagName): (boolean, string?)
 ```lua
 -- ทุก payload ต้องห่อด้วย envelope นี้
 {
-	v = 8,          -- schema version (integer) — bump เมื่อแก้ payload
+	v = 9,          -- schema version (integer) — bump เมื่อแก้ payload
 	-- field ตาม docs นี้
 }
 ```
 
 ### 3.3 กฎที่บังคับทุก Remote (AGENT §5, §8)
+
+รุ่นนี้ส่ง v9 รับข้อมูลรูปแบบเดิม v8 ได้อีกหนึ่งรุ่นตาม §7 โดย snapshot v8 ไม่มี equipped และถอดรหัสเป็นตารางว่าง ส่วน intent และ action ใหม่ของอุปกรณ์ใช้ v9 เท่านั้น
+
 1. ต้องมี **rate limit** ต่อผู้เล่นต่อ remote (ค่าอยู่ใน `docs/BALANCE.md §12`)
 2. ต้องมี **server-side validation**: ชนิดข้อมูล, ช่วงค่า, ระยะทาง, สถานะตัวละคร, จำนวนเงิน/ไอเทม
 3. ต้อง reject เงียบ ๆ + log ผ่าน `AntiCheatService` — ห้าม error หลุดถึง client
@@ -323,25 +334,29 @@ InventoryService:SortBag(player: Player, bag: BagName): (boolean, string?)
 
 | Remote | instance (`Remotes.Names`) | ชนิด | ทิศทาง | Payload (envelope) | Rate limit (BALANCE §12) | Validation ฝั่ง Server |
 |---|---|---|---|---|---|---|
-| `SprintIntent` | `Movement:SprintIntent` | RE | C→S | `{ v = 8, sprinting = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `sprinting` — `v == 8`, `sprinting` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `sprinting == false`) → `StatsService:SetSprinting(player, sprinting)` |
-| `CrouchIntent` | `Movement:CrouchIntent` | RE | C→S | `{ v = 8, crouching = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `crouching` — `v == 8`, `crouching` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `crouching == false`) → `StatsService:SetCrouching(player, crouching)` |
-| `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 8, direction = "Forward" \| "Back" \| "Left" \| "Right" }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v`, `direction` — `v == 8`, `direction` เป็น enum 4 ทิศ · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` (สำเร็จ → Server เลือก `style` เองแล้วส่ง `DodgeApproved`) |
-| `DodgeApproved` | `Movement:DodgeApproved` | RE | S→C | `{ v = 8, direction = "Forward" \| "Back" \| "Left" \| "Right", style = "Step" \| "Roll" }` | ส่งเฉพาะเมื่อ `ConsumeStamina("Dodge")` สำเร็จ · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeDodgeApproved` ก่อนเคลื่อนที่ด้วย `LinearVelocity` (`"Roll"` เมื่อนั่งย่อ, `"Step"` เมื่อยืน — payload เสีย = ignore) |
-| `BasicAttackIntent` | `Combat:BasicAttackIntent` | RE | C→S | `{ v = 8, targetId = string }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `targetId` — `v == 8`, `targetId` เป็น string 1..64 ตัวอักษร · loaded · rate limit → `MonsterService:HandlePlayerBasicAttack` (ตรวจเป้ามีจริง, ยังไม่ตาย, ระยะ, คูลดาวน์) |
-| `HitResult` | `Combat:HitResult` | RE | S→C | `{ v = 8, attackerId, targetId, damage, crit, miss }` | broadcast เมื่อเกิดการโจมตี (`FireAllClients` ใน core v1) | Client ตรวจด้วย `RemoteProtocol.DecodeHitResult` ก่อนแสดงตัวเลขดาเมจลอย (payload เสีย = ignore) |
-| `InventorySnapshot` | `Inventory:Snapshot` | RE | S→C | `{ v = 8, personal, enchant, family, gold, travelerCoins }` (แต่ละกระเป๋า `{ items, usedSlots, maxSlots?, usedWeight, maxWeight? }`) | ส่งเมื่อโหลดเสร็จและเมื่อกระเป๋า/maxWeight เปลี่ยน · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventorySnapshot` (payload เสีย = ignore) |
-| `InventoryMoveIntent` | `Inventory:MoveIntent` | RE | C→S | `{ v = 8, uid, from, to }` (ทั้งกองเท่านั้น) | capacity 6, refill 3/s | ตารางต้องมีแค่ `v`, `uid`, `from`, `to` · loaded · alive · rate limit → `InventoryService:MoveItem` (ย้ายได้เฉพาะ `personal ↔ family`, all-or-nothing, มี economy log) |
-| `InventoryDiscardIntent` | `Inventory:DiscardIntent` | RE | C→S | `{ v = 8, uid, from }` (ทั้งกองเท่านั้น) | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `uid`, `from` · loaded · alive · rate limit → `InventoryService:DiscardItem` (ห้ามทิ้งของไม่รู้จัก/เสีย, มี economy log) |
-| `InventorySplitIntent` | `Inventory:SplitIntent` | RE | C→S | `{ v = 8, uid, bag }` | capacity 6, refill 3/s | เฉพาะ 3 field นี้ · uid เป็น string ยาว 1..64 ไบต์ · BagName ถูกต้อง · loaded · rate limit → `InventoryService:SplitItem` ตรวจ alive, ปฏิเสธ `enchant` แล้วตรวจ UID, จำนวนและช่องว่าง |
-| `InventorySortIntent` | `Inventory:SortIntent` | RE | C→S | `{ v = 8, bag }` | capacity 4, refill 2/s | เฉพาะ 2 field นี้ · BagName ถูกต้อง · loaded · rate limit → `InventoryService:SortBag` ตรวจ alive และรวมกองในกระเป๋าที่ระบุ |
-| `InventoryActionResult` | `Inventory:ActionResult` | RE | S→C | `{ v = 8, ok, action: "move" \| "discard" \| "split" \| "sort", reason? }` | ส่งเฉพาะ `ok = false` เมื่อย้าย/ทิ้ง/แบ่ง/จัดเรียงล้มเหลว · ดูผลสำเร็จจาก snapshot · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventoryActionResult` เพื่อแสดงเหตุผล (เช่น ช่องเต็ม / น้ำหนักเกิน / ตาย) |
-| `LootNotice` | `Loot:Notice` | RE | S→C | `{ v = 8, granted: { { itemId, count } }, rejected: { { itemId, count, reason } } }` | ส่งเมื่อฆ่ามอนแล้วมีของดรอป · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeLootNotice` ก่อนแสดงข้อความสั้น ๆ (payload เสีย = ignore) |
-| `RespawnOptions` | `Respawn:Options` | RE | S→C | `{ v = 8, deathPointAvailable, deathPointReason, deathPointWait, safeZoneName, safeZoneWait, villageName, villageWait, autoTimeout }` | ส่งครั้งเดียวเมื่อผู้เล่นตาย · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeRespawnOptions` (payload เสีย = ignore) |
-| `RespawnChooseIntent` | `Respawn:ChooseIntent` | RE | C→S | `{ v = 8, choice = "DeathPoint" \| "SafeZone" \| "Village" }` | capacity 4, refill 1/s | ตารางต้องมีแค่ `v`, `choice` (ห้ามส่งพิกัด) · loaded · rate limit → `RespawnService:HandleRespawnChoice` (ตรวจว่าตายอยู่จริง, ครบเวลารอ, ใช้ได้ครั้งเดียว) |
-| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 8, level, exp, skillPoints, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
+| `SprintIntent` | `Movement:SprintIntent` | RE | C→S | `{ v = 9, sprinting = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `sprinting` — `v == 9`, `sprinting` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `sprinting == false`) → `StatsService:SetSprinting(player, sprinting)` |
+| `CrouchIntent` | `Movement:CrouchIntent` | RE | C→S | `{ v = 9, crouching = boolean }` | capacity 10, refill 5/s | ตารางต้องมีแค่ `v`, `crouching` — `v == 9`, `crouching` เป็น boolean · loaded · rate limit (ข้ามเมื่อ `crouching == false`) → `StatsService:SetCrouching(player, crouching)` |
+| `DodgeIntent` | `Movement:DodgeIntent` | RE | C→S | `{ v = 9, direction = "Forward" \| "Back" \| "Left" \| "Right" }` | capacity 2, refill 1/s | ตารางต้องมีแค่ `v`, `direction` — `v == 9`, `direction` เป็น enum 4 ทิศ · loaded · rate limit → `StatsService:ConsumeStamina(player, "Dodge")` (สำเร็จ → Server เลือก `style` เองแล้วส่ง `DodgeApproved`) |
+| `DodgeApproved` | `Movement:DodgeApproved` | RE | S→C | `{ v = 9, direction = "Forward" \| "Back" \| "Left" \| "Right", style = "Step" \| "Roll" }` | ส่งเฉพาะเมื่อ `ConsumeStamina("Dodge")` สำเร็จ · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeDodgeApproved` ก่อนเคลื่อนที่ด้วย `LinearVelocity` (`"Roll"` เมื่อนั่งย่อ, `"Step"` เมื่อยืน — payload เสีย = ignore) |
+| `BasicAttackIntent` | `Combat:BasicAttackIntent` | RE | C→S | `{ v = 9, targetId = string }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `targetId` — `v == 9`, `targetId` เป็น string 1..64 ตัวอักษร · loaded · rate limit → `MonsterService:HandlePlayerBasicAttack` (ตรวจเป้ามีจริง, ยังไม่ตาย, ระยะ, คูลดาวน์) |
+| `HitResult` | `Combat:HitResult` | RE | S→C | `{ v = 9, attackerId, targetId, damage, crit, miss }` | broadcast เมื่อเกิดการโจมตี (`FireAllClients` ใน core v1) | Client ตรวจด้วย `RemoteProtocol.DecodeHitResult` ก่อนแสดงตัวเลขดาเมจลอย (payload เสีย = ignore) |
+| `InventorySnapshot` | `Inventory:Snapshot` | RE | S→C | `{ v = 9, personal, enchant, family, equipped, gold, travelerCoins }` (แต่ละกระเป๋า `{ items, usedSlots, maxSlots?, usedWeight, maxWeight? }`) | ส่งเมื่อโหลดเสร็จและเมื่อกระเป๋า/maxWeight เปลี่ยน · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventorySnapshot` (payload เสีย = ignore) |
+| `InventoryMoveIntent` | `Inventory:MoveIntent` | RE | C→S | `{ v = 9, uid, from, to }` (ทั้งกองเท่านั้น) | capacity 6, refill 3/s | ตารางต้องมีแค่ `v`, `uid`, `from`, `to` · loaded · alive · rate limit → `InventoryService:MoveItem` (ย้ายได้เฉพาะ `personal ↔ family`, all-or-nothing, มี economy log) |
+| `InventoryDiscardIntent` | `Inventory:DiscardIntent` | RE | C→S | `{ v = 9, uid, from }` (ทั้งกองเท่านั้น) | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `uid`, `from` · loaded · alive · rate limit → `InventoryService:DiscardItem` (ห้ามทิ้งของไม่รู้จัก/เสีย, มี economy log) |
+| `InventorySplitIntent` | `Inventory:SplitIntent` | RE | C→S | `{ v = 9, uid, bag }` | capacity 6, refill 3/s | เฉพาะ 3 field นี้ · uid เป็น string ยาว 1..64 ไบต์ · BagName ถูกต้อง · loaded · rate limit → `InventoryService:SplitItem` ตรวจ alive, ปฏิเสธ `enchant` แล้วตรวจ UID, จำนวนและช่องว่าง |
+| `InventorySortIntent` | `Inventory:SortIntent` | RE | C→S | `{ v = 9, bag }` | capacity 4, refill 2/s | เฉพาะ 2 field นี้ · BagName ถูกต้อง · loaded · rate limit → `InventoryService:SortBag` ตรวจ alive และรวมกองในกระเป๋าที่ระบุ |
+| `EquipIntent` | `Equipment:EquipIntent` | RE | C→S | `{ v = 9, uid, slot }` | capacity 6, refill 3/s | เฉพาะ 3 field นี้ · uid เป็น string 1..64 ไบต์ · slot เป็น key ของ `Equipment.BY_ID` · loaded · rate limit → `InventoryService:Equip` |
+| `UnequipIntent` | `Equipment:UnequipIntent` | RE | C→S | `{ v = 9, slot }` | capacity 6, refill 3/s | เฉพาะ 2 field นี้ · slot เป็น key ของ `Equipment.BY_ID` · loaded · rate limit แยกจาก Equip → `InventoryService:Unequip` |
+| `InventoryActionResult` | `Inventory:ActionResult` | RE | S→C | `{ v = 9, ok, action: "move" \| "discard" \| "split" \| "sort" \| "equip" \| "unequip", reason? }` | ส่งเฉพาะ `ok = false` เมื่อย้าย/ทิ้ง/แบ่ง/จัดเรียง/ใส่/ถอดล้มเหลว · ดูผลสำเร็จจาก snapshot · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventoryActionResult` เพื่อแสดงเหตุผล (เช่น ช่องเต็ม / น้ำหนักเกิน / ตาย) |
+| `LootNotice` | `Loot:Notice` | RE | S→C | `{ v = 9, granted: { { itemId, count } }, rejected: { { itemId, count, reason } } }` | ส่งเมื่อฆ่ามอนแล้วมีของดรอป · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeLootNotice` ก่อนแสดงข้อความสั้น ๆ (payload เสีย = ignore) |
+| `RespawnOptions` | `Respawn:Options` | RE | S→C | `{ v = 9, deathPointAvailable, deathPointReason, deathPointWait, safeZoneName, safeZoneWait, villageName, villageWait, autoTimeout }` | ส่งครั้งเดียวเมื่อผู้เล่นตาย · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeRespawnOptions` (payload เสีย = ignore) |
+| `RespawnChooseIntent` | `Respawn:ChooseIntent` | RE | C→S | `{ v = 9, choice = "DeathPoint" \| "SafeZone" \| "Village" }` | capacity 4, refill 1/s | ตารางต้องมีแค่ `v`, `choice` (ห้ามส่งพิกัด) · loaded · rate limit → `RespawnService:HandleRespawnChoice` (ตรวจว่าตายอยู่จริง, ครบเวลารอ, ใช้ได้ครั้งเดียว) |
+| `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 9, level, exp, skillPoints, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
 
 > client ส่งได้เฉพาะ intent — ไม่มีตัวเลขใด ๆ จาก client ใน payload เหล่านี้ · payload ผิดรูป, ยังไม่โหลด หรือเกิน rate limit จะบันทึก log ฝั่ง Server โดยไม่ตอบกลับ
 > ตรวจตามลำดับ: validate payload → loaded (`GetState ~= nil`) → rate limit → เรียก Service ที่รับผิดชอบ
+
+ข้อยกเว้นขนาด payload สำหรับ `Inventory:Snapshot` ส่งข้อมูลซ้อนทั้งสามกระเป๋าและ `equipped: { [slotId]: ItemEntry }` เฉพาะเจ้าของเมื่อโหลดหรือมีการเปลี่ยนแปลง จึงอาจเกิน 1 KB ได้ ช่องว่างละ key ออก ตัวถอดรหัส v9 ต้องพบตารางนี้ ตรวจชื่อช่อง ชนิดไอเทม จำนวน 1 ฟิลด์ครบไม่มีส่วนเกิน และ UID ไม่ซ้ำกันหรือซ้ำกับกระเป๋า
 
 ### 3.5 Remote ที่วางแผนไว้ (planned — ยังไม่มีโค้ด)
 
@@ -358,7 +373,7 @@ InventoryService:SortBag(player: Player, bag: BagName): (boolean, string?)
 
 ## 4. Data Schema (PlayerData profile)
 
-> Schema ของ `DataService` — **มีโค้ดแล้วใน `src/shared/Types/PlayerData.luau`** (`SCHEMA_VERSION = 3`)
+> Schema ของ `DataService` — **มีโค้ดแล้วใน `src/shared/Types/PlayerData.luau`** (`SCHEMA_VERSION = 4`)
 > ค่า HP / MP / Stamina ปัจจุบัน, ค่า max และ `skillPoints` คงเหลือ **ไม่เก็บใน profile** — คำนวณจาก `level` + `stats` + `skillPointsSpent` ผ่าน `StatsService`/`StatsCalc`
 
 ```lua
@@ -368,8 +383,10 @@ export type SecondaryStats = {
 	strength: number, -- Secondary Level 1..50 (แบกของเดิน)
 }
 
+export type ItemEntry = { uid: string, itemId: string, count: number }
+
 export type PlayerData = {
-	schemaVersion: number,     -- ปัจจุบัน = 3 (v1→v2 เพิ่ม skillPointsSpent, v2→v3 เพิ่ม travelerCoins) — ต้อง bump ทุกครั้งที่แก้ schema
+	schemaVersion: number,     -- ปัจจุบัน = 4 (v1→v2 เพิ่ม skillPointsSpent, v2→v3 เพิ่ม travelerCoins, v3→v4 เพิ่ม equipped) — ต้อง bump ทุกครั้งที่แก้ schema
 	createdAt: number,
 	lastSeenAt: number,
 	level: number,             -- 1..70 (BALANCE §1)
@@ -380,6 +397,7 @@ export type PlayerData = {
 	gold: number,              -- integer >= 0 (AGENT §7)
 	travelerCoins: number,     -- integer >= 0 ("เหรียญนักเดินทาง" — สกุลเงินพิเศษซื้อด้วย Robux, ค่าเริ่มต้น 0)
 	inventory: { any },
+	equipped: { [string]: ItemEntry },
 	storage: { any },
 	family: { any },
 	enchant: { any },
@@ -391,6 +409,7 @@ export type PlayerData = {
 **กฎ**
 - ทุกครั้งที่แก้ schema ต้องเพิ่มฟังก์ชัน `migrations[oldVersion]` ใน `DataService` และเพิ่ม `schemaVersion`
 - migration ต้อง **idempotent** (รันซ้ำได้ไม่พัง) และห้ามเรียก network
+- v3 → v4 เพิ่ม `equipped = {}` เมื่อยังไม่มีเท่านั้น สำรองทั้งโปรไฟล์รวม equipped ตามเดิม รายการเสีย ไม่รู้จัก ผิดช่อง หรือ UID ซ้ำยังเก็บอยู่ ไม่ให้ stat ไม่ส่งใน equipped และไม่ยอมให้สลับทับ ถ้าทั้งฟิลด์ไม่ใช่ตารางจะเก็บค่าเดิมไว้ที่ `equipped._invalid`
 - ห้ามลบ field เดิมทันที — ให้ mark deprecated ไว้อย่างน้อย 1 release
 
 ---
@@ -407,6 +426,7 @@ export type Transaction = {
 	-- สำหรับธุรกรรมไอเทม (`EconomyService` core v1):
 	-- itemId: string, itemUid: string (uid ต้นทาง), amount: number,
 	-- fromBag?: string, toBag?: string,
+	-- slot?: string (Equip / Unequip)
 	-- destUid?: string (InventorySplit / InventorySort ภายในกระเป๋าเดียวกัน)
 	-- destGrants?: { { uid: string, count: number } } (เฉพาะ InventoryMove — บันทึกกองปลายทางจริงทุกกอง ผลรวม count == amount)
 	amount: number,      -- integer, บวก = เข้า, ลบ = ออก
@@ -419,6 +439,7 @@ export type Transaction = {
 - `EconomyService:RecordStackTransfer(actorId, txType, itemId, itemUid, destUid, amount, bag)` บันทึก `InventorySplit` หรือ `InventorySort` ต่อการย้ายจริงระหว่างกอง โดย `itemUid` คือต้นทาง `destUid` คือปลายทาง `amount` คือจำนวนที่ย้าย และ `fromBag = toBag = bag` การเรียงลำดับอย่างเดียวไม่ลง log
 - ทุกการเปลี่ยน `gold` หรือ ownership ของ item ต้องสร้าง Transaction record ผ่าน `EconomyService` — ห้ามแก้ `playerData.gold` ตรง ๆ
 - Transaction record ต้อง **append-only** (ห้ามแก้/ลบ)
+- `EconomyService:RecordEquipment(actorId, txType, itemId, itemUid, slot)` บันทึก `Equip` หรือ `Unequip` จำนวน 1 สลับลงสองรายการในช่องเดียวกัน ถอดชิ้นเก่าก่อนใส่ชิ้นใหม่
 - การโอนของ (marketplace) ต้องทำแบบ **atomic**: ตัดจากผู้ขาย → escrow → เพิ่มให้ผู้ซื้อ พร้อมกันหรือย้อนกลับทั้งหมด
 
 ---

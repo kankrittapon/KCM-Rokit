@@ -19,6 +19,7 @@ local ProgressionModule = require(Shared:WaitForChild("Util"):WaitForChild("Prog
 local StatsCalcModule = require(Shared:WaitForChild("Util"):WaitForChild("StatsCalc") :: ModuleScript)
 local StaminaModelModule = require(Shared:WaitForChild("Util"):WaitForChild("StaminaModel") :: ModuleScript)
 local StatModifiersModule = require(Shared:WaitForChild("Util"):WaitForChild("StatModifiers") :: ModuleScript)
+local EquipmentModel = require(Shared:WaitForChild("Util"):WaitForChild("EquipmentModel") :: ModuleScript)
 
 local Progression = ProgressionModule.new(Balance)
 local StatsCalc = StatsCalcModule.new(Balance)
@@ -152,6 +153,17 @@ function StatsService:_getState(player: Player): RuntimeState?
 	return states[player]
 end
 
+function StatsService:RefreshEquipment(player: Player)
+	local state = states[player]
+	if state then
+		-- แทนที่ยอดรวมทุกค่า รวมถึงศูนย์เมื่อถอดชิ้นสุดท้าย แล้วคำนวณเพียงรอบเดียว
+		for stat, value in EquipmentModel.Stats(state.data) do
+			state.modifiers:Add({ id = "equipment:" .. stat, stat = stat, kind = "add", value = value })
+		end
+		self:_recalculate(state)
+	end
+end
+
 function StatsService:_computeDerived(state: RuntimeState, now: number): StatsCalcModule.Derived
 	local base = StatsCalc:Compute(state.data.level, state.data.stats)
 	local derived = table.clone(base)
@@ -271,6 +283,7 @@ function StatsService:_onCharacterAdded(state: RuntimeState, character: Model)
 	end
 	state.humanoid = nil
 	state.appliedWalkSpeed = nil
+	self:RefreshEquipment(state.player)
 	-- ตาย/เกิดใหม่ → กลับเป็นยืนและฟื้น HP/MP เต็ม (ไม่มี passive regen ระหว่างเล่น — AGENT §1 ข้อ 4)
 	state.crouching = false
 	state.sprinting = false
@@ -341,6 +354,8 @@ function StatsService:AttachPlayer(player: Player, data: PlayerData.PlayerData)
 	end)
 	if player.Character ~= nil then
 		self:_onCharacterAdded(state, player.Character)
+	else
+		self:RefreshEquipment(player)
 	end
 end
 

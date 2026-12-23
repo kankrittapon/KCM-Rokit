@@ -122,6 +122,14 @@ local function loadRemoteService()
 				}
 			elseif name == "InventoryService" then
 				return {
+					Equip = function(_, player, uid, slot)
+						table.insert(inventoryCalls, { player = player, uid = uid, slot = slot })
+						return true
+					end,
+					Unequip = function(_, player, slot)
+						table.insert(inventoryCalls, { player = player, slot = slot })
+						return true
+					end,
 					MoveItem = function(_, _player: any, uid: string, _from: string, _to: string)
 						if uid == "missing" then
 							return false, "not_found"
@@ -157,6 +165,7 @@ local function loadRemoteService()
 	local inventoryDiscardSignal = makeSignal()
 	local inventorySplitSignal = makeSignal()
 	local inventorySortSignal = makeSignal()
+	local equipSignal, unequipSignal = makeSignal(), makeSignal()
 	local playerRemovingSignal = makeSignal()
 
 	local remotesStub = {
@@ -172,6 +181,8 @@ local function loadRemoteService()
 			InventoryDiscardIntent = "Inventory:DiscardIntent",
 			InventorySplitIntent = "Inventory:SplitIntent",
 			InventorySortIntent = "Inventory:SortIntent",
+			EquipIntent = "Equipment:EquipIntent",
+			UnequipIntent = "Equipment:UnequipIntent",
 			InventoryActionResult = "Inventory:ActionResult",
 			LootNotice = "Loot:Notice",
 			RespawnOptions = "Respawn:Options",
@@ -189,6 +200,8 @@ local function loadRemoteService()
 				InventoryDiscardIntent = { OnServerEvent = inventoryDiscardSignal },
 				InventorySplitIntent = { OnServerEvent = inventorySplitSignal },
 				InventorySortIntent = { OnServerEvent = inventorySortSignal },
+				EquipIntent = { OnServerEvent = equipSignal },
+				UnequipIntent = { OnServerEvent = unequipSignal },
 				HitResult = {
 					FireAllClients = function(_, payload: any)
 						table.insert(hitResultPayloads, payload)
@@ -274,6 +287,8 @@ local function loadRemoteService()
 		inventoryDiscardSignal = inventoryDiscardSignal,
 		inventorySplitSignal = inventorySplitSignal,
 		inventorySortSignal = inventorySortSignal,
+		equipSignal = equipSignal,
+		unequipSignal = unequipSignal,
 		inventoryCalls = inventoryCalls,
 		playerRemovingSignal = playerRemovingSignal,
 		dodgeApprovedCalls = dodgeApprovedCalls,
@@ -425,6 +440,30 @@ function suite.run()
 			ctx.service:Start()
 		end
 	end
+	local equip = RemoteProtocol.BuildEquipIntent("ring", "Ring1")
+	local unequip = RemoteProtocol.BuildUnequipIntent("Ring1")
+	table.clear(ctx.inventoryCalls)
+	ctx.loadedPlayers[player] = false
+	ctx.equipSignal:Fire(player, equip)
+	ctx.loadedPlayers[player] = true
+	ctx.unequipSignal:Fire(player, equip)
+	check(#ctx.inventoryCalls == 0)
+	for _ = 1, 10 do
+		ctx.equipSignal:Fire(player, equip)
+		ctx.unequipSignal:Fire(player, unequip)
+	end
+	check(#ctx.inventoryCalls == 12 and ctx.inventoryCalls[1].uid == "ring" and ctx.inventoryCalls[2].uid == nil)
+	check(ctx.inventoryCalls[12].slot == "Ring1" and ctx.warns[#ctx.warns].fields.reason == "rate_limited")
+	ctx.advanceClock(1)
+	for _ = 1, 4 do
+		ctx.equipSignal:Fire(player, equip)
+		ctx.unequipSignal:Fire(player, unequip)
+	end
+	check(#ctx.inventoryCalls == 18)
+	ctx.playerRemovingSignal:Fire(player)
+	ctx.equipSignal:Fire(player, equip)
+	ctx.unequipSignal:Fire(player, unequip)
+	check(#ctx.inventoryCalls == 20)
 end
 
 return suite

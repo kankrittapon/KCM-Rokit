@@ -11,6 +11,8 @@ export type SecondaryStats = {
 	strength: number,
 }
 
+export type ItemEntry = { uid: string, itemId: string, count: number }
+
 export type PlayerData = {
 	schemaVersion: number,
 	createdAt: number,
@@ -23,6 +25,7 @@ export type PlayerData = {
 	gold: number,
 	travelerCoins: number,
 	inventory: { any },
+	equipped: { [string]: ItemEntry },
 	storage: { any },
 	family: { any },
 	enchant: { any },
@@ -32,7 +35,7 @@ export type PlayerData = {
 
 local PlayerData = {}
 
-PlayerData.SCHEMA_VERSION = 3
+PlayerData.SCHEMA_VERSION = 4
 
 function PlayerData.CreateDefault(now: number): PlayerData
 	return {
@@ -51,6 +54,7 @@ function PlayerData.CreateDefault(now: number): PlayerData
 		gold = 0,
 		travelerCoins = 0,
 		inventory = {},
+		equipped = {},
 		storage = {},
 		family = {},
 		enchant = {},

@@ -39,7 +39,7 @@ local suite = {}
 
 function suite.run()
 	local v = RemoteProtocol.PAYLOAD_VERSION
-	check(v == 8)
+	check(v == 9)
 	check(Balance.Net.SNAPSHOT_INTERVAL_SECONDS > 0)
 
 	-- SprintIntent: payload ถูกต้อง
@@ -174,6 +174,7 @@ function suite.run()
 
 	-- InventorySnapshot (3 กระเป๋า + gold), MoveIntent, DiscardIntent, ActionResult & LootNotice
 	local invEnc = RemoteProtocol.EncodeInventorySnapshot({
+		equipped = { Ring2 = { uid = "r1", itemId = "tide_ring", count = 1 } },
 		personal = {
 			items = { { uid = "u1", itemId = "monster_hide", count = 5 } },
 			usedSlots = 1,
@@ -199,6 +200,48 @@ function suite.run()
 		travelerCoins = 340,
 	})
 	local invDec = RemoteProtocol.DecodeInventorySnapshot(invEnc)
+	check(invDec ~= nil and invDec.equipped.Ring2.uid == "r1")
+	local bad = table.clone(invEnc)
+	bad.equipped = nil
+	check(RemoteProtocol.DecodeInventorySnapshot(bad) == nil)
+	local legacy = table.clone(bad)
+	legacy.v = 8
+	local oldView = RemoteProtocol.DecodeInventorySnapshot(legacy)
+	check(oldView ~= nil and next(oldView.equipped) == nil)
+	legacy.equipped = {}
+	check(RemoteProtocol.DecodeInventorySnapshot(legacy) == nil)
+	check(RemoteProtocol.ValidateInventorySortIntent({ v = 8, bag = "personal" }).ok)
+	check(RemoteProtocol.DecodeInventoryActionResult({ v = 8, ok = false, action = "equip" }) == nil)
+	local ring = invEnc.equipped.Ring2
+	for _, equipped in
+		{
+			false,
+			{ [1] = ring },
+			{ Ring3 = ring },
+			{ Gem1 = ring },
+			{ Ring1 = ring, Ring2 = ring },
+			{ Ring1 = { uid = "u1", itemId = "tide_ring", count = 1 } },
+			{ Ring1 = { uid = "", itemId = "tide_ring", count = 1 } },
+			{ Ring1 = { uid = "r1", itemId = "tide_ring", count = 2 } },
+			{ Ring1 = { uid = "r1", itemId = "legacy", count = 1 } },
+			{ Ring1 = { uid = "r1", itemId = "tide_ring", count = 1, ap = 99 } },
+		}
+	do
+		bad.equipped = equipped
+		check(RemoteProtocol.DecodeInventorySnapshot(bad) == nil)
+	end
+	for _, slot in { "Ring", "Gem0", "Gem17", "Artifact3", "", 1, false } do
+		check(not RemoteProtocol.ValidateEquipIntent({ v = v, uid = "a", slot = slot }).ok)
+		check(not RemoteProtocol.ValidateUnequipIntent({ v = v, slot = slot }).ok)
+	end
+	for _, uid in { "", 1, false, string.rep("a", 65) } do
+		check(not RemoteProtocol.ValidateEquipIntent({ v = v, uid = uid, slot = "Ring1" }).ok)
+	end
+	check(not RemoteProtocol.ValidateEquipIntent({ v = v, slot = "Ring1" }).ok)
+	check(not RemoteProtocol.ValidateEquipIntent({ v = v, uid = "a", slot = "Ring1", ap = 2 }).ok)
+	check(not RemoteProtocol.ValidateUnequipIntent({ v = v, slot = "Ring1", uid = "a" }).ok)
+	check(not RemoteProtocol.ValidateEquipIntent({ v = 8, uid = "a", slot = "Ring1" }).ok)
+	check(not RemoteProtocol.ValidateUnequipIntent({ v = 8, slot = "Ring1" }).ok)
 	check(
 		invDec ~= nil
 			and invDec.personal.usedSlots == 1
@@ -252,7 +295,7 @@ function suite.run()
 	check(not RemoteProtocol.ValidateInventorySortIntent({ v = v, bag = "bad" }).ok)
 	check(not RemoteProtocol.ValidateInventorySortIntent({ v = v, bag = "personal", uid = "u1" }).ok)
 
-	local actions: { RemoteProtocol.InventoryActionKind } = { "split", "sort" }
+	local actions: { RemoteProtocol.InventoryActionKind } = { "split", "sort", "equip", "unequip" }
 	for _, action in actions do
 		local encoded = RemoteProtocol.EncodeInventoryActionResult({ ok = false, action = action, reason = "dead" })
 		local decoded = RemoteProtocol.DecodeInventoryActionResult(encoded)

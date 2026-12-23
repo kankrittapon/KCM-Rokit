@@ -44,6 +44,8 @@ local inventoryMoveLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.ne
 local inventoryDiscardLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local inventorySplitLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
 local inventorySortLimiter: RateLimiterModule.RateLimiter = RateLimiterModule.new()
+local equipLimiter = RateLimiterModule.new()
+local unequipLimiter = RateLimiterModule.new()
 local lastSnapshots: { [Player]: RemoteProtocol.Snapshot } = {}
 local cancelSnapshotTick: (() -> ())? = nil
 
@@ -128,6 +130,18 @@ function RemoteService:Start()
 	)
 	table.insert(
 		connections,
+		map.EquipIntent.OnServerEvent:Connect(function(player: Player, payload: any)
+			self:_onEquipmentIntent(player, RemoteProtocol.ValidateEquipIntent(payload), true)
+		end)
+	)
+	table.insert(
+		connections,
+		map.UnequipIntent.OnServerEvent:Connect(function(player: Player, payload: any)
+			self:_onEquipmentIntent(player, RemoteProtocol.ValidateUnequipIntent(payload), false)
+		end)
+	)
+	table.insert(
+		connections,
 		Players.PlayerRemoving:Connect(function(player: Player)
 			self:_clearPlayer(player)
 		end)
@@ -159,6 +173,8 @@ function RemoteService:Stop()
 	inventoryDiscardLimiter:Clear()
 	inventorySplitLimiter:Clear()
 	inventorySortLimiter:Clear()
+	equipLimiter:Clear()
+	unequipLimiter:Clear()
 end
 
 function RemoteService:_clearPlayer(player: Player)
@@ -173,6 +189,8 @@ function RemoteService:_clearPlayer(player: Player)
 	inventoryDiscardLimiter:Remove(key)
 	inventorySplitLimiter:Remove(key)
 	inventorySortLimiter:Remove(key)
+	equipLimiter:Remove(key)
+	unequipLimiter:Remove(key)
 end
 
 -- reject เงียบ ๆ ต่อ Client + log ฝั่ง Server เท่านั้น (ไม่ error กลับไปหา Client)
@@ -394,6 +412,37 @@ function RemoteService:_onInventorySplitIntent(player: Player, payload: any)
 		inventoryService:SplitItem(player, validation.uid :: string, validation.bag :: RemoteProtocol.BagName)
 	if not ok and reason ~= nil and reason ~= "inventory_full" and reason ~= "invalid_count" then
 		self:_reject(player, remoteName, reason)
+	end
+end
+
+function RemoteService:_onEquipmentIntent(
+	player: Player,
+	validation: RemoteProtocol.EquipmentIntentValidation,
+	equip: boolean
+)
+	local name = if equip then Remotes.Names.EquipIntent else Remotes.Names.UnequipIntent
+	if not validation.ok then
+		self:_reject(player, name, validation.reason or "invalid_payload")
+		return
+	end
+	if statsService:GetState(player) == nil or inventoryService == nil then
+		self:_reject(player, name, "not_loaded")
+		return
+	end
+	local limiter = if equip then equipLimiter else unequipLimiter
+	local limit = if equip then Balance.Net.RATE_LIMITS.EQUIP_INTENT else Balance.Net.RATE_LIMITS.UNEQUIP_INTENT
+	if not limiter:Check(userKey(player), limit, os.clock()) then
+		self:_reject(player, name, "rate_limited")
+		return
+	end
+	local ok, reason
+	if equip then
+		ok, reason = inventoryService:Equip(player, validation.uid, validation.slot)
+	else
+		ok, reason = inventoryService:Unequip(player, validation.slot)
+	end
+	if not ok and reason and reason ~= "inventory_full" then
+		self:_reject(player, name, reason)
 	end
 end
 

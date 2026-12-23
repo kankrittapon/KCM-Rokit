@@ -24,6 +24,8 @@ export type RemoteKey =
 	| "InventoryDiscardIntent"
 	| "InventorySplitIntent"
 	| "InventorySortIntent"
+	| "EquipIntent"
+	| "UnequipIntent"
 	| "InventoryActionResult"
 	| "LootNotice"
 	| "RespawnOptions"
@@ -44,6 +46,8 @@ local Names: { [RemoteKey]: string } = {
 	InventoryDiscardIntent = "Inventory:DiscardIntent",
 	InventorySplitIntent = "Inventory:SplitIntent",
 	InventorySortIntent = "Inventory:SortIntent",
+	EquipIntent = "Equipment:EquipIntent",
+	UnequipIntent = "Equipment:UnequipIntent",
 	InventoryActionResult = "Inventory:ActionResult",
 	LootNotice = "Loot:Notice",
 	RespawnOptions = "Respawn:Options",
@@ -64,6 +68,8 @@ local KEY_ORDER: { RemoteKey } = {
 	"InventoryDiscardIntent",
 	"InventorySplitIntent",
 	"InventorySortIntent",
+	"EquipIntent",
+	"UnequipIntent",
 	"InventoryActionResult",
 	"LootNotice",
 	"RespawnOptions",

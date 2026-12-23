@@ -320,6 +320,7 @@ local function makeSnap(
 	travelerCoins: number?
 )
 	return RemoteProtocol.EncodeInventorySnapshot({
+		equipped = {},
 		personal = {
 			items = personalItems,
 			usedSlots = #personalItems,

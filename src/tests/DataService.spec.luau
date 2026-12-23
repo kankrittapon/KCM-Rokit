@@ -188,6 +188,38 @@ end
 local suite = {}
 
 function suite.run()
+	do
+		local store = makeStore()
+		local service = loadDataService(store)
+		local player = { UserId = 55 }
+		store.records.Player_55 = {
+			data = {
+				schemaVersion = 3,
+				level = 7,
+				gold = 123,
+				travelerCoins = 4,
+				inventory = { { uid = "ring", itemId = "tide_ring", count = 1 } },
+				storage = { "legacy" },
+				family = { "old" },
+				enchant = { "stone" },
+			},
+		}
+		local profile = service:LoadProfile(player)
+		check(profile.schemaVersion == 4 and next(profile.equipped) == nil)
+		check(require("../shared/Util/EquipmentModel").TryChange(profile, "Ring2", "ring") == nil)
+		profile.equipped.Legacy = { uid = "old", itemId = "unknown", count = -1 }
+		profile.equipped.Gem1 = false
+		check(service:ReleaseProfile(player))
+		check(store.records.Player_55.backup.schemaVersion == 3)
+		local loaded = service:LoadProfile(player)
+		check(loaded.level == 7 and loaded.gold == 123 and loaded.travelerCoins == 4)
+		check(loaded.storage[1] == "legacy" and loaded.family[1] == "old" and loaded.enchant[1] == "stone")
+		check(#loaded.inventory == 0 and loaded.equipped.Ring2.uid == "ring")
+		check(loaded.equipped.Legacy.count == -1 and loaded.equipped.Gem1 == false)
+		loaded.equipped.Ring2 = nil
+		check(service:ReleaseProfile(player))
+		check(store.records.Player_55.backup.equipped.Ring2.uid == "ring")
+	end
 	-- 1) ผู้เล่นออกระหว่าง autosave กำลังเขียนอยู่ → ต้องปล่อย lock ทันที ไม่ค้างรอ autosave รอบถัดไป (60 วิ)
 	do
 		local store = makeStore()

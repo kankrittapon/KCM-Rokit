@@ -15,7 +15,8 @@ function suite.run()
 
 	-- profile ใหม่ (raw = {}) → ได้ default ครบ
 	local result = migrator:Migrate({}, now)
-	check(result.schemaVersion == 3 and result.createdAt == now and result.lastSeenAt == now)
+	check(result.schemaVersion == 4 and result.createdAt == now and result.lastSeenAt == now)
+	check(next(result.equipped) == nil)
 	check(
 		result.level == 1
 			and result.exp == 0
@@ -106,22 +107,24 @@ function suite.run()
 		travelerCoins = "free",
 		stats = "broken",
 		inventory = "broken",
+		equipped = "broken",
 		storage = 5,
 	}, now)
 	check(result.level == 1 and result.exp == 0 and result.gold == 0 and result.travelerCoins == 0)
 	check(result.stats.health == 1 and result.stats.breath == 1 and result.stats.strength == 1)
 	check(type(result.inventory) == "table" and type(result.storage) == "table")
 
-	-- schemaVersion เก่า/เสีย (v2 ไม่มี travelerCoins, NaN, ต่ำกว่า 1) → migrate ขึ้นมาเป็น schemaVersion ปัจจุบัน (3)
+	check(result.equipped._invalid == "broken")
+	-- schemaVersion เก่า/เสีย → migrate ขึ้นมาเป็น schemaVersion ปัจจุบัน
 	result = migrator:Migrate({ schemaVersion = 2, level = 8, gold = 250 }, now)
-	check(result.schemaVersion == 3 and result.level == 8 and result.gold == 250 and result.travelerCoins == 0)
+	check(result.schemaVersion == 4 and result.level == 8 and result.gold == 250 and result.travelerCoins == 0)
 	result = migrator:Migrate({ schemaVersion = nan, level = 3 }, now)
 	check(
-		result.schemaVersion == 3 and result.level == 3 and result.skillPointsSpent == 0 and result.travelerCoins == 0
+		result.schemaVersion == 4 and result.level == 3 and result.skillPointsSpent == 0 and result.travelerCoins == 0
 	)
 	result = migrator:Migrate({ schemaVersion = 0, level = 3, skillPointsSpent = 4.9 }, now)
 	check(
-		result.schemaVersion == 3 and result.level == 3 and result.skillPointsSpent == 4 and result.travelerCoins == 0
+		result.schemaVersion == 4 and result.level == 3 and result.skillPointsSpent == 4 and result.travelerCoins == 0
 	)
 
 	-- createdAt เดิมต้องไม่ถูกเขียนทับ
@@ -130,7 +133,7 @@ function suite.run()
 
 	-- future schemaVersion → error
 	check(not pcall(function()
-		migrator:Migrate({ schemaVersion = 4 }, now)
+		migrator:Migrate({ schemaVersion = 5 }, now)
 	end))
 	check(not pcall(function()
 		migrator:Migrate("not a table", now)

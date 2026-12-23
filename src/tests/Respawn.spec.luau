@@ -268,6 +268,7 @@ local function loadStatsServiceForProtection()
 		["ReplicatedStorage/Shared/Util/StatsCalc"] = StatsCalcModule,
 		["ReplicatedStorage/Shared/Util/StaminaModel"] = StaminaModelModule,
 		["ReplicatedStorage/Shared/Util/StatModifiers"] = StatModifiersModule,
+		["ReplicatedStorage/Shared/Util/EquipmentModel"] = require("../shared/Util/EquipmentModel"),
 	}
 
 	local env = setmetatable({

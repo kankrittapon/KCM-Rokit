@@ -68,6 +68,24 @@ export type InventoryView = {
 
 local InventoryModel = {}
 
+type UidCounts = { [string]: number }
+
+-- นับแม้ข้อมูลส่วนอื่นของชิ้นนั้นเสีย เพื่อไม่ให้ UID เดียวกันถูกใช้ซ้ำ
+function InventoryModel.CountUids(profile: any): UidCounts
+	local counts: UidCounts = {}
+	for _, field in { "inventory", "storage", "family", "enchant", "equipped" } do
+		local entries = profile[field]
+		if type(entries) == "table" then
+			for _, entry in entries do
+				if type(entry) == "table" and type(entry.uid) == "string" then
+					counts[entry.uid] = (counts[entry.uid] or 0) + 1
+				end
+			end
+		end
+	end
+	return counts
+end
+
 function InventoryModel.IsValidEntry(entry: any): boolean
 	if type(entry) ~= "table" then
 		return false
@@ -147,7 +165,8 @@ function InventoryModel.TryAddItem(
 	count: number,
 	maxSlots: number?,
 	maxWeight: number?,
-	generateUid: () -> string
+	generateUid: () -> string,
+	counts: UidCounts?
 ): AddResult
 	local def = itemsConfig.DEFINITIONS[itemId]
 	if def == nil then
@@ -170,7 +189,12 @@ function InventoryModel.TryAddItem(
 		if remaining <= 0 then
 			break
 		end
-		if InventoryModel.IsValidEntry(entry) and entry.itemId == itemId and entry.count < def.maxStack then
+		if
+			InventoryModel.IsValidEntry(entry)
+			and entry.itemId == itemId
+			and entry.count < def.maxStack
+			and (not counts or counts[entry.uid] == 1)
+		then
 			local space = def.maxStack - entry.count
 			local toAdd = math.min(space, remaining)
 			table.insert(fillPlan, { entry = entry, add = toAdd })
@@ -269,18 +293,13 @@ end
 
 local RARITY_RANK: { [string]: number } = { Common = 1, Rare = 2, MiniBoss = 3 }
 
-function InventoryModel.SortBag(entries: { any }, itemsConfig: any): ({ any }, { StackTransfer })
+function InventoryModel.SortBag(entries: { any }, itemsConfig: any, counts: UidCounts?): ({ any }, { StackTransfer })
 	local defs = itemsConfig.DEFINITIONS
 	local sorted: { any } = {}
 	local tail: { any } = {}
 	local transfers: { StackTransfer } = {}
 	local partial: { [string]: number } = {}
-	local uidCounts: { [string]: number } = {}
-	for _, entry in entries do
-		if type(entry) == "table" and type(entry.uid) == "string" then
-			uidCounts[entry.uid] = (uidCounts[entry.uid] or 0) + 1
-		end
-	end
+	local uidCounts = counts or InventoryModel.CountUids({ inventory = entries })
 
 	-- เติมกองที่ยังไม่เต็มตามลำดับเดิม ข้ามกองเต็มเพื่อไม่สร้างรายการย้ายโดยไม่จำเป็น
 	for _, entry in entries do
@@ -351,7 +370,8 @@ function InventoryModel.TryMoveStack(
 	uid: string,
 	destMaxSlots: number?,
 	destMaxWeight: number?,
-	generateUid: () -> string
+	generateUid: () -> string,
+	counts: UidCounts?
 ): MoveResult
 	if type(uid) ~= "string" or #uid == 0 then
 		return { ok = false, reason = "not_found" }
@@ -364,8 +384,27 @@ function InventoryModel.TryMoveStack(
 	if not InventoryModel.IsValidEntry(entry) then
 		return { ok = false, reason = "malformed_entry" }
 	end
-	if itemsConfig.DEFINITIONS[entry.itemId] == nil then
+	local def = itemsConfig.DEFINITIONS[entry.itemId]
+	if def == nil then
 		return { ok = false, reason = "unknown_item" }
+	end
+	local uidCounts = counts or InventoryModel.CountUids({ inventory = sourceEntries, family = destEntries })
+	if entry.count > def.maxStack or uidCounts[uid] ~= 1 then
+		return { ok = false, reason = "malformed_entry" }
+	end
+
+	-- ของสวมใส่ไม่รวมกอง ส่งชิ้นเดิมข้ามกระเป๋าเพื่อรักษา UID และข้อมูลของชิ้นนั้น
+	if def.equipType then
+		local usage = InventoryModel.ComputeUsage(destEntries, itemsConfig)
+		if destMaxWeight and usage.usedWeight + def.weight > destMaxWeight then
+			return { ok = false, reason = "overweight" }
+		end
+		if destMaxSlots and #destEntries >= destMaxSlots then
+			return { ok = false, reason = "inventory_full" }
+		end
+		table.insert(destEntries, entry)
+		table.remove(sourceEntries, sourceIndex)
+		return { ok = true, itemId = entry.itemId, count = 1, sourceUid = uid, added = { entry } }
 	end
 
 	local addResult = InventoryModel.TryAddItem(
@@ -375,7 +414,8 @@ function InventoryModel.TryMoveStack(
 		entry.count,
 		destMaxSlots,
 		destMaxWeight,
-		generateUid
+		generateUid,
+		uidCounts
 	)
 	if not addResult.ok then
 		return { ok = false, reason = addResult.reason }
@@ -404,8 +444,12 @@ function InventoryModel.TryDiscardStack(entries: { any }, itemsConfig: any, uid:
 	if not InventoryModel.IsValidEntry(entry) then
 		return { ok = false, reason = "malformed_entry" }
 	end
-	if itemsConfig.DEFINITIONS[entry.itemId] == nil then
+	local def = itemsConfig.DEFINITIONS[entry.itemId]
+	if def == nil then
 		return { ok = false, reason = "unknown_item" }
+	end
+	if entry.count > def.maxStack then
+		return { ok = false, reason = "malformed_entry" }
 	end
 
 	table.remove(entries, sourceIndex)

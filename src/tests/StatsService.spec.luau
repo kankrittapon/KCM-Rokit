@@ -154,6 +154,7 @@ local function loadStatsService()
 		["ReplicatedStorage/Shared/Util/StatsCalc"] = StatsCalcModule,
 		["ReplicatedStorage/Shared/Util/StaminaModel"] = StaminaModelModule,
 		["ReplicatedStorage/Shared/Util/StatModifiers"] = StatModifiersModule,
+		["ReplicatedStorage/Shared/Util/EquipmentModel"] = require("../shared/Util/EquipmentModel"),
 	}
 
 	local osProxy = setmetatable({
@@ -359,4 +360,8 @@ function suite.run()
 	statsService:Stop()
 end
 
+suite.loadHarness = loadStatsService
+suite.makeSignal = makeSignal
+suite.makeCharacter = makeCharacter
+suite.makeHumanoid = makeHumanoid
 return suite

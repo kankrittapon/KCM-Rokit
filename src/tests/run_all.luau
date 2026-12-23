@@ -14,6 +14,7 @@ local suites = {
 	{ name = "MonsterStats", suite = require("./MonsterStats.spec") },
 	{ name = "MonsterAI", suite = require("./MonsterAI.spec") },
 	{ name = "Inventory", suite = require("./Inventory.spec") },
+	{ name = "Equipment", suite = require("./Equipment.spec") },
 	{ name = "Loot", suite = require("./Loot.spec") },
 	{ name = "CombatCalc", suite = require("./CombatCalc.spec") },
 	{ name = "RateLimiter", suite = require("./RateLimiter.spec") },
