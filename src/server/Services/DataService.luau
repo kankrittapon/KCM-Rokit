@@ -53,6 +53,12 @@ local MIGRATIONS: { [number]: (any) -> any } = {
 		end
 		return data
 	end,
+	[2] = function(data: any): any
+		if data.travelerCoins == nil then
+			data.travelerCoins = 0
+		end
+		return data
+	end,
 }
 local profileMigrator = ProfileMigrateModule.new(Balance, PlayerData, MIGRATIONS)
 

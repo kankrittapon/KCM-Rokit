@@ -51,6 +51,8 @@
 
 - ปรับจูนตารางดรอปไอเทมจริง (Common / Rare / Mini-Boss) และระบบ Pity / Fail Stack ([BALANCE.md §4](BALANCE.md))
 - ของตกพื้น (World Drop) และระบบแบ่งดรอปปาร์ตี้ (ปัจจุบันของเข้ากระเป๋าผู้ตีครั้งสุดท้ายทันที และถ้ากระเป๋าเต็มของชิ้นนั้นจะหายไป)
-- คำสั่งจัดการไอเทมในกระเป๋า: ใช้ / ย้าย / ทิ้ง / ขายไอเทม และ drag-and-drop (ปัจจุบันยังไม่มีทางเอาของออกจากกระเป๋า)
-- คลังเมือง (Town Storage), กระเป๋าตระกูล (Family Inventory), กระเป๋าตีบวก (Enchant Inventory) และการซื้อช่อง/น้ำหนักเพิ่ม ([BALANCE.md §6](BALANCE.md))
-- ระบบเงินตรา (gold), ราคาขาย NPC และตลาดกลาง `MarketplaceService` แบบ Escrow ([BALANCE.md §5](BALANCE.md))
+- ฟีเจอร์จัดการไอเทมในกระเป๋าที่ยังไม่ทำ: แยกกอง (split stack), ลากวาง (drag-and-drop), ขายไอเทม, ใช้ไอเทม (consumable), สวมใส่อุปกรณ์, ค้นหา/เรียงลำดับ และเดินช้าเมื่อน้ำหนักเกิน
+- คลังเมือง (Town Storage) และการซื้อช่อง/น้ำหนักเพิ่ม ([BALANCE.md §6](BALANCE.md))
+- ย้ายข้อมูลกระเป๋าแฟมิลี่ (`PlayerData.family`) ออกไปเก็บระดับบัญชีเมื่อเพิ่มระบบหลายตัวละครต่อบัญชี (ปัจจุบันหนึ่งบัญชีมีตัวละครเดียวจึงเก็บใน profile เดิม)
+- ระบบซื้อ **"เหรียญนักเดินทาง"** (`travelerCoins`) ด้วย Robux (`MarketplaceService` + `ProcessReceipt` แบบ idempotent + economy log) และร้านค้าสำหรับใช้เหรียญ — **ต้องไม่ขาย stat หรือดาเมจ (AGENT.md §1 ข้อ 8)** ([BALANCE.md §5](BALANCE.md))
+- ระบบเงินตรา (`gold`), แหล่งได้เงิน, ราคาขาย NPC และตลาดกลาง `MarketplaceService` แบบ Escrow ([BALANCE.md §5](BALANCE.md))

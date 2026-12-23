@@ -152,6 +152,8 @@ local RATE_LIMIT_CROUCH_INTENT = { capacity = 10, refillPerSecond = 5 }
 local RATE_LIMIT_DODGE_INTENT = { capacity = 2, refillPerSecond = 1 }
 local RATE_LIMIT_BASIC_ATTACK_INTENT = { capacity = 4, refillPerSecond = 2 }
 local RATE_LIMIT_RESPAWN_CHOOSE_INTENT = { capacity = 4, refillPerSecond = 1 }
+local RATE_LIMIT_INVENTORY_MOVE_INTENT = { capacity = 6, refillPerSecond = 3 }
+local RATE_LIMIT_INVENTORY_DISCARD_INTENT = { capacity = 4, refillPerSecond = 2 }
 
 local Balance = {
 	MAX_LEVEL = MAX_LEVEL,
@@ -253,6 +255,8 @@ local Balance = {
 			DODGE_INTENT = RATE_LIMIT_DODGE_INTENT,
 			BASIC_ATTACK_INTENT = RATE_LIMIT_BASIC_ATTACK_INTENT,
 			RESPAWN_CHOOSE_INTENT = RATE_LIMIT_RESPAWN_CHOOSE_INTENT,
+			INVENTORY_MOVE_INTENT = RATE_LIMIT_INVENTORY_MOVE_INTENT,
+			INVENTORY_DISCARD_INTENT = RATE_LIMIT_INVENTORY_DISCARD_INTENT,
 		},
 	},
 

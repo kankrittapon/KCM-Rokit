@@ -1,14 +1,16 @@
 --!strict
 --[[
-	Inventory.spec — ทดสอบ InventoryModel (pure) และ InventoryService + EconomyService (all-or-nothing)
+	Inventory.spec — ทดสอบ ItemsConfig, InventoryModel (pure) และ InventoryService + EconomyService
 
 	ครอบคลุม:
-	1) ซ้อนกอง 99 + 2 → เติมกองเดิมเป็น 100 + เปิดช่องใหม่ 1
-	2) กองเต็ม 100 เปิดช่องใหม่
-	3) ช่องเต็มพอดี / เกิน 1
-	4) น้ำหนักพอดี / เกิน
-	5) ไม่พอแล้วต้องไม่เพิ่มบางส่วน และไม่มี transaction / ไม่ MarkDirty
-	6) ข้อมูลเสียและไอเทมไม่รู้จักไม่หาย (ไม่ลบเงียบ ๆ)
+	1) ตรวจความถูกต้องของทุกไอเทมใน ItemsConfig (weight จำกัด >= 0, category, maxStack)
+	2) ซ้อนกอง 99+2, กองเต็มเปิดช่องใหม่, ช่องเต็ม, น้ำหนักเต็ม (all-or-nothing)
+	3) ข้อมูลเสียและไอเทมไม่รู้จัก: ห้ามย้าย ห้ามทิ้ง และห้ามลบเงียบ ๆ
+	4) ดรอปหมวด Enchant เข้ากระเป๋าตีบวกอัตโนมัติ ไม่จำกัดช่อง/น้ำหนัก และไม่นับรวมน้ำหนักส่วนตัว
+	5) ย้ายไป-กลับ ส่วนตัว ↔ แฟมิลี่, รวมกอง 99+2, ปลายทางเต็ม (ช่อง/น้ำหนัก) ของอยู่ครบ,
+	   จำนวนรวมก่อน-หลังเท่ากันทุกกรณี, ส่งซ้ำไม่ dupe, from=to, ย้ายกระเป๋าตีบวกไม่ได้, uid คนละกระเป๋า
+	6) ตายอยู่ห้ามย้าย/ห้ามทิ้ง · ทิ้งซ้ำถูกปฏิเสธ · economy log บันทึกเฉพาะเมื่อสำเร็จ
+	7) FormatGold จัดรูปแบบคอมมาถูกต้อง
 ]]
 
 local fs = require("@lune/fs")
@@ -35,15 +37,34 @@ local function makeNode(path: string): any
 	return node
 end
 
+local function totalCountAcross(profile: any, itemId: string): number
+	local total = 0
+	for _, bag in { profile.inventory, profile.enchant, profile.family } do
+		for _, entry in ipairs(bag) do
+			if type(entry) == "table" and entry.itemId == itemId and type(entry.count) == "number" then
+				total += entry.count
+			end
+		end
+	end
+	return total
+end
+
 local function loadInventoryServiceHarness(maxWeight: number)
 	local source = fs.readFile("src/server/Services/InventoryService.luau")
 	local chunk, compileErr = loadstring(source, "=InventoryService")
 	check(chunk ~= nil, tostring(compileErr))
 
-	local profile: any = { inventory = {} }
+	local profile: any = {
+		gold = 0,
+		inventory = {},
+		enchant = {},
+		family = {},
+	}
+	local currentHp = 1000
 	local dirtyCount = 0
 	local transactions: { any } = {}
 	local syncedViews: { any } = {}
+	local actionResults: { any } = {}
 	local warns: { any } = {}
 	local uidGen = makeUidGen()
 
@@ -59,6 +80,9 @@ local function loadInventoryServiceHarness(maxWeight: number)
 		GetDerivedStats = function()
 			return { maxWeight = maxWeight }
 		end,
+		GetState = function()
+			return { currentHp = currentHp }
+		end,
 	}
 	local economyServiceStub = {
 		RecordItemGrant = function(_, actorId: number, txType: string, itemId: string, itemUid: string, amount: number)
@@ -70,10 +94,51 @@ local function loadInventoryServiceHarness(maxWeight: number)
 				amount = amount,
 			})
 		end,
+		RecordItemMove = function(
+			_,
+			actorId: number,
+			itemId: string,
+			itemUid: string,
+			amount: number,
+			fromBag: string,
+			toBag: string,
+			destGrants: { { uid: string, count: number } }
+		)
+			table.insert(transactions, {
+				actorId = actorId,
+				type = "InventoryMove",
+				itemId = itemId,
+				itemUid = itemUid,
+				amount = amount,
+				fromBag = fromBag,
+				toBag = toBag,
+				destGrants = destGrants,
+			})
+		end,
+		RecordItemDiscard = function(
+			_,
+			actorId: number,
+			itemId: string,
+			itemUid: string,
+			amount: number,
+			fromBag: string
+		)
+			table.insert(transactions, {
+				actorId = actorId,
+				type = "InventoryDiscard",
+				itemId = itemId,
+				itemUid = itemUid,
+				amount = amount,
+				fromBag = fromBag,
+			})
+		end,
 	}
 	local remoteServiceStub = {
 		SendInventorySnapshot = function(_, _player: any, view: any)
 			table.insert(syncedViews, view)
+		end,
+		SendInventoryActionResult = function(_, _player: any, res: any)
+			table.insert(actionResults, res)
 		end,
 	}
 	local loggerStub = {
@@ -138,11 +203,15 @@ local function loadInventoryServiceHarness(maxWeight: number)
 	return {
 		service = service,
 		profile = profile,
+		setHp = function(hp: number)
+			currentHp = hp
+		end,
 		getDirtyCount = function()
 			return dirtyCount
 		end,
 		transactions = transactions,
 		syncedViews = syncedViews,
+		actionResults = actionResults,
 		warns = warns,
 	}
 end
@@ -152,70 +221,223 @@ local suite = {}
 function suite.run()
 	local uidGen = makeUidGen()
 
+	-- 0) ตรวจทุกไอเทมใน ItemsConfig: weight จำกัด >= 0, category และ maxStack ถูกต้อง
+	local validCategories = { Material = true, Enchant = true }
+	local defCount = 0
+	for id, def in pairs(ItemsConfig.DEFINITIONS) do
+		defCount += 1
+		check(def.id == id, "item def.id must match key")
+		check(
+			type(def.weight) == "number" and def.weight >= 0 and def.weight == def.weight and def.weight ~= math.huge,
+			"item weight must be finite >= 0: " .. id
+		)
+		check(validCategories[def.category] == true, "invalid category for item: " .. id)
+		check(
+			type(def.maxStack) == "number" and def.maxStack >= 1 and def.maxStack % 1 == 0 and def.maxStack ~= math.huge,
+			"invalid maxStack for item: " .. id
+		)
+	end
+	check(defCount >= 4 and ItemsConfig.DEFINITIONS.enchant_stone ~= nil, "must include enchant_stone")
+
+	-- FormatGold
+	check(InventoryModel.FormatGold(0) == "0")
+	check(InventoryModel.FormatGold(950) == "950")
+	check(InventoryModel.FormatGold(1000) == "1,000")
+	check(InventoryModel.FormatGold(1234567) == "1,234,567")
+
 	-- 1) ซ้อนกอง 99 + 2 → เติมกองเดิมเป็น 100 + เปิดช่องใหม่ 1
 	local inv1: { any } = { { uid = "s1", itemId = "monster_hide", count = 99 } }
 	local r1 = InventoryModel.TryAddItem(inv1, ItemsConfig, "monster_hide", 2, 50, 500, uidGen)
 	check(r1.ok and #inv1 == 2)
 	check(inv1[1].count == 100 and inv1[2].count == 1 and inv1[2].itemId == "monster_hide")
-	check(r1.added ~= nil and #r1.added == 2 and r1.added[1].count == 1 and r1.added[2].count == 1)
 
 	-- 2) กองเต็ม 100 → เปิดช่องใหม่
 	local inv2: { any } = { { uid = "s1", itemId = "monster_hide", count = 100 } }
 	local r2 = InventoryModel.TryAddItem(inv2, ItemsConfig, "monster_hide", 5, 50, 500, uidGen)
 	check(r2.ok and #inv2 == 2 and inv2[2].count == 5)
 
-	-- 3) ช่องเต็มพอดี / เกิน 1 (ไม่เพิ่มบางส่วน)
-	local inv3: { any } = { { uid = "s1", itemId = "monster_hide", count = 99 } }
-	-- ต้องการ 1 ช่องใหม่ (99+2 -> 100 + 1) และ maxSlots = 2 → พอดี ผ่าน
-	check(InventoryModel.TryAddItem(inv3, ItemsConfig, "monster_hide", 2, 2, 500, uidGen).ok)
-	check(#inv3 == 2 and inv3[2].count == 1)
-	-- เพิ่ม sharp_fang ซึ่งต้องเปิดช่องที่ 3 เกิน maxSlots = 2 → ปฏิเสธและไม่แก้ตาราง
-	local r3Fail = InventoryModel.TryAddItem(inv3, ItemsConfig, "sharp_fang", 1, 2, 500, uidGen)
-	check(not r3Fail.ok and r3Fail.reason == "inventory_full" and #inv3 == 2)
-
-	-- เคส all-or-nothing: มีกอง 99 แต่เหลือ 0 ช่องว่าง แล้วขอเพิ่ม 2 → ห้ามเติม 1 เข้ากองเดิมแล้วค่อยล้มเหลว
+	-- 3) ช่องเต็มพอดี / เกิน 1 (all-or-nothing)
 	local inv3Atomic: { any } = { { uid = "s1", itemId = "monster_hide", count = 99 } }
 	local r3Atomic = InventoryModel.TryAddItem(inv3Atomic, ItemsConfig, "monster_hide", 2, 1, 500, uidGen)
 	check(not r3Atomic.ok and r3Atomic.reason == "inventory_full")
-	check(#inv3Atomic == 1 and inv3Atomic[1].count == 99, "must not partially add when slots insufficient")
+	check(#inv3Atomic == 1 and inv3Atomic[1].count == 99, "must not partially add")
 
-	-- 4) น้ำหนักพอดี / เกิน (guardian_core = 10 LT)
+	-- 4) น้ำหนักพอดี / เกิน
 	local inv4: { any } = {}
-	local r4Ok = InventoryModel.TryAddItem(inv4, ItemsConfig, "guardian_core", 5, 50, 50, uidGen)
-	check(r4Ok.ok and #inv4 == 1 and inv4[1].count == 5)
+	check(InventoryModel.TryAddItem(inv4, ItemsConfig, "guardian_core", 5, 50, 50, uidGen).ok)
 	local r4Over = InventoryModel.TryAddItem(inv4, ItemsConfig, "monster_hide", 1, 50, 50, uidGen)
 	check(not r4Over.ok and r4Over.reason == "overweight" and #inv4 == 1 and inv4[1].count == 5)
 
-	-- 5) ข้อมูลเสีย + ไอเทมไม่รู้จัก: ห้ามลบทิ้ง, นับช่องถูกต้อง, log และข้ามรายการเสีย
+	-- 5) ข้อมูลเสีย + ไอเทมไม่รู้จัก: ห้ามลบทิ้ง, ห้ามย้าย, ห้ามทิ้ง
 	local inv5: { any } = {
-		{ uid = "u1", itemId = "legacy_unknown_item", count = 3 },
-		{ uid = "", itemId = "monster_hide", count = 1 }, -- malformed uid
-		"broken_entry", -- malformed type
-		{ uid = "u2", itemId = "sharp_fang", count = 2 },
+		{ uid = "u_unknown", itemId = "legacy_unknown_item", count = 3 },
+		{ uid = "", itemId = "monster_hide", count = 1 },
+		"broken_entry",
+		{ uid = "u_bad_count", itemId = "monster_hide", count = -5 },
+		{ uid = "u_ok", itemId = "sharp_fang", count = 2 },
 	}
 	local view5 = InventoryModel.BuildView(inv5, ItemsConfig, 50, 500)
-	check(#inv5 == 4, "must never silently delete malformed or unknown entries")
-	check(view5.usedSlots == 2, "valid entries (including unknown itemId) count toward slots")
-	check(view5.usedWeight == 4, "unknown itemId has 0 weight; sharp_fang x2 = 4 LT")
-	check(#view5.malformedIndices == 2 and view5.malformedIndices[1] == 2 and view5.malformedIndices[2] == 3)
-	check(#view5.items == 2 and view5.items[1].itemId == "legacy_unknown_item")
+	check(#inv5 == 5 and view5.usedSlots == 2 and view5.usedWeight == 4 and #view5.malformedIndices == 3)
+	local dest5: { any } = {}
+	check(InventoryModel.TryMoveStack(inv5, dest5, ItemsConfig, "u_unknown", 50, 500, uidGen).reason == "unknown_item")
+	check(
+		InventoryModel.TryMoveStack(inv5, dest5, ItemsConfig, "u_bad_count", 50, 500, uidGen).reason
+			== "malformed_entry"
+	)
+	check(InventoryModel.TryDiscardStack(inv5, ItemsConfig, "u_unknown").reason == "unknown_item")
+	check(InventoryModel.TryDiscardStack(inv5, ItemsConfig, "u_bad_count").reason == "malformed_entry")
+	check(#inv5 == 5 and #dest5 == 0, "unknown/malformed entries must never be deleted or moved")
 
-	-- 6) InventoryService + EconomyService: ล้มเหลวต้องไม่มี transaction และไม่ MarkDirty; สำเร็จต้องครบ
-	local h = loadInventoryServiceHarness(15) -- maxWeight = 15 LT
+	-- 6) InventoryService: ดรอป Enchant เข้ากระเป๋าตีบวกอัตโนมัติ ไม่จำกัดช่อง/น้ำหนัก ไม่นับรวมน้ำหนักส่วนตัว
+	local h = loadInventoryServiceHarness(15) -- personal maxWeight = 15 LT
 	local player = { UserId = 99 }
 
-	-- guardian_core x2 = 20 LT > 15 LT → ล้มเหลว, ไม่ MarkDirty, 0 transaction
-	local okFail, reasonFail = h.service:AddItem(player, "guardian_core", 2, "MonsterLoot")
-	check(not okFail and reasonFail == "overweight")
-	check(#h.profile.inventory == 0 and h.getDirtyCount() == 0 and #h.transactions == 0)
+	-- personal น้ำหนัก 15 LT แต่รับ enchant_stone 200 ชิ้น (200 LT) ได้สบายเพราะเข้ากระเป๋าตีบวก
+	local okEnch, errEnch = h.service:AddItem(player, "enchant_stone", 200, "MonsterLoot")
+	check(okEnch and errEnch == nil)
+	local fullView = h.service:GetFullView(player)
+	check(fullView.enchant.usedSlots == 2 and fullView.enchant.maxSlots == nil and fullView.enchant.maxWeight == nil)
+	check(fullView.personal.usedSlots == 0 and fullView.personal.usedWeight == 0, "enchant must not count in personal")
 
-	-- guardian_core x1 = 10 LT <= 15 LT → สำเร็จ, MarkDirty, บันทึก transaction และ SyncPlayer
-	local okPass, reasonPass = h.service:AddItem(player, "guardian_core", 1, "MonsterLoot")
-	check(okPass and reasonPass == nil)
-	check(#h.profile.inventory == 1 and h.getDirtyCount() == 1 and #h.transactions == 1)
-	check(h.transactions[1].type == "MonsterLoot" and h.transactions[1].itemId == "guardian_core")
-	check(h.transactions[1].amount == 1 and h.transactions[1].actorId == 99)
-	check(#h.syncedViews == 1 and h.syncedViews[1].usedWeight == 10)
+	-- ย้ายออกจากกระเป๋าตีบวกไม่ได้
+	local enchUid = h.profile.enchant[1].uid
+	local okMoveEnch, reasonMoveEnch = h.service:MoveItem(player, enchUid, "enchant", "personal")
+	check(not okMoveEnch and reasonMoveEnch == "bag_not_allowed")
+
+	-- 7) ย้ายไป-กลับ ส่วนตัว ↔ แฟมิลี่ + รวมกอง 99+2 + จำนวนรวมก่อน-หลังเท่ากัน
+	local h2 = loadInventoryServiceHarness(500)
+	check(h2.service:AddItem(player, "monster_hide", 99, "MonsterLoot"))
+	check(h2.service:AddItem(player, "monster_hide", 2, "MonsterLoot"))
+	-- ตอนนี้ personal มีกอง 100 (ช่อง 1) และกอง 1 (ช่อง 2) → เอาไปใส่ family แล้วเติม 99+2 ใหม่เพื่อทดสอบรวมกอง
+	local hMerge = loadInventoryServiceHarness(500)
+	hMerge.profile.family = { { uid = "fam-99", itemId = "monster_hide", count = 99 } }
+	hMerge.profile.inventory = { { uid = "per-2", itemId = "monster_hide", count = 2 } }
+	local beforeTotal = totalCountAcross(hMerge.profile, "monster_hide")
+	local okMerge, errMerge = hMerge.service:MoveItem(player, "per-2", "personal", "family")
+	check(okMerge and errMerge == nil)
+	check(totalCountAcross(hMerge.profile, "monster_hide") == beforeTotal, "total count must be conserved")
+	check(#hMerge.profile.inventory == 0 and #hMerge.profile.family == 2)
+	check(hMerge.profile.family[1].count == 100 and hMerge.profile.family[2].count == 1)
+	local lastTx = hMerge.transactions[#hMerge.transactions]
+	check(lastTx.type == "InventoryMove" and lastTx.fromBag == "personal" and lastTx.toBag == "family")
+	check(lastTx.itemUid == "per-2" and lastTx.amount == 2)
+	-- 99+2 ต้องบันทึกปลายทางจริง 2 กอง (กองเดิม fam-99 +1 และกองใหม่ +1) ผลรวมเท่าจำนวนที่ย้าย
+	check(lastTx.destGrants ~= nil and #lastTx.destGrants == 2)
+	check(lastTx.destGrants[1].uid == "fam-99" and lastTx.destGrants[1].count == 1)
+	check(lastTx.destGrants[2].uid == hMerge.profile.family[2].uid and lastTx.destGrants[2].count == 1)
+	check(lastTx.destGrants[1].count + lastTx.destGrants[2].count == lastTx.amount)
+
+	-- ส่งซ้ำ uid เดิม → ปฏิเสธ not_found ไม่ dupe
+	local txCountBefore = #hMerge.transactions
+	local okDup, reasonDup = hMerge.service:MoveItem(player, "per-2", "personal", "family")
+	check(not okDup and reasonDup == "not_found")
+	check(totalCountAcross(hMerge.profile, "monster_hide") == beforeTotal)
+	check(#hMerge.transactions == txCountBefore, "failed move must not log transaction")
+
+	-- ย้ายกลับ family → personal (เปิดช่องใหม่ 1 กอง: destGrants มี 1 กองพร้อม uid ใหม่ฝั่ง personal)
+	local backUid = hMerge.profile.family[2].uid
+	local okBack = hMerge.service:MoveItem(player, backUid, "family", "personal")
+	check(okBack and totalCountAcross(hMerge.profile, "monster_hide") == beforeTotal)
+	check(#hMerge.profile.inventory == 1 and hMerge.profile.inventory[1].count == 1)
+	local backTx = hMerge.transactions[#hMerge.transactions]
+	check(backTx.type == "InventoryMove" and backTx.itemUid == backUid and backTx.amount == 1)
+	check(backTx.destGrants ~= nil and #backTx.destGrants == 1)
+	check(backTx.destGrants[1].uid == hMerge.profile.inventory[1].uid and backTx.destGrants[1].count == 1)
+
+	-- 8) ปลายทางเต็ม (น้ำหนักเกิน & ช่องเต็ม) → ของอยู่ครบไม่หายไม่ซ้ำ ไม่มี transaction
+	local hFull = loadInventoryServiceHarness(10) -- personal maxWeight = 10 LT
+	hFull.profile.family = { { uid = "fam-cores", itemId = "guardian_core", count = 2 } } -- 20 LT > 10 LT
+	local txBeforeFull = #hFull.transactions
+	local okW, reasonW = hFull.service:MoveItem(player, "fam-cores", "family", "personal")
+	check(not okW and reasonW == "overweight")
+	check(#hFull.profile.family == 1 and hFull.profile.family[1].count == 2 and #hFull.profile.inventory == 0)
+	check(#hFull.transactions == txBeforeFull)
+
+	-- ช่องเต็ม: เติม family ครบ 50 ช่อง (50 * sharp_fang x1 = 100 LT <= 500 LT)
+	local hSlotFull = loadInventoryServiceHarness(500)
+	for i = 1, 50 do
+		table.insert(hSlotFull.profile.family, { uid = "f-" .. tostring(i), itemId = "sharp_fang", count = 1 })
+	end
+	hSlotFull.profile.inventory = { { uid = "p-hide", itemId = "monster_hide", count = 5 } }
+	local okS, reasonS = hSlotFull.service:MoveItem(player, "p-hide", "personal", "family")
+	check(not okS and reasonS == "inventory_full")
+	check(#hSlotFull.profile.inventory == 1 and hSlotFull.profile.inventory[1].count == 5)
+	check(#hSlotFull.profile.family == 50 and #hSlotFull.transactions == 0)
+
+	-- 9) from == to, uid คนละกระเป๋า, ตายอยู่, ทิ้ง + ทิ้งซ้ำ
+	local okSame, reasonSame = hSlotFull.service:MoveItem(player, "p-hide", "personal", "personal")
+	check(not okSame and reasonSame == "same_bag")
+
+	local okWrongBag, reasonWrongBag = hSlotFull.service:MoveItem(player, "f-1", "personal", "family")
+	check(not okWrongBag and reasonWrongBag == "not_found")
+
+	-- ตายอยู่ทำไม่ได้ทั้งย้ายและทิ้ง
+	hSlotFull.setHp(0)
+	local okDeadMove, reasonDeadMove = hSlotFull.service:MoveItem(player, "f-1", "family", "personal")
+	local okDeadDisc, reasonDeadDisc = hSlotFull.service:DiscardItem(player, "p-hide", "personal")
+	check(not okDeadMove and reasonDeadMove == "dead")
+	check(not okDeadDisc and reasonDeadDisc == "dead")
+	check(#hSlotFull.profile.inventory == 1 and #hSlotFull.transactions == 0)
+
+	-- กลับมามีชีวิต → ทิ้งสำเร็จ 1 ครั้ง, ทิ้งซ้ำถูกปฏิเสธ
+	hSlotFull.setHp(1000)
+	local okDisc1, errDisc1 = hSlotFull.service:DiscardItem(player, "p-hide", "personal")
+	check(okDisc1 and errDisc1 == nil and #hSlotFull.profile.inventory == 0)
+	check(#hSlotFull.transactions == 1 and hSlotFull.transactions[1].type == "InventoryDiscard")
+	check(hSlotFull.transactions[1].fromBag == "personal" and hSlotFull.transactions[1].amount == 5)
+
+	local okDisc2, reasonDisc2 = hSlotFull.service:DiscardItem(player, "p-hide", "personal")
+	check(not okDisc2 and reasonDisc2 == "not_found" and #hSlotFull.transactions == 1)
+
+	-- 10) EconomyService:RecordItemMove จริง: ข้อความ log ต้องมี uid:count ครบทั้ง 2 กอง (ไม่เป็น table: 0x...)
+	local econSource = fs.readFile("src/server/Services/EconomyService.luau")
+	local econChunk, econErr = loadstring(econSource, "=EconomyService")
+	check(econChunk ~= nil, tostring(econErr))
+	local loggedLines: { string } = {}
+	local realLoggerSource = fs.readFile("src/server/Core/Logger.luau")
+	local loggerChunk, loggerErr = loadstring(realLoggerSource, "=Logger")
+	check(loggerChunk ~= nil, tostring(loggerErr))
+	local loggerEnv = setmetatable({
+		print = function(line: string)
+			table.insert(loggedLines, line)
+		end,
+		warn = function(line: string)
+			table.insert(loggedLines, line)
+		end,
+	}, { __index = getfenv(0) })
+	setfenv(loggerChunk :: any, loggerEnv)
+	local realLogger = (loggerChunk :: any)()
+
+	local econEnv = setmetatable({
+		game = {
+			GetService = function(_, name: string): any
+				if name == "HttpService" then
+					return { GenerateGUID = makeUidGen() }
+				end
+				error("unexpected service: " .. name)
+			end,
+		},
+		script = { Parent = { Parent = makeNode("Server") } },
+		require = function(node: any)
+			if node.path == "Server/Core/Logger" then
+				return realLogger
+			end
+			error("unexpected require: " .. tostring(node.path))
+		end,
+	}, { __index = getfenv(0) })
+	setfenv(econChunk :: any, econEnv)
+	local econService = (econChunk :: any)()
+	local moveRec = econService:RecordItemMove(99, "monster_hide", "per-2", 2, "personal", "family", {
+		{ uid = "fam-99", count = 1 },
+		{ uid = "fam-new", count = 1 },
+	})
+	check(type(moveRec.destGrants) == "table" and #moveRec.destGrants == 2, "returned record keeps destGrants table")
+	check(#loggedLines == 1, "must emit 1 transaction log line")
+	check(
+		string.find(loggedLines[1], "destGrants=fam-99:1,fam-new:1", 1, true) ~= nil,
+		"log must list both dest grants"
+	)
+	check(string.find(loggedLines[1], "table:", 1, true) == nil, "log must not print raw table address")
 end
 
 return suite

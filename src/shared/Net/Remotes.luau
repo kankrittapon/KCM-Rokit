@@ -20,6 +20,9 @@ export type RemoteKey =
 	| "BasicAttackIntent"
 	| "HitResult"
 	| "InventorySnapshot"
+	| "InventoryMoveIntent"
+	| "InventoryDiscardIntent"
+	| "InventoryActionResult"
 	| "LootNotice"
 	| "RespawnOptions"
 	| "RespawnChooseIntent"
@@ -35,6 +38,9 @@ local Names: { [RemoteKey]: string } = {
 	BasicAttackIntent = "Combat:BasicAttackIntent",
 	HitResult = "Combat:HitResult",
 	InventorySnapshot = "Inventory:Snapshot",
+	InventoryMoveIntent = "Inventory:MoveIntent",
+	InventoryDiscardIntent = "Inventory:DiscardIntent",
+	InventoryActionResult = "Inventory:ActionResult",
 	LootNotice = "Loot:Notice",
 	RespawnOptions = "Respawn:Options",
 	RespawnChooseIntent = "Respawn:ChooseIntent",
@@ -50,6 +56,9 @@ local KEY_ORDER: { RemoteKey } = {
 	"BasicAttackIntent",
 	"HitResult",
 	"InventorySnapshot",
+	"InventoryMoveIntent",
+	"InventoryDiscardIntent",
+	"InventoryActionResult",
 	"LootNotice",
 	"RespawnOptions",
 	"RespawnChooseIntent",

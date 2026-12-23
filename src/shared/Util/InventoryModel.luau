@@ -1,12 +1,13 @@
 --!strict
 --[[
-	InventoryModel — ตรรกะกระเป๋าตัวละครแบบบริสุทธิ์ (pure — test ได้ด้วย Lune)
+	InventoryModel — ตรรกะกระเป๋า 3 ชนิดแบบบริสุทธิ์ (pure — test ได้ด้วย Lune)
 
-	- เพิ่มไอเทมแบบ all-or-nothing: ช่องหรือน้ำหนักไม่พอ = ไม่แก้ไขตารางเลย
-	- เติมกองเดิมก่อนเปิดช่องใหม่
-	- ของที่ itemId ไม่รู้จัก: คงไว้ใน profile และนับช่องตามจริง (น้ำหนัก = 0) ห้ามลบทิ้ง
-	- รายการที่โครงสร้างเสีย: ข้ามตอนคำนวณ/แสดงผล และคืน index ให้ Server log ห้ามลบเงียบ ๆ
+	- เพิ่ม/ย้ายไอเทมแบบ all-or-nothing: ช่องหรือน้ำหนักไม่พอ = ไม่แก้ไขตารางเลย
+	- เติมกองเดิมก่อนเปิดช่องใหม่ · รองรับ maxSlots/maxWeight = nil สำหรับกระเป๋าตีบวก (ไม่จำกัด)
+	- ของที่ itemId ไม่รู้จักหรือโครงสร้างเสีย: ห้ามย้าย ห้ามทิ้ง และห้ามลบเงียบ ๆ
 ]]
+
+export type BagName = "personal" | "enchant" | "family"
 
 export type InventoryStack = {
 	uid: string,
@@ -32,12 +33,29 @@ export type AddResult = {
 	added: { AddedGrant }?,
 }
 
+export type MoveResult = {
+	ok: boolean,
+	reason: ("not_found" | "malformed_entry" | "unknown_item" | "invalid_count" | "overweight" | "inventory_full")?,
+	itemId: string?,
+	count: number?,
+	sourceUid: string?,
+	added: { AddedGrant }?,
+}
+
+export type DiscardResult = {
+	ok: boolean,
+	reason: ("not_found" | "malformed_entry" | "unknown_item")?,
+	itemId: string?,
+	count: number?,
+	uid: string?,
+}
+
 export type InventoryView = {
 	items: { InventoryStack },
 	usedSlots: number,
-	maxSlots: number,
+	maxSlots: number?,
 	usedWeight: number,
-	maxWeight: number,
+	maxWeight: number?,
 	malformedIndices: { number },
 }
 
@@ -58,6 +76,35 @@ function InventoryModel.IsValidEntry(entry: any): boolean
 		return false
 	end
 	return true
+end
+
+function InventoryModel.TargetBagForItem(itemsConfig: any, itemId: string): BagName?
+	local def = itemsConfig.DEFINITIONS[itemId]
+	if def == nil then
+		return nil
+	end
+	if def.category == "Enchant" then
+		return "enchant"
+	end
+	return "personal"
+end
+
+function InventoryModel.FormatGold(amount: number): string
+	if type(amount) ~= "number" or amount ~= amount or amount == math.huge or amount == -math.huge then
+		return "0"
+	end
+	local rounded = math.floor(amount)
+	local sign = if rounded < 0 then "-" else ""
+	local digits = tostring(math.abs(rounded))
+	local formatted = digits
+	while true do
+		local nextStr, replaced = string.gsub(formatted, "^(%d+)(%d%d%d)", "%1,%2")
+		formatted = nextStr
+		if replaced == 0 then
+			break
+		end
+	end
+	return sign .. formatted
 end
 
 function InventoryModel.ComputeUsage(entries: { any }, itemsConfig: any): UsageSummary
@@ -85,14 +132,14 @@ function InventoryModel.ComputeUsage(entries: { any }, itemsConfig: any): UsageS
 	}
 end
 
--- เพิ่มไอเทมแบบ all-or-nothing (เติมกองเดิมก่อนเปิดช่องใหม่)
+-- เพิ่มไอเทมแบบ all-or-nothing (เติมกองเดิมก่อนเปิดช่องใหม่; maxSlots/maxWeight = nil คือไม่จำกัด)
 function InventoryModel.TryAddItem(
 	entries: { any },
 	itemsConfig: any,
 	itemId: string,
 	count: number,
-	maxSlots: number,
-	maxWeight: number,
+	maxSlots: number?,
+	maxWeight: number?,
 	generateUid: () -> string
 ): AddResult
 	local def = itemsConfig.DEFINITIONS[itemId]
@@ -105,7 +152,7 @@ function InventoryModel.TryAddItem(
 
 	local usage = InventoryModel.ComputeUsage(entries, itemsConfig)
 	local addedWeight = def.weight * count
-	if usage.usedWeight + addedWeight > maxWeight then
+	if maxWeight ~= nil and usage.usedWeight + addedWeight > maxWeight then
 		return { ok = false, reason = "overweight" }
 	end
 
@@ -125,11 +172,11 @@ function InventoryModel.TryAddItem(
 	end
 
 	local newSlotsNeeded = if remaining > 0 then math.ceil(remaining / def.maxStack) else 0
-	if usage.usedSlots + newSlotsNeeded > maxSlots then
+	if maxSlots ~= nil and usage.usedSlots + newSlotsNeeded > maxSlots then
 		return { ok = false, reason = "inventory_full" }
 	end
 
-	-- ผ่านทุกเงื่อนไขแล้วค่อย commit จริง
+	-- ผ่านทุกเงื่อนไขแล้วค่อย commit จริง (ไม่มี yield)
 	local added: { AddedGrant } = {}
 	for _, step in fillPlan do
 		step.entry.count += step.add
@@ -159,11 +206,94 @@ function InventoryModel.TryAddItem(
 	return { ok = true, added = added }
 end
 
+local function findStackByUid(entries: { any }, uid: string): (number?, any)
+	for index, entry in ipairs(entries) do
+		if type(entry) == "table" and entry.uid == uid then
+			return index, entry
+		end
+	end
+	return nil, nil
+end
+
+-- ย้ายทั้งกองแบบ all-or-nothing (ใช้ TryAddItem เดิม ไม่มียield ระหว่างเพิ่มกับตัด)
+function InventoryModel.TryMoveStack(
+	sourceEntries: { any },
+	destEntries: { any },
+	itemsConfig: any,
+	uid: string,
+	destMaxSlots: number?,
+	destMaxWeight: number?,
+	generateUid: () -> string
+): MoveResult
+	if type(uid) ~= "string" or #uid == 0 then
+		return { ok = false, reason = "not_found" }
+	end
+
+	local sourceIndex, entry = findStackByUid(sourceEntries, uid)
+	if sourceIndex == nil or entry == nil then
+		return { ok = false, reason = "not_found" }
+	end
+	if not InventoryModel.IsValidEntry(entry) then
+		return { ok = false, reason = "malformed_entry" }
+	end
+	if itemsConfig.DEFINITIONS[entry.itemId] == nil then
+		return { ok = false, reason = "unknown_item" }
+	end
+
+	local addResult = InventoryModel.TryAddItem(
+		destEntries,
+		itemsConfig,
+		entry.itemId,
+		entry.count,
+		destMaxSlots,
+		destMaxWeight,
+		generateUid
+	)
+	if not addResult.ok then
+		return { ok = false, reason = addResult.reason }
+	end
+
+	table.remove(sourceEntries, sourceIndex)
+	return {
+		ok = true,
+		itemId = entry.itemId,
+		count = entry.count,
+		sourceUid = entry.uid,
+		added = addResult.added,
+	}
+end
+
+-- ทิ้งทั้งกอง (ของไม่รู้จักหรือข้อมูลเสีย: ปฏิเสธและห้ามลบ)
+function InventoryModel.TryDiscardStack(entries: { any }, itemsConfig: any, uid: string): DiscardResult
+	if type(uid) ~= "string" or #uid == 0 then
+		return { ok = false, reason = "not_found" }
+	end
+
+	local sourceIndex, entry = findStackByUid(entries, uid)
+	if sourceIndex == nil or entry == nil then
+		return { ok = false, reason = "not_found" }
+	end
+	if not InventoryModel.IsValidEntry(entry) then
+		return { ok = false, reason = "malformed_entry" }
+	end
+	if itemsConfig.DEFINITIONS[entry.itemId] == nil then
+		return { ok = false, reason = "unknown_item" }
+	end
+
+	table.remove(entries, sourceIndex)
+	return {
+		ok = true,
+		itemId = entry.itemId,
+		count = entry.count,
+		uid = entry.uid,
+	}
+end
+
 function InventoryModel.BuildView(
 	entries: { any },
 	itemsConfig: any,
-	maxSlots: number,
-	maxWeight: number
+	maxSlots: number?,
+	maxWeight: number?
 ): InventoryView
 	local items: { InventoryStack } = {}
 	local usedSlots = 0
