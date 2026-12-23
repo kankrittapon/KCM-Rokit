@@ -45,18 +45,13 @@ local ACTION_ERROR_LABELS: { [string]: string } = {
 	inventory_full = "กระเป๋าปลายทางช่องเต็ม",
 	overweight = "กระเป๋าปลายทางน้ำหนักเกิน",
 	dead = "ไม่สามารถจัดการกระเป๋าได้ขณะตาย",
-	bag_not_allowed = "ไม่สามารถย้ายเข้า/ออกกระเป๋าตีบวกได้",
+	bag_not_allowed = "กระเป๋าตีบวกไม่รองรับการย้ายไอเทมหรือแบ่งกอง",
 	same_bag = "กระเป๋าต้นทางและปลายทางเดียวกัน",
 	not_found = "ไม่พบไอเทมในกระเป๋าแล้ว",
 	unknown_item = "ไอเทมไม่รู้จัก ไม่สามารถจัดการได้",
 	malformed_entry = "ข้อมูลไอเทมผิดปกติ ไม่สามารถจัดการได้",
-	cannot_split = "ต้องมีอย่างน้อย 2 ชิ้นจึงแบ่งครึ่งได้",
-	insufficient_count = "ต้องมีอย่างน้อย 2 ชิ้นจึงแบ่งครึ่งได้",
+	invalid_count = "ต้องมีอย่างน้อย 2 ชิ้นจึงแบ่งครึ่งได้",
 	invalid_bag = "กระเป๋าไม่ถูกต้อง",
-}
-local ACTION_SUCCESS_LABELS: { [string]: string } = {
-	split = "แบ่งครึ่งกองเรียบร้อย",
-	sort = "จัดเรียงกระเป๋าเรียบร้อย",
 }
 
 type SlotWidget = {
@@ -354,7 +349,7 @@ local function renderDetailPanel()
 	local totalWeight = unitWeight * item.count
 
 	local canMove = def ~= nil and (activeTab == "personal" or activeTab == "family")
-	local canSplit = def ~= nil and item.count >= 2
+	local canSplit = canMove and item.count >= 2
 	local canDiscard = def ~= nil
 	local isConfirming = canDiscard and confirmDiscardUid == item.uid and confirmDiscardCount == item.count
 
@@ -1017,14 +1012,7 @@ function InventoryController:Start()
 		connections,
 		actionResultRemote.OnClientEvent:Connect(function(payload: any)
 			local decoded = RemoteProtocol.DecodeInventoryActionResult(payload)
-			if decoded == nil then
-				return
-			end
-			if decoded.ok then
-				local okText = ACTION_SUCCESS_LABELS[decoded.action]
-				if okText ~= nil then
-					showToast(okText, false)
-				end
+			if decoded == nil or decoded.ok then
 				return
 			end
 			local reason = decoded.reason or ""
@@ -1178,7 +1166,7 @@ function InventoryController:RequestMoveSelected()
 end
 
 function InventoryController:RequestSplitSelected()
-	if selectedUid == nil then
+	if selectedUid == nil or activeTab == "enchant" then
 		return
 	end
 	-- ยกเลิกการยืนยันทิ้งทันทีหากกดแบ่งครึ่งระหว่างรอยืนยัน

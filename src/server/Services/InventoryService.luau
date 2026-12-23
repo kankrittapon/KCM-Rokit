@@ -330,6 +330,10 @@ function InventoryService:SplitItem(player: Player, uid: string, bag: InventoryM
 		notifyFailure(player, "split", "dead")
 		return false, "dead"
 	end
+	if bag == "enchant" then
+		notifyFailure(player, "split", "bag_not_allowed")
+		return false, "bag_not_allowed"
+	end
 	local field = BAG_FIELDS[bag]
 	if field == nil or type(profile[field]) ~= "table" then
 		notifyFailure(player, "split", "invalid_bag")

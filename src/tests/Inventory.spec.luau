@@ -293,9 +293,17 @@ local function testSplitAndSort(h: any)
 	check(service:SortBag(player, "personal"))
 	check(h.getDirtyCount() == 3 and #h.syncedViews == 3 and #h.transactions == 4)
 
-	-- ไม่จำกัดช่องในกระเป๋าตีบวก
-	profile.enchant = { { uid = "stone", itemId = "enchant_stone", count = 100 } }
-	check(service:SplitItem(player, "stone", "enchant") and #profile.enchant == 2)
+	-- กระเป๋าตีบวกห้ามแบ่ง แต่ยังจัดเรียงรวมกองได้
+	profile.enchant = {
+		{ uid = "stone", itemId = "enchant_stone", count = 50 },
+		{ uid = "stone2", itemId = "enchant_stone", count = 50 },
+	}
+	local ok, reason = service:SplitItem(player, "stone", "enchant")
+	check(not ok and reason == "bag_not_allowed")
+	local failure = h.actionResults[#h.actionResults]
+	check(failure.action == "split" and failure.reason == "bag_not_allowed")
+	check(#profile.enchant == 2 and profile.enchant[1].count == 50)
+	check(h.getDirtyCount() == 3 and #h.syncedViews == 3 and #h.transactions == 4)
 	check(service:SortBag(player, "enchant") and #profile.enchant == 1)
 	check(totalCountAcross(profile, "enchant_stone") == 100)
 
