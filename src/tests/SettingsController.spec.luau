@@ -387,8 +387,10 @@ local function run()
 	ctx.invSnapshotSignal:Fire(makeInvSnap({ { uid = "h1", itemId = "monster_hide", count = 5 } }))
 	invCtrl:UpdateLayoutForViewport(1280, 720)
 
-	-- 3) snapshot แรกหลังเข้าเกมต้องไม่ปิดหน้าต่าง
 	invCtrl:SetOpen(true)
+	check(invCtrl:IsOpen() and not setCtrl:IsOpen() and not settingsPanel.Visible, "Opening bag must close settings")
+
+	-- 3) snapshot แรกหลังเข้าเกมต้องไม่ปิดหน้าต่าง
 	eqCtrl:SetWindow("equipment")
 	setCtrl:SetOpen(true)
 	check(toggleSetBtn.Visible == false, "ToggleSettingsButton hides when bag or settings is open")

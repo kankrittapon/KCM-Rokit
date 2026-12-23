@@ -288,8 +288,12 @@ function SettingsController:Start()
 	end
 
 	if type((InventoryController :: any).OnOpenChanged) == "function" then
-		invOpenUnsub = InventoryController:OnOpenChanged(function(_bagOpen: boolean)
-			syncToggleButtonVisibility()
+		invOpenUnsub = InventoryController:OnOpenChanged(function(bagOpen: boolean)
+			if bagOpen then
+				SettingsController:SetOpen(false)
+			else
+				syncToggleButtonVisibility()
+			end
 		end)
 	end
 
