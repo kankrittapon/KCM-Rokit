@@ -98,7 +98,11 @@ local function makeCharacter(x: number, y: number, z: number, floorMaterial: str
 			end
 		end,
 	})
-	local character = {
+	local character: any = {
+		Parent = {},
+		PivotTo = function(_, cf: any)
+			rootProxy.CFrame = cf
+		end,
 		FindFirstChildOfClass = function(_, className: string)
 			if className == "Humanoid" then
 				return humanoid
@@ -299,7 +303,7 @@ local function loadStatsServiceForProtection()
 	}
 end
 
-local function makeTestPlayer(userId: number)
+local function makeTestPlayer(userId: number, onAfterCharAdded: ((hum: any, root: any) -> ())?)
 	local charAdded = makeSignal()
 	local loadCount = 0
 	local failRemaining = 0
@@ -321,6 +325,12 @@ local function makeTestPlayer(userId: number)
 		lastHumanoid = hum
 		lastRoot = root
 		charAdded:Fire(char)
+		-- เลียนแบบ Roblox จริง: engine เขียนทับตำแหน่งกลับไป (0, 103, 0) หลัง CharacterAdded และก่อน LoadCharacter return
+		root.CFrame = makeCFrame(0, 103, 0)
+		root.Position = makeVector3(0, 103, 0)
+		if onAfterCharAdded ~= nil then
+			onAfterCharAdded(hum, root)
+		end
 	end
 	return {
 		player = player,
@@ -402,7 +412,10 @@ function suite.run()
 	ctx.service:OnPlayerLoaded(p1.player)
 	check(p1.getLoadCount() == 1)
 	check(p1.getRoot().Position.X == cap.center[1] and p1.getRoot().Position.Z == cap.center[3])
-	check(#ctx.grantedProtections == 1 and ctx.grantedProtections[1].duration == WorldConfig.SPAWN_INVULNERABLE_SECONDS)
+	check(
+		#ctx.grantedProtections >= 1
+			and ctx.grantedProtections[#ctx.grantedProtections].duration == WorldConfig.SPAWN_INVULNERABLE_SECONDS
+	)
 
 	-- ส่ง choice ตอนยังไม่ตาย → ปฏิเสธ
 	local okAlive, reasonAlive = ctx.service:HandleRespawnChoice(p1.player, "Village")
@@ -418,18 +431,31 @@ function suite.run()
 	local okNoGround, reasonNoGround = ctx.service:HandleRespawnChoice(p1.player, "DeathPoint")
 	check(not okNoGround and reasonNoGround == "death_point_unavailable")
 
-	-- เลือก SafeZone ได้ 1 ครั้ง และส่งซ้ำต้องไม่เกิดซ้ำ
+	-- เลือก SafeZone ได้ 1 ครั้ง (ตรวจพิกัดปลายทางจริง) และส่งซ้ำต้องไม่เกิดซ้ำ
+	local expectedSafe =
+		WorldNodes.FindNearestByKind(WorldConfig.NODES, "SafeZone", cap.center[1], cap.center[3]) :: WorldConfig.WorldNode
 	local okSafe, errSafe = ctx.service:HandleRespawnChoice(p1.player, "SafeZone")
 	check(okSafe and errSafe == nil and p1.getLoadCount() == 2)
+	check(p1.getRoot().Position.X == expectedSafe.center[1] and p1.getRoot().Position.Z == expectedSafe.center[3])
 	local okDup, reasonDup = ctx.service:HandleRespawnChoice(p1.player, "Village")
 	check(not okDup and reasonDup == "not_dead" and p1.getLoadCount() == 2)
+
+	-- 5b) เลือก Village → เกิดที่หมู่บ้านใกล้สุดจริง
+	p1.getHumanoid().FloorMaterial = "Plastic"
+	p1.getRoot().Position = makeVector3(0, 3, -110) -- ใกล้ north_fishing_village
+	ctx.tick()
+	p1.getHumanoid().Died:Fire()
+	ctx.advance(WorldConfig.RESPAWN_WAIT_VILLAGE)
+	local okVil, errVil = ctx.service:HandleRespawnChoice(p1.player, "Village")
+	check(okVil and errVil == nil and p1.getLoadCount() == 3)
+	check(p1.getRoot().Position.X == 0 and p1.getRoot().Position.Z == -140)
 
 	-- 6) บันทึกตำแหน่งบนพื้นแล้วตาย → ก่อนครบเวลาต้องถูกปฏิเสธ, ครบ 10 วิเกิดที่จุดยืนบนพื้นล่าสุด
 	p1.getHumanoid().FloorMaterial = "Plastic"
 	p1.getRoot().Position = makeVector3(12, 3, -55)
 	ctx.tick()
 	p1.getHumanoid().Died:Fire()
-	check(#ctx.sentOptions == 2 and ctx.sentOptions[2].data.deathPointAvailable == true)
+	check(#ctx.sentOptions == 3 and ctx.sentOptions[3].data.deathPointAvailable == true)
 
 	ctx.advance(WorldConfig.RESPAWN_WAIT_DEATH_POINT - 1)
 	local okEarly, reasonEarly = ctx.service:HandleRespawnChoice(p1.player, "DeathPoint")
@@ -437,7 +463,7 @@ function suite.run()
 
 	ctx.advance(1)
 	local okDeath, errDeath = ctx.service:HandleRespawnChoice(p1.player, "DeathPoint")
-	check(okDeath and errDeath == nil and p1.getLoadCount() == 3)
+	check(okDeath and errDeath == nil and p1.getLoadCount() == 4)
 	check(p1.getRoot().Position.X == 12 and p1.getRoot().Position.Z == -55)
 
 	-- 7) หมดเวลา 60 วิ → เกิดอัตโนมัติที่หมู่บ้านใกล้สุด
@@ -447,10 +473,10 @@ function suite.run()
 	p1.getHumanoid().Died:Fire()
 	ctx.advance(WorldConfig.RESPAWN_AUTO_TIMEOUT - 1)
 	ctx.tick()
-	check(p1.getLoadCount() == 3)
+	check(p1.getLoadCount() == 4)
 	ctx.advance(1)
 	ctx.tick()
-	check(p1.getLoadCount() == 4)
+	check(p1.getLoadCount() == 5)
 	check(p1.getRoot().Position.X == 0 and p1.getRoot().Position.Z == -140)
 
 	-- 8) ออกเกมระหว่างรอ → ล้าง state และ connection, ครบเวลาแล้วไม่เกิดใหม่
@@ -461,7 +487,7 @@ function suite.run()
 	check(p1.charAdded:ListenerCount() == 0)
 	ctx.advance(WorldConfig.RESPAWN_AUTO_TIMEOUT + 5)
 	ctx.tick()
-	check(p1.getLoadCount() == 4)
+	check(p1.getLoadCount() == 5)
 
 	-- 8b) LoadCharacter error ครั้งแรก → ไม่ค้าง, เว้นช่วงก่อนลองใหม่ และครั้งถัดไปสำเร็จ (ทั้งเข้าเกมครั้งแรกและเกิดหลังตาย)
 	local p2 = makeTestPlayer(102)
@@ -497,6 +523,25 @@ function suite.run()
 	ctx.advance(2.0)
 	ctx.tick()
 	check(p2.getLoadCount() == 2)
+
+	-- 8c) ระหว่างยังไม่วางที่จุดหมาย: ห้ามบันทึกตำแหน่งพื้น และต้องมีช่วงกันดาเมจก่อนวาง + รีเซ็ต 3 วิหลังวางเสร็จ
+	local protCountBeforeP3 = #ctx.grantedProtections
+	local protCountMidLoad = 0
+	local p3 = makeTestPlayer(103, function(hum: any, root: any)
+		protCountMidLoad = #ctx.grantedProtections
+		-- จำลองว่าพื้นแตะตอนยังอยู่ที่ (0, 103, 0) ระหว่าง LoadCharacter ยังไม่ return
+		hum.FloorMaterial = "Plastic"
+		root.Position = makeVector3(0, 4, 0)
+		ctx.tick()
+	end)
+	ctx.service:OnPlayerLoaded(p3.player)
+	check(protCountMidLoad > protCountBeforeP3, "spawn protection must be active before placement completes")
+	check(#ctx.grantedProtections > protCountMidLoad, "spawn protection must be reset after placement completes")
+	check(ctx.grantedProtections[#ctx.grantedProtections].duration == WorldConfig.SPAWN_INVULNERABLE_SECONDS)
+	check(p3.getRoot().Position.X == cap.center[1] and p3.getRoot().Position.Z == cap.center[3])
+	-- ตายทันทีหลังวางเสร็จโดยยังไม่ได้ tick บนพื้น → ต้องไม่มีตำแหน่งพื้น (ไม่แอบจำ (0,4,0) ระหว่างทาง)
+	p3.getHumanoid().Died:Fire()
+	check(ctx.sentOptions[#ctx.sentOptions].data.deathPointAvailable == false)
 
 	ctx.service:Stop()
 

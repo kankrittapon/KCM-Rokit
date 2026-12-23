@@ -25,6 +25,7 @@ local log = Logger.scope("RespawnService")
 
 local VOID_MARGIN_STUDS = 5
 local SPAWN_RETRY_INTERVAL_SECONDS = 1
+local PRE_PLACEMENT_PROTECTION_SECONDS = 10
 
 type RespawnState = {
 	player: Player,
@@ -65,11 +66,13 @@ local function positionCharacter(character: Model, rootPart: BasePart?, pos: { n
 	local targetCFrame = CFrame.new(pos[1], pos[2], pos[3])
 	if rootPart ~= nil and rootPart.Parent ~= nil then
 		rootPart.AssemblyLinearVelocity = Vector3.zero
-		rootPart.CFrame = targetCFrame
-		return
 	end
 	if type((character :: any).PivotTo) == "function" then
 		character:PivotTo(targetCFrame)
+		return
+	end
+	if rootPart ~= nil and rootPart.Parent ~= nil then
+		rootPart.CFrame = targetCFrame
 	end
 end
 
@@ -193,21 +196,15 @@ function RespawnService:_onCharacterAdded(state: RespawnState, character: Model)
 	state.humanoid = nil
 	state.rootPart = nil
 	state.dead = false
-	state.respawning = false
-	state.retrySpawnAt = nil
 	state.lastGroundedPos = nil
 	state.pendingDeathPos = nil
 	state.pendingSafeZone = nil
 	state.pendingVillage = nil
 
-	local spawnPos = state.pendingSpawnPos or startNode.center
-	state.pendingSpawnPos = nil
-
+	-- ไม่ย้ายตำแหน่งใน CharacterAdded เพราะ Roblox จะเขียนทับกลับไปที่ (0, ~103, 0) ก่อน LoadCharacter return
+	-- และคง respawning = true ไว้จนกว่าจะวางที่จุดหมายเสร็จ เพื่อไม่ให้บันทึกตำแหน่งยืนบนพื้นระหว่างทาง
 	local humanoid, rootPart = getCharacterParts(character)
 	state.rootPart = rootPart
-	positionCharacter(character, rootPart, spawnPos)
-	statsService:GrantSpawnProtection(state.player, WorldConfig.SPAWN_INVULNERABLE_SECONDS)
-
 	if humanoid ~= nil then
 		self:_bindHumanoid(state, humanoid)
 	else
@@ -221,19 +218,6 @@ function RespawnService:_onCharacterAdded(state: RespawnState, character: Model)
 			end
 		end)
 	end
-
-	if rootPart == nil then
-		task.spawn(function()
-			local foundRoot = character:WaitForChild("HumanoidRootPart", 5)
-			if states[state.player] ~= state or state.player.Character ~= character then
-				return
-			end
-			if foundRoot ~= nil and foundRoot:IsA("BasePart") then
-				state.rootPart = foundRoot :: BasePart
-				positionCharacter(character, foundRoot :: BasePart, spawnPos)
-			end
-		end)
-	end
 end
 
 function RespawnService:_spawnAt(player: Player, state: RespawnState, pos: { number })
@@ -242,6 +226,11 @@ function RespawnService:_spawnAt(player: Player, state: RespawnState, pos: { num
 	state.retrySpawnAt = nil
 	state.lastGroundedPos = nil
 	state.pendingSpawnPos = { pos[1], pos[2], pos[3] }
+	-- กันดาเมจระหว่างรอ LoadCharacter จนกว่าจะวางตัวละครที่จุดหมายเสร็จ
+	statsService:GrantSpawnProtection(
+		player,
+		math.max(WorldConfig.SPAWN_INVULNERABLE_SECONDS, PRE_PLACEMENT_PROTECTION_SECONDS)
+	)
 
 	task.spawn(function()
 		if states[player] ~= state then
@@ -259,7 +248,50 @@ function RespawnService:_spawnAt(player: Player, state: RespawnState, pos: { num
 				err = tostring(err),
 			})
 			state.retrySpawnAt = os.clock() + SPAWN_RETRY_INTERVAL_SECONDS
+			return
 		end
+
+		if states[player] ~= state then
+			return
+		end
+
+		local character = player.Character
+		if character == nil or character.Parent == nil then
+			state.retrySpawnAt = os.clock() + SPAWN_RETRY_INTERVAL_SECONDS
+			return
+		end
+
+		local humanoid, rootPart = getCharacterParts(character)
+		if rootPart == nil then
+			local foundRoot = character:WaitForChild("HumanoidRootPart", 5)
+			if foundRoot ~= nil and foundRoot:IsA("BasePart") then
+				rootPart = foundRoot :: BasePart
+			end
+		end
+		if humanoid == nil then
+			local foundHum = character:WaitForChild("Humanoid", 5)
+			if foundHum ~= nil and foundHum:IsA("Humanoid") then
+				humanoid = foundHum :: Humanoid
+			end
+		end
+
+		if states[player] ~= state or player.Character ~= character or humanoid == nil then
+			return
+		end
+		if humanoid.Health <= 0 then
+			state.respawning = false
+			self:_onPlayerDied(state)
+			return
+		end
+
+		local targetPos = state.pendingSpawnPos or startNode.center
+		state.pendingSpawnPos = nil
+		state.rootPart = rootPart
+		positionCharacter(character, rootPart, targetPos)
+		state.respawning = false
+		state.retrySpawnAt = nil
+		-- เริ่มนับช่วงไม่โดนดาเมจ 3 วิใหม่หลังวางตัวละครที่จุดหมายเสร็จ
+		statsService:GrantSpawnProtection(player, WorldConfig.SPAWN_INVULNERABLE_SECONDS)
 	end)
 end
 
