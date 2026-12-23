@@ -12,6 +12,7 @@
 - `Combat:HitResult` ตอนนี้ broadcast ให้ทุกคนใน server — เปลี่ยนเป็นส่งเฉพาะผู้เล่นในรัศมี เมื่อทดสอบหลายคน
 - ทดสอบ AI มอน 200 ตัว (วัด tick ms) — ตอนนี้วัดแค่ 8 ตัว (0.13 ms)
 - ระบบแบ่ง EXP แบบ Party / Contribution แทนการให้ผู้ตีครั้งสุดท้าย (killing blow)
+- บาลานซ์ Accuracy / Evasion ก่อนใส่ค่าให้อุปกรณ์: สูตรจำกัดโอกาสโดนที่ 50–100% ([BALANCE.md §2.1.3](BALANCE.md)) แต่ Accuracy พื้นฐาน 100 ทำให้ Evasion 1–60 ไม่มีผล (ข้อเสนอ: ลดเหลือ 60 ทั้งผู้เล่นและมอน) และ Accuracy ที่มากกว่า Evasion ตั้งแต่ 60 จะลบผลสายหลบทั้งหมด จึงต้องคุมส่วนต่างของอุปกรณ์ระดับเดียวกัน
 - ปรับจูนตัวเลข `PLACEHOLDER` ของมอนสเตอร์และ `Balance.Character` หลังมีอุปกรณ์และสกิลจริง ([BALANCE.md §2.1.6, §3](BALANCE.md))
 
 ## Monster
@@ -24,6 +25,7 @@
 ## Character
 
 - อัตราการเพิ่มเลเวลค่าเสริม (Health จากอาหาร / Breath จากระยะทาง / Strength จากน้ำหนัก×ระยะทาง) ([BALANCE.md §2.1.2, §2.2.6](BALANCE.md))
+- Skill Point: ยังไม่กำหนดจำนวนที่ได้ต่อเลเวล — ต้องจัดลำดับสกิลของแต่ละคลาสและแต้มที่แต่ละสกิลใช้ก่อน แล้วค่อยเพิ่ม field ใน profile
 - ระบบอุปกรณ์สวมใส่ (Equipment) ที่เพิ่ม AP / DP / Accuracy / Evasion / CritScore ผ่าน `StatModifiers`
 - โทษการตาย (Death Penalty — เช่น เสีย EXP หรือดรอปของ) ([BALANCE.md §10](BALANCE.md))
 - ระบบม้า (Mount) และ Fast Travel สำหรับเดินทางข้ามโซน
