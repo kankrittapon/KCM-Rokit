@@ -19,6 +19,8 @@ export type RemoteKey =
 	| "DodgeApproved"
 	| "BasicAttackIntent"
 	| "HitResult"
+	| "InventorySnapshot"
+	| "LootNotice"
 	| "StatsSnapshot"
 export type RemoteMap = { [RemoteKey]: RemoteEvent }
 
@@ -30,6 +32,8 @@ local Names: { [RemoteKey]: string } = {
 	DodgeApproved = "Movement:DodgeApproved",
 	BasicAttackIntent = "Combat:BasicAttackIntent",
 	HitResult = "Combat:HitResult",
+	InventorySnapshot = "Inventory:Snapshot",
+	LootNotice = "Loot:Notice",
 	StatsSnapshot = "Stats:Snapshot",
 }
 
@@ -41,6 +45,8 @@ local KEY_ORDER: { RemoteKey } = {
 	"DodgeApproved",
 	"BasicAttackIntent",
 	"HitResult",
+	"InventorySnapshot",
+	"LootNotice",
 	"StatsSnapshot",
 }
 

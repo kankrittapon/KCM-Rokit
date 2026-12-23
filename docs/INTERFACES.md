@@ -75,16 +75,16 @@ log.error("message", fields?)
 | `PlayerService` | join/leave, lifecycle ของตัวละคร | AGENT §6 | ✅ implemented |
 | `StatsService` | Primary stats (HP/MP/Stamina base + growth), Secondary stats (Health/Breath/Strength), Stamina regen/cost, การเพิ่ม EXP/เลเวล | AGENT §2.2 · BALANCE §2.1 | ✅ implemented |
 | `CombatService` | Base Damage, Crit, Hit Chance, Damage Cap (ZoneCap), Gear Score | Structure §2–§3 · BALANCE §2.2 | ✅ implemented |
-| `MonsterService` | Spawn มอนสเตอร์ 4 archetype (Melee/Ranged/Support/MiniBoss) เป็นฝูง, AI state machine, Support buff, BasicAttack handler, ให้ EXP | Structure §2–§3 · BALANCE §3 | ✅ implemented (foundation v1) |
-| `RemoteService` | รับ intent จาก Client (Movement + Combat) + ส่ง `Stats:Snapshot` — validation, loaded check, rate limit ผ่าน `Remotes`/`RemoteProtocol`/`RateLimiter` | INTERFACES §3.4 · AGENT §5, §8 | ✅ implemented |
-| `EconomyService` | เงินตรา, ledger, transaction | AGENT §7 | planned |
-| `InventoryService` | 4 ประเภทที่เก็บของ + น้ำหนัก/ช่อง (น้ำหนักสูงสุดมาจาก Max Weight = BaseWeight + StrengthLv × 15) | AGENT §2.4 · BALANCE §2.1.3 | planned |
+| `MonsterService` | Spawn มอนสเตอร์ 4 archetype (Melee/Ranged/Support/MiniBoss) เป็นฝูง, AI state machine, Support buff, BasicAttack handler, ให้ EXP + เรียก `LootService` | Structure §2–§3 · BALANCE §3 | ✅ implemented (foundation v1) |
+| `RemoteService` | รับ intent จาก Client (Movement + Combat) + ส่ง `Stats:Snapshot`, `Inventory:Snapshot`, `Loot:Notice` | INTERFACES §3.4 · AGENT §5, §8 | ✅ implemented |
+| `EconomyService` | บันทึกธุรกรรมไอเทมแบบ append-only (GUID, type, actorId, itemId, itemUid, amount, ts) — ยังไม่ทำเงิน/ตลาด | AGENT §7 · INTERFACES §5 | ✅ implemented (item ledger v1) |
+| `InventoryService` | กระเป๋าตัวละคร 50 ช่อง + น้ำหนักจาก `StatsService.maxWeight` · เพิ่มแบบ all-or-nothing, เติมกองเดิมก่อน, MarkDirty + EconomyService | AGENT §2.4 · BALANCE §6 | ✅ implemented (character inventory v1) |
+| `LootService` | สุ่มไอเทมดรอปจากมอนสเตอร์ผ่าน `LootTable` แล้วเพิ่มเข้ากระเป๋าผู้ตีครั้งสุดท้าย + ส่ง `Loot:Notice` | Structure §2 · BALANCE §4 | ✅ implemented (monster loot v1) |
 | `MarketplaceService` | ตลาดกลาง + escrow | AGENT §7 | planned |
 | `GuildService` | กิลด์, ยศ, สิทธิ์, faction | Structure §4 | planned |
 | `ChannelService` | 10 channel, safe transition | AGENT §2.3 | planned |
 | `StateSyncService` | ซิงก์สถานะข้าม server ผ่าน MessagingService | AGENT §6 | planned |
 | `SpawnService` | flock spawn, respawn, mini-boss | Structure §2 | planned |
-| `LootService` | drop table, Tier rate | Structure §2, §5 | planned |
 | `EnchantService` | กระเป๋าตีบวก + อัตราการตีบวก | AGENT §2.4 | planned |
 | `PetService` | 3 pets, Tier 1–4, บทบาท 3 แบบ | AGENT §2.5 | planned |
 | `FairyService` | 1 fairy, สกิลระดับ 1–5 | AGENT §2.5 | planned |
@@ -225,6 +225,8 @@ MonsterService:GetAverageTickMs(): number
 | `DoubleTapDetector.luau` | `DoubleTapDetector.new(windowSeconds)` | `RecordTap(key, now)`, `Reset()` — ตรวจจับการกดปุ่มเดิมเบิ้ลภายในช่วงเวลา (pure) |
 | `MonsterStats.luau` | pure module | `Compute(monstersConfig, balance, archetype, level)`, `PickPackSize(monstersConfig, archetype, roll01?)` |
 | `MonsterAI.luau` | pure module | `FindNearestTarget`, `Step`, `ARCHETYPE_BEHAVIORS` — state machine 4 archetype แบบบริสุทธิ์ |
+| `InventoryModel.luau` | pure module | `IsValidEntry`, `ComputeUsage`, `TryAddItem` (all-or-nothing), `BuildView` — คงของไม่รู้จักและไม่ลบข้อมูลเสียเงียบ ๆ |
+| `LootTable.luau` | pure module | `Roll(itemsConfig, archetype, nextRoll?)` — สุ่มดรอปแต่ละรายการแยกกัน |
 | `CombatCalc.luau` | `CombatCalc.new(Balance)` | `GearScore`, `ComputeDamage`, `ResolveAttack` |
 | `ProfileMigrate.luau` | `ProfileMigrate.new(Balance, PlayerData, migrations)` | `Migrate(raw, now)` — migration chain + sanitize (กัน NaN/±inf/ชนิดผิด/นอกช่วง); `DataService:_migrate` เรียกตัวนี้ |
 
@@ -232,8 +234,8 @@ MonsterService:GetAverageTickMs(): number
 
 | Module | หน้าที่ |
 |---|---|
-| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
-| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 5` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `EncodeDodgeApproved(direction, style)`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
+| `Remotes.luau` | `Remotes.Names` (`SprintIntent`/`CrouchIntent`/`DodgeIntent`/`DodgeApproved`/`BasicAttackIntent`/`HitResult`/`InventorySnapshot`/`LootNotice`/`StatsSnapshot` → ชื่อ instance), `Remotes.CreateAll()` (Server เท่านั้น, idempotent), `Remotes.Get(key)` (WaitForChild ทั้งสองฝั่ง) |
+| `RemoteProtocol.luau` | `PAYLOAD_VERSION = 5` · `ValidateSprintIntent`, `ValidateCrouchIntent`, `ValidateDodgeIntent`, `ValidateBasicAttackIntent`, `BuildSprintIntent`, `BuildCrouchIntent`, `BuildDodgeIntent`, `BuildBasicAttackIntent`, `EncodeDodgeApproved`, `DecodeDodgeApproved`, `EncodeHitResult`, `DecodeHitResult`, `EncodeInventorySnapshot`, `DecodeInventorySnapshot`, `EncodeLootNotice`, `DecodeLootNotice`, `EncodeSnapshot`, `DecodeSnapshot`, `SnapshotChanged` |
 | `RateLimiter.luau` | `RateLimiter.new()` → `Check(key, limit, now)`, `Remove(key)`, `Clear()` — token bucket ต่อ key |
 
 - Test: `lune run src/tests/run_all.luau` (specs อยู่ `src/tests/*.spec.luau`)
@@ -253,6 +255,7 @@ MonsterService:GetAverageTickMs(): number
 | `StatsController` | ฟัง `Stats:Snapshot` → ตรวจด้วย `RemoteProtocol.DecodeSnapshot` → เก็บ snapshot ล่าสุด (payload เสีย = ignore) | `GetSnapshot(): Snapshot?` |
 | `MovementController` | ผูกปุ่ม/สถานะตัวละคร (LeftShift = Sprint, Q = นั่งย่อแบบกดสลับ, กดทิศเบิ้ล WW/SS/DD/AA ภายใน 0.3s = ส่ง DodgeIntent พร้อมทิศ enum เมื่ออยู่บนพื้น และเคลื่อนที่ด้วย `LinearVelocity` เฉพาะเมื่อได้รับ `Movement:DodgeApproved` พร้อมชนิดท่า `"Step"\|"Roll"` จาก Server, ไม่รับ dodge ซ้อนระหว่างรออนุมัติ/กำลังหลบ, เก็บ constraint และรีเซ็ตนั่งย่อเมื่อตาย/ลบตัวละคร/Stop) | `SetSprinting(sprinting: boolean)`, `SetCrouching(crouching: boolean)`, `ToggleCrouch()`, `RequestDodge(direction)`, `GetLastDodgeStyle()` |
 | `CombatController` | รับคลิกซ้าย (`MouseButton1`) เลือกมอนสเตอร์ที่คลิกหรือใกล้สุดในระยะ `Balance.Character.BASIC_ATTACK_RANGE` ส่ง `Combat:BasicAttackIntent` และฟัง `Combat:HitResult` แสดงตัวเลขดาเมจลอย (`BillboardGui` แยกสี ปกติ/คริ/MISS) | `FindNearestMonsterId()`, `RequestBasicAttack(targetId)` |
+| `InventoryController` | กด `I` หรือแตะปุ่มบนจอเพื่อเปิด/ปิดหน้าต่างกระเป๋าตัวละคร (ชื่อ จำนวน น้ำหนัก ช่อง) และแสดงข้อความสั้น ๆ จาก `Loot:Notice` | `Toggle()`, `SetOpen(isOpen)`, `GetSnapshot()` |
 
 > `MovementController` เพียงแจ้งความตั้งใจ — ผลจริง (Stamina ถูกหัก/ถูกปฏิเสธ) ให้อ่านจาก `StatsController:GetSnapshot()` · UI แถบ Stamina, WalkSpeed ตอน sprint, แรงผลัก/ท่า Dodge และ MobilitySkill ยังไม่ทำ
 
@@ -262,7 +265,7 @@ MonsterService:GetAverageTickMs(): number
 
 ### 3.1 กฎการประกาศ
 - Remote ทุกตัวต้องถูกสร้างจาก **ที่เดียว**: `src/shared/Net/Remotes.luau` (**implemented** — `Remotes.CreateAll()` เรียกโดย `RemoteService:Init`) — ห้ามสร้าง `RemoteEvent`/`RemoteFunction` ด้วยมือใน Studio หรือใน Service
-- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "BasicAttackIntent" | "HitResult" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
+- Remote อยู่ใต้ `ReplicatedStorage/Remotes` — Client/Server อ้างถึงด้วย `Remotes.Get(key)` (key: `"SprintIntent" | "CrouchIntent" | "DodgeIntent" | "DodgeApproved" | "BasicAttackIntent" | "HitResult" | "InventorySnapshot" | "LootNotice" | "StatsSnapshot"`) ไม่ใช้ชื่อ instance ตรง ๆ
 - ชื่อ Remote ใช้รูปแบบ `<Domain>:<Action>` เช่น `Movement:SprintIntent`, `Inventory:EquipItem`, `Marketplace:CreateListing`
 - Payload ต้องเป็น **flat table ที่ระบุ field ชัดเจน** ห้ามส่ง Object/Instance ข้าม remote
 
@@ -293,6 +296,8 @@ MonsterService:GetAverageTickMs(): number
 | `DodgeApproved` | `Movement:DodgeApproved` | RE | S→C | `{ v = 3, direction = "Forward" \| "Back" \| "Left" \| "Right", style = "Step" \| "Roll" }` | ส่งเฉพาะเมื่อ `ConsumeStamina("Dodge")` สำเร็จ · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeDodgeApproved` ก่อนเคลื่อนที่ด้วย `LinearVelocity` (`"Roll"` เมื่อนั่งย่อ, `"Step"` เมื่อยืน — payload เสีย = ignore) |
 | `BasicAttackIntent` | `Combat:BasicAttackIntent` | RE | C→S | `{ v = 5, targetId = string }` | capacity 4, refill 2/s | ตารางต้องมีแค่ `v`, `targetId` — `v == 5`, `targetId` เป็น string 1..64 ตัวอักษร · loaded · rate limit → `MonsterService:HandlePlayerBasicAttack` (ตรวจเป้ามีจริง, ยังไม่ตาย, ระยะ, คูลดาวน์) |
 | `HitResult` | `Combat:HitResult` | RE | S→C | `{ v = 5, attackerId, targetId, damage, crit, miss }` | broadcast เมื่อเกิดการโจมตี (`FireAllClients` ใน core v1) | Client ตรวจด้วย `RemoteProtocol.DecodeHitResult` ก่อนแสดงตัวเลขดาเมจลอย (payload เสีย = ignore) |
+| `InventorySnapshot` | `Inventory:Snapshot` | RE | S→C | `{ v = 5, items: { { uid, itemId, count } }, usedSlots, maxSlots, usedWeight, maxWeight }` | ส่งเมื่อโหลดเสร็จและเมื่อกระเป๋า/maxWeight เปลี่ยน · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeInventorySnapshot` (payload เสีย = ignore) |
+| `LootNotice` | `Loot:Notice` | RE | S→C | `{ v = 5, granted: { { itemId, count } }, rejected: { { itemId, count, reason } } }` | ส่งเมื่อฆ่ามอนแล้วมีของดรอป · `FireClient` เฉพาะเจ้าของ | Client ตรวจด้วย `RemoteProtocol.DecodeLootNotice` ก่อนแสดงข้อความสั้น ๆ (payload เสีย = ignore) |
 | `StatsSnapshot` | `Stats:Snapshot` | RE | S→C | `{ v = 5, level, exp, skillPoints, maxHp, maxMp, maxStamina, maxWeight, currentHp, currentMp, currentStamina, exhausted, sprinting, crouching, attacking, moveSpeed, ap, dp, accuracy, evasion, critScore, karma, healthLevel, breathLevel, strengthLevel }` | ส่งทุก 0.1 วิ (10 Hz) เฉพาะเมื่อค่าเปลี่ยน | Client ตรวจด้วย `RemoteProtocol.DecodeSnapshot` ก่อนเก็บ (payload เสีย = ignore) — `v`, ชนิดครบทุก field, ห้ามมี field เกิน |
 
 > client ส่งได้เฉพาะ intent — ไม่มีตัวเลขใด ๆ จาก client ใน payload เหล่านี้ · reject = ไม่ตอบกลับ + log ฝั่ง Server เท่านั้น

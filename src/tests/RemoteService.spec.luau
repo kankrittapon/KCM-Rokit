@@ -130,6 +130,8 @@ local function loadRemoteService()
 			DodgeApproved = "Movement:DodgeApproved",
 			BasicAttackIntent = "Combat:BasicAttackIntent",
 			HitResult = "Combat:HitResult",
+			InventorySnapshot = "Inventory:Snapshot",
+			LootNotice = "Loot:Notice",
 			StatsSnapshot = "Stats:Snapshot",
 		},
 		CreateAll = function()
@@ -143,6 +145,8 @@ local function loadRemoteService()
 						table.insert(hitResultPayloads, payload)
 					end,
 				},
+				InventorySnapshot = { FireClient = function() end },
+				LootNotice = { FireClient = function() end },
 				DodgeApproved = {
 					FireClient = function(_, player: any, payload: any)
 						table.insert(dodgeApprovedCalls, { player = player, payload = payload })

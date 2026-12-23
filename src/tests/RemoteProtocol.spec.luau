@@ -172,6 +172,27 @@ function suite.run()
 		extra = 1,
 	}) == nil)
 
+	-- InventorySnapshot & LootNotice: round-trip + reject payload เสีย
+	local invEnc = RemoteProtocol.EncodeInventorySnapshot({
+		items = { { uid = "u1", itemId = "monster_hide", count = 5 } },
+		usedSlots = 1,
+		maxSlots = 50,
+		usedWeight = 5,
+		maxWeight = 515,
+	})
+	local invDec = RemoteProtocol.DecodeInventorySnapshot(invEnc)
+	check(invDec ~= nil and invDec.usedSlots == 1 and #invDec.items == 1 and invDec.items[1].count == 5)
+	check(RemoteProtocol.DecodeInventorySnapshot({ v = v, items = "bad" }) == nil)
+
+	local lootEnc = RemoteProtocol.EncodeLootNotice({
+		granted = { { itemId = "monster_hide", count = 1 } },
+		rejected = { { itemId = "sharp_fang", count = 1, reason = "inventory_full" } },
+	})
+	local lootDec = RemoteProtocol.DecodeLootNotice(lootEnc)
+	check(lootDec ~= nil and #lootDec.granted == 1 and #lootDec.rejected == 1)
+	check(lootDec.rejected[1].reason == "inventory_full")
+	check(RemoteProtocol.DecodeLootNotice({ v = v, granted = {}, rejected = "bad" }) == nil)
+
 	-- Encode / Decode snapshot
 	local snapshot = makeSnapshot()
 	local encoded = RemoteProtocol.EncodeSnapshot(snapshot)

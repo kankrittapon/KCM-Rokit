@@ -184,6 +184,13 @@ function StatsService:_recalculate(state: RuntimeState, now: number?)
 	state.stamina.max = newDerived.maxStamina
 	state.stamina.current = math.clamp(state.stamina.current + staminaDelta, 0, newDerived.maxStamina)
 	self:_syncHealth(state)
+
+	if newDerived.maxWeight ~= oldDerived.maxWeight then
+		local ok, invService = pcall(ServiceRegistry.get, "InventoryService")
+		if ok and invService ~= nil then
+			invService:SyncPlayer(state.player)
+		end
+	end
 end
 
 function StatsService:_syncHealth(state: RuntimeState)

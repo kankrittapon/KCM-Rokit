@@ -24,6 +24,7 @@ local PlayerService = {
 
 local dataService: any = nil
 local statsService: any = nil
+local inventoryService: any = nil
 local addedConnection: RBXScriptConnection? = nil
 local removingConnection: RBXScriptConnection? = nil
 local loadedPlayers: { [Player]: boolean } = {}
@@ -33,6 +34,7 @@ local leavingPlayers: { [Player]: boolean } = {}
 function PlayerService:Init()
 	dataService = ServiceRegistry.get("DataService")
 	statsService = ServiceRegistry.get("StatsService")
+	inventoryService = ServiceRegistry.get("InventoryService")
 end
 
 function PlayerService:Start()
@@ -101,6 +103,7 @@ function PlayerService:_onPlayerAdded(player: Player)
 	loadingPlayers[player] = nil
 	statsService:AttachPlayer(player, data)
 	loadedPlayers[player] = true
+	inventoryService:SyncPlayer(player)
 	log.info("player loaded", { userId = player.UserId, level = data.level })
 end
 

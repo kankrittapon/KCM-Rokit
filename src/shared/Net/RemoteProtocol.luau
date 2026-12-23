@@ -54,6 +54,36 @@ export type HitResultData = {
 	miss: boolean,
 }
 
+export type InventoryItemPayload = {
+	uid: string,
+	itemId: string,
+	count: number,
+}
+
+export type InventorySnapshotData = {
+	items: { InventoryItemPayload },
+	usedSlots: number,
+	maxSlots: number,
+	usedWeight: number,
+	maxWeight: number,
+}
+
+export type LootGrantedPayload = {
+	itemId: string,
+	count: number,
+}
+
+export type LootRejectedPayload = {
+	itemId: string,
+	count: number,
+	reason: string,
+}
+
+export type LootNoticeData = {
+	granted: { LootGrantedPayload },
+	rejected: { LootRejectedPayload },
+}
+
 export type Snapshot = {
 	level: number,
 	exp: number,
@@ -114,6 +144,15 @@ local CROUCH_KEYS = { v = true, crouching = true }
 local DODGE_KEYS = { v = true, direction = true }
 local BASIC_ATTACK_KEYS = { v = true, targetId = true }
 local HIT_RESULT_KEYS = { v = true, attackerId = true, targetId = true, damage = true, crit = true, miss = true }
+local INVENTORY_SNAPSHOT_KEYS = {
+	v = true,
+	items = true,
+	usedSlots = true,
+	maxSlots = true,
+	usedWeight = true,
+	maxWeight = true,
+}
+local LOOT_NOTICE_KEYS = { v = true, granted = true, rejected = true }
 local MAX_TARGET_ID_LENGTH = 64
 local DODGE_APPROVED_KEYS = { v = true, direction = true, style = true }
 local DODGE_STYLES: { [string]: boolean } = {
@@ -342,6 +381,151 @@ function RemoteProtocol.DecodeHitResult(payload: any): HitResultData?
 		damage = payload.damage,
 		crit = payload.crit,
 		miss = payload.miss,
+	}
+end
+
+-- Server: ห่อข้อมูลกระเป๋าตัวละครเป็น payload Inventory:Snapshot
+function RemoteProtocol.EncodeInventorySnapshot(data: InventorySnapshotData): { [string]: any }
+	assert(type(data.items) == "table", "RemoteProtocol.EncodeInventorySnapshot: invalid items")
+	assert(
+		type(data.usedSlots) == "number" and data.usedSlots >= 0,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid usedSlots"
+	)
+	assert(
+		type(data.maxSlots) == "number" and data.maxSlots >= 1,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid maxSlots"
+	)
+	assert(
+		type(data.usedWeight) == "number" and data.usedWeight >= 0,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid usedWeight"
+	)
+	assert(
+		type(data.maxWeight) == "number" and data.maxWeight >= 1,
+		"RemoteProtocol.EncodeInventorySnapshot: invalid maxWeight"
+	)
+
+	local itemsCopy: { InventoryItemPayload } = {}
+	for _, item in data.items do
+		table.insert(itemsCopy, {
+			uid = item.uid,
+			itemId = item.itemId,
+			count = item.count,
+		})
+	end
+
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		items = itemsCopy,
+		usedSlots = data.usedSlots,
+		maxSlots = data.maxSlots,
+		usedWeight = data.usedWeight,
+		maxWeight = data.maxWeight,
+	}
+end
+
+-- Client: ตรวจ payload Inventory:Snapshot — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeInventorySnapshot(payload: any): InventorySnapshotData?
+	if type(payload) ~= "table" or not hasOnlyKeys(payload, INVENTORY_SNAPSHOT_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if
+		type(payload.items) ~= "table"
+		or type(payload.usedSlots) ~= "number"
+		or type(payload.maxSlots) ~= "number"
+		or type(payload.usedWeight) ~= "number"
+		or type(payload.maxWeight) ~= "number"
+	then
+		return nil
+	end
+
+	local items: { InventoryItemPayload } = {}
+	for _, entry in ipairs(payload.items) do
+		if
+			type(entry) ~= "table"
+			or type(entry.uid) ~= "string"
+			or type(entry.itemId) ~= "string"
+			or type(entry.count) ~= "number"
+			or entry.count < 1
+			or entry.count % 1 ~= 0
+		then
+			return nil
+		end
+		table.insert(items, {
+			uid = entry.uid,
+			itemId = entry.itemId,
+			count = entry.count,
+		})
+	end
+
+	return {
+		items = items,
+		usedSlots = payload.usedSlots,
+		maxSlots = payload.maxSlots,
+		usedWeight = payload.usedWeight,
+		maxWeight = payload.maxWeight,
+	}
+end
+
+-- Server: ห่อแจ้งเตือนผลดรอปเป็น payload Loot:Notice
+function RemoteProtocol.EncodeLootNotice(data: LootNoticeData): { [string]: any }
+	assert(type(data.granted) == "table", "RemoteProtocol.EncodeLootNotice: invalid granted")
+	assert(type(data.rejected) == "table", "RemoteProtocol.EncodeLootNotice: invalid rejected")
+
+	local grantedCopy: { LootGrantedPayload } = {}
+	for _, entry in data.granted do
+		table.insert(grantedCopy, { itemId = entry.itemId, count = entry.count })
+	end
+	local rejectedCopy: { LootRejectedPayload } = {}
+	for _, entry in data.rejected do
+		table.insert(rejectedCopy, { itemId = entry.itemId, count = entry.count, reason = entry.reason })
+	end
+
+	return {
+		v = RemoteProtocol.PAYLOAD_VERSION,
+		granted = grantedCopy,
+		rejected = rejectedCopy,
+	}
+end
+
+-- Client: ตรวจ payload Loot:Notice — คืน nil ถ้าไม่ผ่าน
+function RemoteProtocol.DecodeLootNotice(payload: any): LootNoticeData?
+	if type(payload) ~= "table" or not hasOnlyKeys(payload, LOOT_NOTICE_KEYS) then
+		return nil
+	end
+	if payload.v ~= RemoteProtocol.PAYLOAD_VERSION then
+		return nil
+	end
+	if type(payload.granted) ~= "table" or type(payload.rejected) ~= "table" then
+		return nil
+	end
+
+	local granted: { LootGrantedPayload } = {}
+	for _, entry in ipairs(payload.granted) do
+		if type(entry) ~= "table" or type(entry.itemId) ~= "string" or type(entry.count) ~= "number" then
+			return nil
+		end
+		table.insert(granted, { itemId = entry.itemId, count = entry.count })
+	end
+
+	local rejected: { LootRejectedPayload } = {}
+	for _, entry in ipairs(payload.rejected) do
+		if
+			type(entry) ~= "table"
+			or type(entry.itemId) ~= "string"
+			or type(entry.count) ~= "number"
+			or type(entry.reason) ~= "string"
+		then
+			return nil
+		end
+		table.insert(rejected, { itemId = entry.itemId, count = entry.count, reason = entry.reason })
+	end
+
+	return {
+		granted = granted,
+		rejected = rejected,
 	}
 end
 

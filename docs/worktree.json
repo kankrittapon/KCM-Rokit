@@ -264,22 +264,43 @@
       "size": "minor"
     },
     {
+      "id": "character_inventory",
+      "category": "items_economy",
+      "name": "กระเป๋าตัวละคร",
+      "summary": "กระเป๋าประจำตัวละคร 50 ช่อง พร้อมจำกัดน้ำหนักตามค่า maxWeight แสดงผลและแจ้งเตือนผลดรอปได้ทั้งคอมและมือถือ",
+      "status": "done",
+      "requires": ["data_persistence", "stats_progression"],
+      "size": "major",
+      "source": [
+        "src/server/Services/InventoryService.luau",
+        "src/server/Services/EconomyService.luau",
+        "src/shared/Config/Items.luau",
+        "src/shared/Util/InventoryModel.luau",
+        "src/client/Controllers/InventoryController.luau"
+      ]
+    },
+    {
       "id": "inventory_storage",
       "category": "items_economy",
-      "name": "ระบบกระเป๋าและคลัง 4 ประเภท",
-      "summary": "กระเป๋าตัวละคร คลังประจำเมือง กระเป๋าตระกูล และกระเป๋าตีบวก พร้อมระบบจำกัดช่องและน้ำหนัก",
+      "name": "คลังเมือง ตระกูล และกระเป๋าตีบวก",
+      "summary": "คลังประจำเมืองที่ใช้ร่วมกันทุกตัวละคร กระเป๋าตระกูล กระเป๋าตีบวกไม่จำกัดช่อง และการย้าย/ซื้อช่องเพิ่ม",
       "status": "planned",
-      "requires": ["data_persistence", "stats_progression"],
+      "requires": ["character_inventory"],
       "size": "major"
     },
     {
       "id": "loot_drops",
       "category": "items_economy",
       "name": "ระบบดรอปไอเทม",
-      "summary": "ตารางดรอปไอเทมจากมอนสเตอร์ทั่วไปและมินิบอส พร้อมโอกาสได้ของหายาก",
-      "status": "planned",
-      "requires": ["inventory_storage", "monster_ai_spawn"],
-      "size": "major"
+      "summary": "สุ่มดรอปไอเทมจากมอนสเตอร์และมินิบอสฝั่งเซิร์ฟเวอร์แล้วส่งเข้ากระเป๋าผู้ตีครั้งสุดท้าย พร้อมบันทึกธุรกรรม",
+      "status": "done",
+      "requires": ["character_inventory", "monster_ai_spawn"],
+      "size": "major",
+      "source": [
+        "src/server/Services/LootService.luau",
+        "src/shared/Util/LootTable.luau",
+        "src/shared/Config/Items.luau"
+      ]
     },
     {
       "id": "equipment_gear",

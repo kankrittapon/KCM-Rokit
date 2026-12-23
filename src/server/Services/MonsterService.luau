@@ -67,6 +67,7 @@ local MonsterService = {
 
 local statsService: any = nil
 local combatService: any = nil
+local lootService: any = nil
 local remoteService: any = nil
 local monstersFolder: Folder? = nil
 local templates: { [string]: Model } = {}
@@ -212,6 +213,7 @@ function MonsterService:Start()
 	end
 
 	remoteService = ServiceRegistry.get("RemoteService")
+	lootService = ServiceRegistry.get("LootService")
 	self:_spawnConfiguredZones()
 
 	removingConn = Players.PlayerRemoving:Connect(function(player: Player)
@@ -633,6 +635,9 @@ function MonsterService:ApplyPlayerAttack(
 
 			-- ให้ EXP แก่ผู้เล่นที่ตีครั้งสุดท้าย (killing blow) — เรียบง่ายและชัดเจนสำหรับ core v1
 			statsService:AddExp(player, record.expReward)
+			if lootService ~= nil then
+				lootService:GrantMonsterLoot(player, record.archetype)
+			end
 			log.info("monster killed", {
 				userId = player.UserId,
 				monsterId = record.id,

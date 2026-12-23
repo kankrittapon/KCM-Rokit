@@ -46,6 +46,8 @@
 
 ## Economy / Loot
 
-- ตารางดรอปไอเทม (Common / Rare / Mini-Boss) และระบบ Pity / Fail Stack ([BALANCE.md §4](BALANCE.md))
-- ระบบคลังและกระเป๋า 4 ประเภท (Town / Character / Family / Enchant) พร้อมช่องและน้ำหนัก ([BALANCE.md §6](BALANCE.md))
-- ระบบเงินตรา `EconomyService`, Ledger และตลาดกลาง `MarketplaceService` แบบ Escrow ([BALANCE.md §5](BALANCE.md))
+- ปรับจูนตารางดรอปไอเทมจริง (Common / Rare / Mini-Boss) และระบบ Pity / Fail Stack ([BALANCE.md §4](BALANCE.md))
+- ของตกพื้น (World Drop) และระบบแบ่งดรอปปาร์ตี้ (ปัจจุบันของเข้ากระเป๋าผู้ตีครั้งสุดท้ายทันที และถ้ากระเป๋าเต็มของชิ้นนั้นจะหายไป)
+- คำสั่งจัดการไอเทมในกระเป๋า: ใช้ / ย้าย / ทิ้ง / ขายไอเทม และ drag-and-drop (ปัจจุบันยังไม่มีทางเอาของออกจากกระเป๋า)
+- คลังเมือง (Town Storage), กระเป๋าตระกูล (Family Inventory), กระเป๋าตีบวก (Enchant Inventory) และการซื้อช่อง/น้ำหนักเพิ่ม ([BALANCE.md §6](BALANCE.md))
+- ระบบเงินตรา (gold), ราคาขาย NPC และตลาดกลาง `MarketplaceService` แบบ Escrow ([BALANCE.md §5](BALANCE.md))

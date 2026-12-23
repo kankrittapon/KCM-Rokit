@@ -242,6 +242,24 @@ function RemoteService:BroadcastHitResult(data: RemoteProtocol.HitResultData)
 	map.HitResult:FireAllClients(RemoteProtocol.EncodeHitResult(data))
 end
 
+-- ส่งข้อมูลกระเป๋าตัวละครเฉพาะเจ้าของ (ตอนโหลดเสร็จและเมื่อเปลี่ยน)
+function RemoteService:SendInventorySnapshot(player: Player, data: RemoteProtocol.InventorySnapshotData)
+	local map = remotes
+	if map == nil then
+		return
+	end
+	map.InventorySnapshot:FireClient(player, RemoteProtocol.EncodeInventorySnapshot(data))
+end
+
+-- ส่งแจ้งเตือนผลดรอป (ได้ของ / กระเป๋าเต็ม) เฉพาะเจ้าของ
+function RemoteService:SendLootNotice(player: Player, data: RemoteProtocol.LootNoticeData)
+	local map = remotes
+	if map == nil then
+		return
+	end
+	map.LootNotice:FireClient(player, RemoteProtocol.EncodeLootNotice(data))
+end
+
 -- ส่ง snapshot เฉพาะเมื่อค่าเปลี่ยน — tick 10 Hz จึงไม่เกิน 10 ครั้ง/วินาที
 function RemoteService:_broadcastSnapshots()
 	local map = remotes :: Remotes.RemoteMap
