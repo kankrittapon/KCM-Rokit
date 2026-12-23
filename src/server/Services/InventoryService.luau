@@ -231,6 +231,65 @@ function InventoryService:AddItem(player: Player, itemId: string, count: number,
 	return true, nil
 end
 
+local function reviveStacks(profile: any): (number, { number })
+	local indices = {}
+	local total = 0
+	if profile ~= nil and type(profile.inventory) == "table" then
+		local counts = InventoryModel.CountUids(profile)
+		local stone = ItemsConfig.DEFINITIONS.revive_stone
+		for index, entry in ipairs(profile.inventory :: { any }) do
+			if
+				InventoryModel.IsValidEntry(entry)
+				and entry.itemId == stone.id
+				and #entry.uid <= 64
+				and entry.count <= stone.maxStack
+				and counts[entry.uid] == 1
+			then
+				total += entry.count
+				table.insert(indices, index)
+			end
+		end
+	end
+	return total, indices
+end
+
+function InventoryService:CountReviveItems(player: Player): number
+	local total = reviveStacks(dataService:GetProfile(player))
+	return total
+end
+
+-- เฉพาะ RespawnService หลังตรวจการตาย ใช้ payment เดิมต่อการตายหนึ่งครั้ง ไม่มี Remote ให้เรียกตรง
+function InventoryService:ConsumeReviveItem(player: Player, payment: { paid: boolean }): boolean
+	if payment.paid then
+		return false
+	end
+	local profile = dataService:GetProfile(player)
+	local total, indices = reviveStacks(profile)
+	local remaining = ItemsConfig.REVIVE_ITEM_COUNT
+	if total < remaining then
+		return false
+	end
+
+	payment.paid = true
+	for i = #indices, 1, -1 do
+		local index = indices[i]
+		local entry = profile.inventory[index]
+		local used = math.min(remaining, entry.count)
+		entry.count -= used
+		if entry.count == 0 then
+			table.remove(profile.inventory, index)
+		end
+		economyService:RecordReviveItem(player.UserId, entry.itemId, entry.uid, used)
+		remaining -= used
+		if remaining == 0 then
+			break
+		end
+	end
+	dataService:MarkDirty(player)
+	self:SyncPlayer(player)
+	return true
+end
+
 function InventoryService:MoveItem(
 	player: Player,
 	uid: string,

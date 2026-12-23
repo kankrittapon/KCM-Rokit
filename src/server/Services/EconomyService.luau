@@ -183,6 +183,22 @@ function EconomyService:RecordStackTransfer(
 	return record
 end
 
+function EconomyService:RecordReviveItem(actorId: number, itemId: string, itemUid: string, amount: number)
+	validateCommon(actorId, "DeathPointRevive", itemId, itemUid, amount)
+	local record: ItemTransaction = {
+		id = HttpService:GenerateGUID(false),
+		type = "DeathPointRevive",
+		actorId = actorId,
+		itemId = itemId,
+		itemUid = itemUid,
+		amount = -amount,
+		fromBag = "personal",
+		ts = os.time(),
+	}
+	log.info("transaction", record)
+	return record
+end
+
 function EconomyService:RecordItemDiscard(
 	actorId: number,
 	itemId: string,

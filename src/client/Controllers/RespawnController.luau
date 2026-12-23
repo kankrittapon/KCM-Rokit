@@ -16,6 +16,7 @@ local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemotePr
 
 local GUI_NAME = "RespawnGui"
 local COUNTDOWN_STEP_SECONDS = 0.2
+local SUBMIT_COOLDOWN_SECONDS = 1 -- server อาจปฏิเสธเงียบ ๆ เช่น rate limit
 
 local COLOR_ENABLED_BG = Color3.fromRGB(46, 86, 130)
 local COLOR_ENABLED_TEXT = Color3.fromRGB(245, 248, 255)
@@ -30,13 +31,14 @@ local started = false
 local connections: { RBXScriptConnection } = {}
 local guiRoot: ScreenGui? = nil
 local modalFrame: Frame? = nil
+local titleLabel: TextLabel? = nil
 local autoLabel: TextLabel? = nil
 local buttons: { [RemoteProtocol.RespawnChoice]: TextButton } = {}
 local chooseRemote: RemoteEvent? = nil
 
 local activeOptions: RemoteProtocol.RespawnOptionsData? = nil
 local receivedAt = 0
-local submitted = false
+local submittedUntil = 0
 local loopToken = 0
 
 local function formatDeathReason(reason: string): string
@@ -61,6 +63,7 @@ local function updateUi()
 	end
 
 	local elapsed = math.max(0, os.clock() - receivedAt)
+	local submitted = os.clock() < submittedUntil
 	local autoRem = math.max(0, math.ceil(options.autoTimeout - elapsed))
 	if autoLabel ~= nil then
 		autoLabel.Text = if submitted
@@ -73,37 +76,29 @@ local function updateUi()
 
 	local deathBtn = buttons.DeathPoint
 	if deathBtn ~= nil then
-		if not options.deathPointAvailable then
-			styleButton(
-				deathBtn,
-				false,
-				string.format(
-					"เกิดจุดที่ตาย\n(%s)",
-					formatDeathReason(options.deathPointReason)
-				)
+		local rem = math.max(0, math.ceil(options.deathPointWait - elapsed))
+		local heading = "เกิดจุดที่ตาย"
+		local detail = "พร้อมใช้งาน"
+		if options.reviveItemRequired > 0 then
+			detail = string.format(
+				"ใช้%s %d (มี %d) · ได้ EXP คืน",
+				options.reviveItemName,
+				options.reviveItemRequired,
+				options.reviveItemOwned
 			)
-		else
-			local rem = math.max(0, math.ceil(options.deathPointWait - elapsed))
-			if submitted then
-				styleButton(
-					deathBtn,
-					false,
-					"เกิดจุดที่ตาย\n(กำลังดำเนินการ...)"
-				)
-			elseif rem > 0 then
-				styleButton(
-					deathBtn,
-					false,
-					string.format("เกิดจุดที่ตาย\n(รออีก %d วิ)", rem)
-				)
-			else
-				styleButton(
-					deathBtn,
-					true,
-					"เกิดจุดที่ตาย\n(พร้อมใช้งาน)"
-				)
-			end
 		end
+		if not options.deathPointAvailable then
+			if options.deathPointReason == "no_revive_item" then
+				heading ..= " · หินไม่พอในกระเป๋าส่วนตัว"
+			else
+				detail = formatDeathReason(options.deathPointReason)
+			end
+		elseif submitted then
+			heading ..= " · กำลังดำเนินการ..."
+		elseif rem > 0 then
+			heading ..= string.format(" · รออีก %d วิ", rem)
+		end
+		styleButton(deathBtn, options.deathPointAvailable and not submitted and rem == 0, heading .. "\n" .. detail)
 	end
 
 	local safeBtn = buttons.SafeZone
@@ -171,7 +166,7 @@ end
 local function hideModal()
 	loopToken += 1
 	activeOptions = nil
-	submitted = false
+	submittedUntil = 0
 	if modalFrame ~= nil then
 		modalFrame.Visible = false
 	end
@@ -179,7 +174,7 @@ end
 
 local function sendChoice(choice: RemoteProtocol.RespawnChoice)
 	local options = activeOptions
-	if options == nil or submitted or chooseRemote == nil then
+	if options == nil or os.clock() < submittedUntil or chooseRemote == nil then
 		return
 	end
 
@@ -198,7 +193,7 @@ local function sendChoice(choice: RemoteProtocol.RespawnChoice)
 		end
 	end
 
-	submitted = true
+	submittedUntil = os.clock() + SUBMIT_COOLDOWN_SECONDS
 	updateUi()
 	chooseRemote:FireServer(RemoteProtocol.BuildRespawnChooseIntent(choice))
 end
@@ -206,7 +201,13 @@ end
 local function showModal(options: RemoteProtocol.RespawnOptionsData)
 	activeOptions = options
 	receivedAt = os.clock()
-	submitted = false
+	submittedUntil = 0
+
+	if titleLabel ~= nil then
+		titleLabel.Text = if options.reviveItemRequired > 0
+			then string.format("คุณเสียชีวิต · เสีย EXP %d", options.expLost)
+			else "คุณเสียชีวิต — เลือกจุดเกิดใหม่"
+	end
 
 	if modalFrame ~= nil then
 		modalFrame.Visible = true
@@ -237,6 +238,12 @@ local function createChoiceButton(
 	btn.Font = Enum.Font.SourceSansBold
 	btn.TextSize = 16
 	btn.TextWrapped = true
+	if choice == "DeathPoint" then
+		btn.TextScaled = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = 16
+		limit.Parent = btn
+	end
 	btn.BackgroundColor3 = COLOR_DISABLED_BG
 	btn.TextColor3 = COLOR_DISABLED_TEXT
 	btn.Parent = parent
@@ -318,7 +325,7 @@ local function buildGui()
 	title.TextColor3 = Color3.fromRGB(245, 110, 110)
 	title.Font = Enum.Font.SourceSansBold
 	title.TextSize = 21
-	title.Text = "คุณเสียชีวิต — เลือกจุดเกิดใหม่"
+	title.Text = ""
 	title.Parent = panel
 
 	local autoText = Instance.new("TextLabel")
@@ -338,13 +345,14 @@ local function buildGui()
 
 	guiRoot = screenGui
 	modalFrame = panel
+	titleLabel = title
 	autoLabel = autoText
 end
 
 function RespawnController:Init()
 	started = false
 	activeOptions = nil
-	submitted = false
+	submittedUntil = 0
 	loopToken = 0
 end
 
@@ -392,6 +400,7 @@ function RespawnController:Stop()
 		guiRoot = nil
 	end
 	modalFrame = nil
+	titleLabel = nil
 	autoLabel = nil
 	chooseRemote = nil
 end

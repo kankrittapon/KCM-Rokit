@@ -162,6 +162,7 @@ local Balance = {
 	FIRST_CITY_MAX_LEVEL = FIRST_CITY_MAX_LEVEL,
 	expFromMonster = expFromMonster,
 	expToNext = expToNext,
+	DEATH_EXP_LOSS_RATE = 0.01, -- PLACEHOLDER (docs/BALANCE.md §10)
 
 	Stats = {
 		PRIMARY = {

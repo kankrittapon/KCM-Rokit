@@ -305,6 +305,9 @@ function suite.run()
 			and normalTable[3].itemId == "enchant_stone"
 			and normalTable[3].chance == 0.03
 			and normalTable[3].count == 1
+			and normalTable[4].itemId == "revive_stone"
+			and normalTable[4].chance == 0.02
+			and normalTable[4].count == 1
 	)
 	local rolls = { 0.50, 0.30, 0.50 }
 	local idx = 0

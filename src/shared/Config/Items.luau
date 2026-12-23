@@ -33,12 +33,14 @@ local NORMAL_DROPS: { LootEntry } = {
 	{ itemId = "monster_hide", chance = 0.60, count = 1 },
 	{ itemId = "sharp_fang", chance = 0.05, count = 1 },
 	{ itemId = "enchant_stone", chance = 0.03, count = 1 },
+	{ itemId = "revive_stone", chance = 0.02, count = 1 },
 }
 
 local Items = {
 	CHARACTER_INVENTORY_SLOTS = 50,
 	FAMILY_INVENTORY_SLOTS = 50, -- PLACEHOLDER
 	FAMILY_INVENTORY_MAX_WEIGHT = 500, -- PLACEHOLDER (LT)
+	REVIVE_ITEM_COUNT = 1, -- PLACEHOLDER ต่อการเกิดจุดที่ตาย
 
 	DEFINITIONS = {
 		monster_hide = {
@@ -70,6 +72,14 @@ local Items = {
 			name = "หินตีบวก",
 			rarity = "Rare",
 			category = "Enchant",
+			weight = 1,
+			maxStack = 100,
+		},
+		revive_stone = {
+			id = "revive_stone",
+			name = "หินคืนชีพ",
+			rarity = "Rare",
+			category = "Material",
 			weight = 1,
 			maxStack = 100,
 		},
