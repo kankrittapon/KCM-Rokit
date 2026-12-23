@@ -101,7 +101,8 @@ local function loadInventoryServiceHarness(maxWeight: number)
 			itemUid: string,
 			amount: number,
 			fromBag: string,
-			toBag: string
+			toBag: string,
+			destGrants: { { uid: string, count: number } }
 		)
 			table.insert(transactions, {
 				actorId = actorId,
@@ -111,6 +112,7 @@ local function loadInventoryServiceHarness(maxWeight: number)
 				amount = amount,
 				fromBag = fromBag,
 				toBag = toBag,
+				destGrants = destGrants,
 			})
 		end,
 		RecordItemDiscard = function(
@@ -318,6 +320,12 @@ function suite.run()
 	check(hMerge.profile.family[1].count == 100 and hMerge.profile.family[2].count == 1)
 	local lastTx = hMerge.transactions[#hMerge.transactions]
 	check(lastTx.type == "InventoryMove" and lastTx.fromBag == "personal" and lastTx.toBag == "family")
+	check(lastTx.itemUid == "per-2" and lastTx.amount == 2)
+	-- 99+2 ต้องบันทึกปลายทางจริง 2 กอง (กองเดิม fam-99 +1 และกองใหม่ +1) ผลรวมเท่าจำนวนที่ย้าย
+	check(lastTx.destGrants ~= nil and #lastTx.destGrants == 2)
+	check(lastTx.destGrants[1].uid == "fam-99" and lastTx.destGrants[1].count == 1)
+	check(lastTx.destGrants[2].uid == hMerge.profile.family[2].uid and lastTx.destGrants[2].count == 1)
+	check(lastTx.destGrants[1].count + lastTx.destGrants[2].count == lastTx.amount)
 
 	-- ส่งซ้ำ uid เดิม → ปฏิเสธ not_found ไม่ dupe
 	local txCountBefore = #hMerge.transactions
@@ -326,11 +334,15 @@ function suite.run()
 	check(totalCountAcross(hMerge.profile, "monster_hide") == beforeTotal)
 	check(#hMerge.transactions == txCountBefore, "failed move must not log transaction")
 
-	-- ย้ายกลับ family → personal
+	-- ย้ายกลับ family → personal (เปิดช่องใหม่ 1 กอง: destGrants มี 1 กองพร้อม uid ใหม่ฝั่ง personal)
 	local backUid = hMerge.profile.family[2].uid
 	local okBack = hMerge.service:MoveItem(player, backUid, "family", "personal")
 	check(okBack and totalCountAcross(hMerge.profile, "monster_hide") == beforeTotal)
 	check(#hMerge.profile.inventory == 1 and hMerge.profile.inventory[1].count == 1)
+	local backTx = hMerge.transactions[#hMerge.transactions]
+	check(backTx.type == "InventoryMove" and backTx.itemUid == backUid and backTx.amount == 1)
+	check(backTx.destGrants ~= nil and #backTx.destGrants == 1)
+	check(backTx.destGrants[1].uid == hMerge.profile.inventory[1].uid and backTx.destGrants[1].count == 1)
 
 	-- 8) ปลายทางเต็ม (น้ำหนักเกิน & ช่องเต็ม) → ของอยู่ครบไม่หายไม่ซ้ำ ไม่มี transaction
 	local hFull = loadInventoryServiceHarness(10) -- personal maxWeight = 10 LT

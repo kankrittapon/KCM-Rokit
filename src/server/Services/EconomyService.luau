@@ -13,6 +13,11 @@ local Logger = require(Core:WaitForChild("Logger") :: ModuleScript)
 
 local log = Logger.scope("EconomyService")
 
+export type DestGrant = {
+	uid: string,
+	count: number,
+}
+
 export type ItemTransaction = {
 	id: string,
 	type: string,
@@ -22,6 +27,7 @@ export type ItemTransaction = {
 	amount: number,
 	fromBag: string?,
 	toBag: string?,
+	destGrants: { DestGrant }?,
 	ts: number,
 }
 
@@ -77,11 +83,29 @@ function EconomyService:RecordItemMove(
 	itemUid: string,
 	amount: number,
 	fromBag: string,
-	toBag: string
+	toBag: string,
+	destGrants: { DestGrant }
 ): ItemTransaction
 	validateCommon(actorId, "InventoryMove", itemId, itemUid, amount)
 	assert(type(fromBag) == "string" and #fromBag > 0, "EconomyService.RecordItemMove: invalid fromBag")
 	assert(type(toBag) == "string" and #toBag > 0, "EconomyService.RecordItemMove: invalid toBag")
+	assert(type(destGrants) == "table" and #destGrants > 0, "EconomyService.RecordItemMove: invalid destGrants")
+
+	local grantsCopy: { DestGrant } = {}
+	local totalMoved = 0
+	for _, grant in ipairs(destGrants) do
+		assert(
+			type(grant) == "table" and type(grant.uid) == "string" and #grant.uid > 0,
+			"EconomyService.RecordItemMove: invalid grant uid"
+		)
+		assert(
+			type(grant.count) == "number" and grant.count >= 1 and grant.count % 1 == 0 and grant.count ~= math.huge,
+			"EconomyService.RecordItemMove: invalid grant count"
+		)
+		totalMoved += grant.count
+		table.insert(grantsCopy, { uid = grant.uid, count = grant.count })
+	end
+	assert(totalMoved == amount, "EconomyService.RecordItemMove: destGrants sum must equal amount")
 
 	local record: ItemTransaction = {
 		id = HttpService:GenerateGUID(false),
@@ -92,6 +116,7 @@ function EconomyService:RecordItemMove(
 		amount = amount,
 		fromBag = fromBag,
 		toBag = toBag,
+		destGrants = grantsCopy,
 		ts = os.time(),
 	}
 

@@ -127,7 +127,7 @@ local EnumStub = {
 	TextXAlignment = { Left = "Left", Right = "Right" },
 	AutomaticSize = { Y = "Y" },
 	SortOrder = { LayoutOrder = "LayoutOrder" },
-	FillDirection = { Horizontal = "Horizontal" },
+	FillDirection = { Horizontal = "Horizontal", Vertical = "Vertical" },
 }
 
 local function loadInventoryController()
@@ -376,13 +376,30 @@ local function run()
 	local slot1Before = findChild(grid, "Slot_1")
 	check(slot1Before ~= nil and slot1Before.LayoutOrder == 1)
 
-	-- เลือก u1 แล้วกดทิ้งครั้งแรก (เข้าโหมดยืนยัน ยังไม่ยิง Remote)
+	-- เลือก u1 แล้วกดทิ้งครั้งแรก (เข้าโหมดยืนยัน ยังไม่ยิง Remote, ปุ่มยกเลิกมาอยู่ตำแหน่งปุ่มทิ้งเดิม)
 	ctrl:SelectUid("u1")
 	check(ctrl:GetSelectedUid() == "u1" and not ctrl:IsConfirmingDiscard())
+	local detailPanel = findChild(panel, "DetailPanel")
+	local detailInfo = findChild(detailPanel, "DetailInfo")
+	local actionBar = findChild(detailPanel, "ActionBar")
+	local discardBtn = findChild(actionBar, "DiscardButton")
+	local confirmBtn = findChild(actionBar, "ConfirmDiscardButton")
+	local cancelBtn = findChild(actionBar, "CancelDiscardButton")
+	local origDiscardOrder = discardBtn.LayoutOrder
+
 	ctrl:RequestDiscardSelected()
 	check(ctrl:IsConfirmingDiscard() and #ctx.discardPayloads == 0)
+	check(cancelBtn.Visible and confirmBtn.Visible and not discardBtn.Visible)
+	check(cancelBtn.LayoutOrder == origDiscardOrder, "cancel button must replace original discard slot")
+	check(confirmBtn.LayoutOrder ~= origDiscardOrder, "confirm button must not occupy original discard slot")
+	check(string.find(detailInfo.Text, "หนังมอนสเตอร์", 1, true) ~= nil)
+	check(string.find(detailInfo.Text, "x10", 1, true) ~= nil)
 
-	-- snapshot ใหม่ที่ u1 ยังอยู่: ต้องจำการเลือกไว้ และ reuse slot widget เดิม
+	-- แตะปุ่มทิ้งรัวครั้งที่ 2 (RequestDiscardSelected ซ้ำ) ต้องยังไม่ทิ้งของ!
+	ctrl:RequestDiscardSelected()
+	check(#ctx.discardPayloads == 0, "double-tap on discard must not immediately discard")
+
+	-- snapshot ใหม่ที่จำนวน u1 เปลี่ยน (10 → 12): ต้องยกเลิกการยืนยันอัตโนมัติ (แต่ยังเลือก u1 และ reuse slot pool เดิม)
 	ctx.snapshotSignal:Fire(
 		makeSnap(
 			{ { uid = "u1", itemId = "monster_hide", count = 12 }, { uid = "u2", itemId = "sharp_fang", count = 1 } },
@@ -391,10 +408,12 @@ local function run()
 			12345
 		)
 	)
-	check(ctrl:GetSelectedUid() == "u1" and ctrl:IsConfirmingDiscard())
+	check(ctrl:GetSelectedUid() == "u1" and not ctrl:IsConfirmingDiscard(), "count change must cancel discard confirm")
 	check(findChild(grid, "Slot_1") == slot1Before, "slot pool must be reused across snapshots")
 
-	-- snapshot ใหม่ที่ u1 หายไปแล้ว: ต้องล้างทั้ง selectedUid และ confirmDiscard (ห้ามยืนยันทิ้งผิดชิ้น)
+	-- เข้าโหมดยืนยันใหม่ (x12) แล้ว snapshot ใหม่ที่ u1 หายไป: ต้องล้างทั้ง selectedUid และ confirmDiscard
+	ctrl:RequestDiscardSelected()
+	check(ctrl:IsConfirmingDiscard())
 	ctx.snapshotSignal:Fire(
 		makeSnap(
 			{ { uid = "u2", itemId = "sharp_fang", count = 1 } },
@@ -405,7 +424,7 @@ local function run()
 	)
 	check(ctrl:GetSelectedUid() == nil and not ctrl:IsConfirmingDiscard())
 
-	-- กดย้าย u2 (ส่วนตัว → แฟมิลี่) และยืนยันทิ้ง 2 ขั้น
+	-- กดย้าย u2 (ส่วนตัว → แฟมิลี่) และยืนยันทิ้ง 2 ขั้นผ่าน ConfirmDiscardSelected
 	ctrl:SelectUid("u2")
 	ctrl:RequestMoveSelected()
 	check(#ctx.movePayloads == 1 and ctx.movePayloads[1].uid == "u2")
@@ -413,10 +432,10 @@ local function run()
 
 	ctrl:RequestDiscardSelected()
 	check(ctrl:IsConfirmingDiscard() and #ctx.discardPayloads == 0)
-	ctrl:RequestDiscardSelected()
+	ctrl:ConfirmDiscardSelected()
 	check(not ctrl:IsConfirmingDiscard() and #ctx.discardPayloads == 1 and ctx.discardPayloads[1].uid == "u2")
 
-	-- แท็บตีบวกแสดง "ไม่จำกัด" และย้ายไม่ได้
+	-- แท็บตีบวกแสดง "ไม่จำกัด", ย้ายไม่ได้ และตอนยืนยันทิ้งปุ่มยกเลิกอยู่ตำแหน่งที่ 1 (แทนปุ่มทิ้งเดิม)
 	ctrl:SetActiveTab("enchant")
 	check(ctrl:GetActiveTab() == "enchant")
 	local slotsLbl = findChild(summaryRow, "SlotsLabel")
@@ -426,6 +445,17 @@ local function run()
 	ctrl:SelectUid("e1")
 	ctrl:RequestMoveSelected()
 	check(#ctx.movePayloads == 1, "must not send move intent from enchant tab")
+	ctrl:RequestDiscardSelected()
+	check(cancelBtn.LayoutOrder == 1 and confirmBtn.LayoutOrder == 2, "enchant confirm must keep cancel at slot 1")
+	ctrl:CancelDiscard()
+
+	-- 2b) Responsive layout: 844x390 → compact (ด้านขวา), 1280x720 / 375x812 → standard (ด้านล่าง)
+	ctrl:UpdateLayoutForViewport(844, 390)
+	check(ctrl:IsCompactLayout() == true, "844x390 must use compact side-by-side layout")
+	ctrl:UpdateLayoutForViewport(1280, 720)
+	check(ctrl:IsCompactLayout() == false, "1280x720 must use standard layout")
+	ctrl:UpdateLayoutForViewport(375, 812)
+	check(ctrl:IsCompactLayout() == false, "375x812 must use standard layout")
 
 	-- 3) Stop ต้อง UnbindAction
 	ctrl:Stop()

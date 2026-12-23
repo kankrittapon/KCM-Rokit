@@ -385,10 +385,14 @@ export type PlayerData = {
 ```lua
 export type Transaction = {
 	id: string,          -- server-generated GUID (ห้าม client สร้าง)
-	type: string,        -- เช่น "MarketSell", "QuestReward", "NpcBuy"
+	type: string,        -- เช่น "MonsterLoot", "InventoryMove", "InventoryDiscard", "MarketSell"
 	actorId: number,     -- ผู้เล่นที่ทำรายการ
 	counterpartyId: number?, -- ถ้ามี (เช่น ผู้ขายใน marketplace)
 	currency: "gold" | string,
+	-- สำหรับธุรกรรมไอเทม (`EconomyService` core v1):
+	-- itemId: string, itemUid: string (uid ต้นทาง), amount: number,
+	-- fromBag?: string, toBag?: string,
+	-- destGrants?: { { uid: string, count: number } } (เฉพาะ InventoryMove — บันทึกกองปลายทางจริงทุกกอง ผลรวม count == amount)
 	amount: number,      -- integer, บวก = เข้า, ลบ = ออก
 	itemUid: string?,
 	ts: number,

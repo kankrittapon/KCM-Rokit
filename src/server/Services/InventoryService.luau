@@ -273,13 +273,18 @@ function InventoryService:MoveItem(
 	end
 
 	dataService:MarkDirty(player)
+	local destGrants: { { uid: string, count: number } } = {}
+	for _, grant in result.added :: { InventoryModel.AddedGrant } do
+		table.insert(destGrants, { uid = grant.uid, count = grant.count })
+	end
 	economyService:RecordItemMove(
 		player.UserId,
 		result.itemId :: string,
 		result.sourceUid :: string,
 		result.count :: number,
 		fromBag,
-		toBag
+		toBag,
+		destGrants
 	)
 	self:SyncPlayer(player)
 	return true, nil

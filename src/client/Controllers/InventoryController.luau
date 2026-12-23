@@ -23,6 +23,7 @@ local TOGGLE_KEY = Enum.KeyCode.I
 local TOGGLE_ACTION_PRIORITY = Enum.ContextActionPriority.High.Value
 local TOAST_DURATION_SECONDS = 3.0
 local MIN_ENCHANT_DISPLAY_SLOTS = 15
+local COMPACT_HEIGHT_THRESHOLD = 450
 
 local TAB_ORDER: { RemoteProtocol.BagName } = { "personal", "enchant", "family" }
 local TAB_LABELS: { [RemoteProtocol.BagName]: string } = {
@@ -67,10 +68,14 @@ local latestSnapshot: RemoteProtocol.InventorySnapshotData? = nil
 local activeTab: RemoteProtocol.BagName = "personal"
 local selectedUid: string? = nil
 local confirmDiscardUid: string? = nil
+local confirmDiscardCount: number? = nil
+local compactLayout = false
 
 local connections: { RBXScriptConnection } = {}
+local cameraConn: RBXScriptConnection? = nil
 local guiRoot: ScreenGui? = nil
 local panelFrame: Frame? = nil
+local panelSizeConstraint: UISizeConstraint? = nil
 local tabButtons: { [RemoteProtocol.BagName]: TextButton } = {}
 local slotsLabel: TextLabel? = nil
 local weightLabel: TextLabel? = nil
@@ -79,9 +84,13 @@ local goldLabel: TextLabel? = nil
 local travelerCoinsLabel: TextLabel? = nil
 local gridFrame: ScrollingFrame? = nil
 local slotPool: { SlotWidget } = {}
+local detailPanelFrame: Frame? = nil
 local detailInfoLabel: TextLabel? = nil
+local actionBarFrame: Frame? = nil
+local actionBarLayout: UIListLayout? = nil
 local moveButton: TextButton? = nil
 local discardButton: TextButton? = nil
+local confirmDiscardButton: TextButton? = nil
 local cancelDiscardButton: TextButton? = nil
 local toastLabel: TextLabel? = nil
 local toastToken = 0
@@ -240,8 +249,73 @@ local function ensureSlotPoolSize(targetCount: number)
 	end
 end
 
+local function applyResponsiveLayout(viewportHeight: number)
+	compactLayout = viewportHeight < COMPACT_HEIGHT_THRESHOLD
+	if
+		panelFrame == nil
+		or panelSizeConstraint == nil
+		or gridFrame == nil
+		or detailPanelFrame == nil
+		or detailInfoLabel == nil
+		or actionBarFrame == nil
+		or actionBarLayout == nil
+		or moveButton == nil
+		or discardButton == nil
+		or confirmDiscardButton == nil
+		or cancelDiscardButton == nil
+	then
+		return
+	end
+
+	if compactLayout then
+		-- จอเตี้ย (เช่น 844x390): วางแผงรายละเอียดด้านขวาของตารางให้เห็นอย่างน้อย 2 แถวเต็ม และไม่ทับปุ่มกระเป๋า
+		panelFrame.Size = UDim2.fromScale(0.82, 0.88)
+		panelSizeConstraint.MaxSize = Vector2.new(560, 356)
+		gridFrame.Position = UDim2.fromOffset(10, 142)
+		gridFrame.Size = UDim2.new(0.62, -14, 1, -150)
+		detailPanelFrame.Position = UDim2.new(0.62, 2, 0, 142)
+		detailPanelFrame.Size = UDim2.new(0.38, -12, 1, -150)
+		detailInfoLabel.Position = UDim2.fromOffset(6, 6)
+		detailInfoLabel.Size = UDim2.new(1, -12, 1, -100)
+		actionBarFrame.Position = UDim2.new(0, 6, 1, -90)
+		actionBarFrame.Size = UDim2.new(1, -12, 0, 86)
+		actionBarLayout.FillDirection = Enum.FillDirection.Vertical
+		actionBarLayout.Padding = UDim.new(0, 6)
+		local btnSize = UDim2.new(1, 0, 0, 40)
+		moveButton.Size = btnSize
+		discardButton.Size = btnSize
+		confirmDiscardButton.Size = btnSize
+		cancelDiscardButton.Size = btnSize
+	else
+		-- จอปกติ/แนวตั้ง (เช่น 1280x720, 375x812): แผงรายละเอียดอยู่ด้านล่างตาราง
+		panelFrame.Size = UDim2.fromScale(0.92, 0.84)
+		panelSizeConstraint.MaxSize = Vector2.new(540, 560)
+		gridFrame.Position = UDim2.fromOffset(10, 146)
+		gridFrame.Size = UDim2.new(1, -20, 1, -238)
+		detailPanelFrame.Position = UDim2.new(0, 10, 1, -88)
+		detailPanelFrame.Size = UDim2.new(1, -20, 0, 84)
+		detailInfoLabel.Position = UDim2.fromOffset(8, 4)
+		detailInfoLabel.Size = UDim2.new(1, -16, 0, 34)
+		actionBarFrame.Position = UDim2.fromOffset(8, 40)
+		actionBarFrame.Size = UDim2.new(1, -16, 0, 40)
+		actionBarLayout.FillDirection = Enum.FillDirection.Horizontal
+		actionBarLayout.Padding = UDim.new(0, 8)
+		local btnSize = UDim2.fromOffset(104, 40)
+		moveButton.Size = btnSize
+		discardButton.Size = btnSize
+		confirmDiscardButton.Size = btnSize
+		cancelDiscardButton.Size = btnSize
+	end
+end
+
 local function renderDetailPanel()
-	if detailInfoLabel == nil or moveButton == nil or discardButton == nil or cancelDiscardButton == nil then
+	if
+		detailInfoLabel == nil
+		or moveButton == nil
+		or discardButton == nil
+		or confirmDiscardButton == nil
+		or cancelDiscardButton == nil
+	then
 		return
 	end
 
@@ -250,9 +324,11 @@ local function renderDetailPanel()
 	if item == nil then
 		selectedUid = nil
 		confirmDiscardUid = nil
+		confirmDiscardCount = nil
 		detailInfoLabel.Text = "แตะช่องไอเทมเพื่อดูรายละเอียด"
 		moveButton.Visible = false
 		discardButton.Visible = false
+		confirmDiscardButton.Visible = false
 		cancelDiscardButton.Visible = false
 		return
 	end
@@ -263,34 +339,44 @@ local function renderDetailPanel()
 	local unitWeight = if def ~= nil then def.weight else 0
 	local totalWeight = unitWeight * item.count
 
-	detailInfoLabel.Text = string.format(
-		"%s [%s]  |  x%d  |  %d LT/ชิ้น (รวม %d LT)",
-		fullName,
-		rarityText,
-		item.count,
-		unitWeight,
-		totalWeight
-	)
-
-	-- ย้ายได้เฉพาะ ส่วนตัว <-> แฟมิลี่ และไม่ให้ย้ายไอเทมไม่รู้จัก
 	local canMove = def ~= nil and (activeTab == "personal" or activeTab == "family")
-	moveButton.Visible = canMove
-	if activeTab == "personal" then
-		moveButton.Text = "ย้ายไปแฟมิลี่"
-	elseif activeTab == "family" then
-		moveButton.Text = "ย้ายไปส่วนตัว"
-	end
-
 	local canDiscard = def ~= nil
-	discardButton.Visible = canDiscard
-	local isConfirming = confirmDiscardUid == item.uid
+	local isConfirming = canDiscard and confirmDiscardUid == item.uid and confirmDiscardCount == item.count
+
 	if isConfirming then
-		discardButton.Text = "ยืนยันทิ้ง?"
-		discardButton.BackgroundColor3 = Color3.fromRGB(165, 42, 42)
+		-- สลับตำแหน่งให้ปุ่ม "ยกเลิก" มาอยู่ตำแหน่งเดิมของปุ่ม "ทิ้งทั้งกอง" กันแตะรัว 2 ครั้งแล้วของหาย
+		detailInfoLabel.Text =
+			string.format("ยืนยันทิ้ง %s x%d หรือไม่?", fullName, item.count)
+		moveButton.Visible = false
+		discardButton.Visible = false
+		confirmDiscardButton.Visible = true
 		cancelDiscardButton.Visible = true
+		if canMove then
+			-- ปุ่มทิ้งเดิมอยู่ตำแหน่งที่ 2 → ย้ายยกเลิกไปตำแหน่งที่ 2, ยืนยันไปตำแหน่งที่ 1
+			confirmDiscardButton.LayoutOrder = 1
+			cancelDiscardButton.LayoutOrder = 2
+		else
+			-- แท็บตีบวกไม่มีปุ่มย้าย (ปุ่มทิ้งเดิมอยู่ตำแหน่งที่ 1) → ย้ายยกเลิกไปตำแหน่งที่ 1, ยืนยันไปตำแหน่งที่ 2
+			cancelDiscardButton.LayoutOrder = 1
+			confirmDiscardButton.LayoutOrder = 2
+		end
 	else
-		discardButton.Text = "ทิ้งทั้งกอง"
-		discardButton.BackgroundColor3 = Color3.fromRGB(92, 40, 44)
+		detailInfoLabel.Text = string.format(
+			"%s [%s]  |  x%d  |  %d LT/ชิ้น (รวม %d LT)",
+			fullName,
+			rarityText,
+			item.count,
+			unitWeight,
+			totalWeight
+		)
+		moveButton.Visible = canMove
+		if activeTab == "personal" then
+			moveButton.Text = "ย้ายไปแฟมิลี่"
+		elseif activeTab == "family" then
+			moveButton.Text = "ย้ายไปส่วนตัว"
+		end
+		discardButton.Visible = canDiscard
+		confirmDiscardButton.Visible = false
 		cancelDiscardButton.Visible = false
 	end
 end
@@ -336,10 +422,17 @@ local function renderInventory()
 
 	local bag = getActiveBag() :: RemoteProtocol.BagSnapshotPayload
 
-	-- ถ้าไอเทมที่เลือกอยู่หายไปจากแท็บนี้แล้ว ให้ล้างการเลือกและการยืนยันทิ้งทันที
-	if selectedUid ~= nil and findItemInBag(bag, selectedUid) == nil then
-		selectedUid = nil
-		confirmDiscardUid = nil
+	-- ถ้าไอเทมที่เลือกอยู่หายไป หรือจำนวนในกองเปลี่ยนระหว่างรอยืนยัน ให้ล้างการยืนยันทันที
+	if selectedUid ~= nil then
+		local currentItem = findItemInBag(bag, selectedUid)
+		if currentItem == nil then
+			selectedUid = nil
+			confirmDiscardUid = nil
+			confirmDiscardCount = nil
+		elseif confirmDiscardUid == selectedUid and currentItem.count ~= confirmDiscardCount then
+			confirmDiscardUid = nil
+			confirmDiscardCount = nil
+		end
 	end
 
 	if bag.maxSlots == nil then
@@ -654,7 +747,7 @@ local function buildGui()
 	local moveBtn = Instance.new("TextButton")
 	moveBtn.Name = "MoveButton"
 	moveBtn.LayoutOrder = 1
-	moveBtn.Size = UDim2.fromOffset(112, 40)
+	moveBtn.Size = UDim2.fromOffset(104, 40)
 	moveBtn.BackgroundColor3 = Color3.fromRGB(48, 86, 130)
 	moveBtn.BorderSizePixel = 0
 	moveBtn.TextColor3 = Color3.fromRGB(245, 248, 255)
@@ -667,7 +760,7 @@ local function buildGui()
 	local discardBtn = Instance.new("TextButton")
 	discardBtn.Name = "DiscardButton"
 	discardBtn.LayoutOrder = 2
-	discardBtn.Size = UDim2.fromOffset(96, 40)
+	discardBtn.Size = UDim2.fromOffset(104, 40)
 	discardBtn.BackgroundColor3 = Color3.fromRGB(92, 40, 44)
 	discardBtn.BorderSizePixel = 0
 	discardBtn.TextColor3 = Color3.fromRGB(255, 235, 235)
@@ -677,10 +770,23 @@ local function buildGui()
 	discardBtn.Visible = false
 	discardBtn.Parent = actionBar
 
+	local confirmBtn = Instance.new("TextButton")
+	confirmBtn.Name = "ConfirmDiscardButton"
+	confirmBtn.LayoutOrder = 1
+	confirmBtn.Size = UDim2.fromOffset(104, 40)
+	confirmBtn.BackgroundColor3 = Color3.fromRGB(165, 42, 42)
+	confirmBtn.BorderSizePixel = 0
+	confirmBtn.TextColor3 = Color3.fromRGB(255, 240, 240)
+	confirmBtn.Font = Enum.Font.SourceSansBold
+	confirmBtn.TextSize = 14
+	confirmBtn.Text = "ยืนยันทิ้ง"
+	confirmBtn.Visible = false
+	confirmBtn.Parent = actionBar
+
 	local cancelBtn = Instance.new("TextButton")
 	cancelBtn.Name = "CancelDiscardButton"
-	cancelBtn.LayoutOrder = 3
-	cancelBtn.Size = UDim2.fromOffset(72, 40)
+	cancelBtn.LayoutOrder = 2
+	cancelBtn.Size = UDim2.fromOffset(104, 40)
 	cancelBtn.BackgroundColor3 = Color3.fromRGB(54, 58, 70)
 	cancelBtn.BorderSizePixel = 0
 	cancelBtn.TextColor3 = Color3.fromRGB(235, 238, 246)
@@ -746,6 +852,12 @@ local function buildGui()
 	)
 	table.insert(
 		connections,
+		confirmBtn.Activated:Connect(function()
+			InventoryController:ConfirmDiscardSelected()
+		end)
+	)
+	table.insert(
+		connections,
 		cancelBtn.Activated:Connect(function()
 			InventoryController:CancelDiscard()
 		end)
@@ -753,17 +865,39 @@ local function buildGui()
 
 	guiRoot = screenGui
 	panelFrame = panel
+	panelSizeConstraint = sizeConstraint
 	slotsLabel = slotsLbl
 	weightLabel = weightLbl
 	weightBarFill = weightFill
 	goldLabel = goldLbl
 	travelerCoinsLabel = coinsLbl
 	gridFrame = scroll
+	detailPanelFrame = detailPanel
 	detailInfoLabel = detailLbl
+	actionBarFrame = actionBar
+	actionBarLayout = actionLayout
 	moveButton = moveBtn
 	discardButton = discardBtn
+	confirmDiscardButton = confirmBtn
 	cancelDiscardButton = cancelBtn
 	toastLabel = toast
+end
+
+local function bindViewportListener()
+	if cameraConn ~= nil then
+		cameraConn:Disconnect()
+		cameraConn = nil
+	end
+	if workspace == nil then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if cam ~= nil then
+		applyResponsiveLayout(cam.ViewportSize.Y)
+		cameraConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			applyResponsiveLayout(cam.ViewportSize.Y)
+		end)
+	end
 end
 
 function InventoryController:Init()
@@ -772,6 +906,8 @@ function InventoryController:Init()
 	activeTab = "personal"
 	selectedUid = nil
 	confirmDiscardUid = nil
+	confirmDiscardCount = nil
+	compactLayout = false
 	toastToken = 0
 	table.clear(slotPool)
 	table.clear(tabButtons)
@@ -784,6 +920,15 @@ function InventoryController:Start()
 	started = true
 
 	buildGui()
+	bindViewportListener()
+	if workspace ~= nil then
+		table.insert(
+			connections,
+			workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+				bindViewportListener()
+			end)
+		)
+	end
 
 	local snapshotRemote = Remotes.Get("InventorySnapshot")
 	table.insert(
@@ -857,25 +1002,36 @@ function InventoryController:Stop()
 		conn:Disconnect()
 	end
 	table.clear(connections)
+	if cameraConn ~= nil then
+		cameraConn:Disconnect()
+		cameraConn = nil
+	end
 	if guiRoot ~= nil then
 		guiRoot:Destroy()
 		guiRoot = nil
 	end
 	panelFrame = nil
+	panelSizeConstraint = nil
 	slotsLabel = nil
 	weightLabel = nil
 	weightBarFill = nil
 	goldLabel = nil
 	travelerCoinsLabel = nil
 	gridFrame = nil
+	detailPanelFrame = nil
 	detailInfoLabel = nil
+	actionBarFrame = nil
+	actionBarLayout = nil
 	moveButton = nil
 	discardButton = nil
+	confirmDiscardButton = nil
 	cancelDiscardButton = nil
 	toastLabel = nil
 	latestSnapshot = nil
 	selectedUid = nil
 	confirmDiscardUid = nil
+	confirmDiscardCount = nil
+	compactLayout = false
 	table.clear(slotPool)
 	table.clear(tabButtons)
 end
@@ -885,6 +1041,7 @@ function InventoryController:SetOpen(isOpen: boolean)
 		panelFrame.Visible = isOpen
 		if not isOpen then
 			confirmDiscardUid = nil
+			confirmDiscardCount = nil
 		end
 		if isOpen then
 			renderInventory()
@@ -905,6 +1062,7 @@ function InventoryController:SetActiveTab(tab: RemoteProtocol.BagName)
 	activeTab = tab
 	selectedUid = nil
 	confirmDiscardUid = nil
+	confirmDiscardCount = nil
 	renderInventory()
 end
 
@@ -912,9 +1070,11 @@ function InventoryController:SelectUid(uid: string?)
 	if uid == nil then
 		selectedUid = nil
 		confirmDiscardUid = nil
+		confirmDiscardCount = nil
 	else
 		if selectedUid ~= uid then
 			confirmDiscardUid = nil
+			confirmDiscardCount = nil
 		end
 		selectedUid = uid
 	end
@@ -935,10 +1095,12 @@ function InventoryController:RequestMoveSelected()
 		return
 	end
 	confirmDiscardUid = nil
+	confirmDiscardCount = nil
 	local moveRemote = Remotes.Get("InventoryMoveIntent")
 	moveRemote:FireServer(RemoteProtocol.BuildInventoryMoveIntent(selectedUid, activeTab, toBag))
 end
 
+-- ขั้นที่ 1: เข้าโหมดรอยืนยันทิ้ง (ปุ่มทิ้งเดิมจะถูกแทนที่ด้วยปุ่มยกเลิก กันแตะรัว 2 ครั้งแล้วของหาย)
 function InventoryController:RequestDiscardSelected()
 	if selectedUid == nil then
 		return
@@ -948,13 +1110,27 @@ function InventoryController:RequestDiscardSelected()
 	if item == nil or getItemDef(item.itemId) == nil then
 		return
 	end
-	if confirmDiscardUid ~= selectedUid then
-		confirmDiscardUid = selectedUid
+	confirmDiscardUid = item.uid
+	confirmDiscardCount = item.count
+	renderDetailPanel()
+end
+
+-- ขั้นที่ 2: ยืนยันทิ้งจริงจากปุ่ม ConfirmDiscardButton (อยู่คนละตำแหน่งกับปุ่มทิ้งเดิม)
+function InventoryController:ConfirmDiscardSelected()
+	if selectedUid == nil or confirmDiscardUid ~= selectedUid then
+		return
+	end
+	local bag = getActiveBag()
+	local item = findItemInBag(bag, selectedUid)
+	if item == nil or getItemDef(item.itemId) == nil or item.count ~= confirmDiscardCount then
+		confirmDiscardUid = nil
+		confirmDiscardCount = nil
 		renderDetailPanel()
 		return
 	end
-	local uidToDiscard = selectedUid
+	local uidToDiscard = item.uid
 	confirmDiscardUid = nil
+	confirmDiscardCount = nil
 	local discardRemote = Remotes.Get("InventoryDiscardIntent")
 	discardRemote:FireServer(RemoteProtocol.BuildInventoryDiscardIntent(uidToDiscard, activeTab))
 	renderDetailPanel()
@@ -962,7 +1138,16 @@ end
 
 function InventoryController:CancelDiscard()
 	confirmDiscardUid = nil
+	confirmDiscardCount = nil
 	renderDetailPanel()
+end
+
+function InventoryController:UpdateLayoutForViewport(_width: number, height: number)
+	applyResponsiveLayout(height)
+end
+
+function InventoryController:IsCompactLayout(): boolean
+	return compactLayout
 end
 
 function InventoryController:GetActiveTab(): RemoteProtocol.BagName
