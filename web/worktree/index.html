@@ -6,19 +6,13 @@
   <title>KCM MMORPG — Work Tree</title>
   <style>
     :root {
-      --bg: #120e0a;
       --panel: rgba(24, 19, 14, 0.94);
-      --panel-card: rgba(29, 23, 17, 0.96);
       --gold: #d9b15f;
       --gold-bright: #f3d485;
       --bronze: rgba(186, 146, 82, 0.42);
       --bronze-strong: rgba(217, 177, 95, 0.72);
       --text: #f5ebd6;
       --text-muted: #c2b197;
-      --done: #e5b94c;
-      --doing: #f59e0b;
-      --available: #7db4e8;
-      --locked: #7b7062;
       --font: "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Tahoma", "Segoe UI", system-ui, -apple-system, sans-serif;
     }
 
@@ -1145,12 +1139,9 @@
         selectedValues: new Map()
       };
 
-      const wordSegmenter = (typeof Intl !== "undefined" && Intl.Segmenter)
-        ? new Intl.Segmenter("th", { granularity: "word" })
-        : null;
-      const graphemeSegmenter = (typeof Intl !== "undefined" && Intl.Segmenter)
-        ? new Intl.Segmenter("th", { granularity: "grapheme" })
-        : null;
+      const Segmenter = typeof Intl !== "undefined" && Intl.Segmenter;
+      const wordSegmenter = Segmenter ? new Segmenter("th", { granularity: "word" }) : null;
+      const graphemeSegmenter = Segmenter ? new Segmenter("th", { granularity: "grapheme" }) : null;
 
       function svgEl(tag, attrs) {
         const node = document.createElementNS(SVG_NS, tag);
@@ -1158,15 +1149,6 @@
           for (const key of Object.keys(attrs)) node.setAttribute(key, String(attrs[key]));
         }
         return node;
-      }
-
-      function clearChildren(parent) {
-        while (parent.firstChild) parent.removeChild(parent.firstChild);
-      }
-
-      function getNodeDetails(node) {
-        if (!node || !Array.isArray(node.details)) return [];
-        return node.details.filter((item) => typeof item === "string" && item.trim().length > 0);
       }
 
       function formatValueText(entry) {
@@ -1235,8 +1217,7 @@
         return line.slice(2, marker);
       }
 
-      function syncSelectedSummary() {
-        const count = buildSelectedEntries(app.selectedValues).length;
+      function syncSelectedSummary(count = buildSelectedEntries(app.selectedValues).length) {
         el.sendSelectedBtn.textContent = `ส่งที่เลือก (${count})`;
         el.sendSelectedBtn.hidden = count === 0;
       }
@@ -1255,15 +1236,15 @@
         const next = new Map(app.selectedValues);
         if (next.get(key) === direction) next.delete(key);
         else next.set(key, direction);
-
-        if (buildSelectedText(next).length > MAX_FEEDBACK_LENGTH) {
+        const entries = buildSelectedEntries(next);
+        if (entries.map((item) => item.line).join("\n").length > MAX_FEEDBACK_LENGTH) {
           el.detailValuesStatus.textContent = "เลือกเพิ่มไม่ได้: ข้อความรวมของค่าที่เลือกจะเกิน 1000 ตัวอักษร กรุณายกเลิกบางรายการก่อน";
           return;
         }
         app.selectedValues = next;
         el.detailValuesStatus.textContent = "";
         syncValueButtons();
-        syncSelectedSummary();
+        syncSelectedSummary(entries.length);
       }
 
       function pruneValueSelections() {
@@ -1275,10 +1256,6 @@
           }
         }
         if (changed) syncSelectedSummary();
-      }
-
-      function prefersReducedMotion() {
-        return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       }
 
       function visLen(str) {
@@ -1648,6 +1625,20 @@
         group.appendChild(seal);
       }
 
+      function bindActivate(target, activate) {
+        target.addEventListener("click", (ev) => {
+          if (app.movedDuringPointer) return;
+          ev.stopPropagation();
+          activate();
+        });
+        target.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            activate();
+          }
+        });
+      }
+
       function renderGraph() {
         const g = app.graph;
         const data = app.data;
@@ -1663,7 +1654,7 @@
           ? `เสร็จแล้ว ${doneTotal}/${total} (${pctTotal}%) · กำลังทำ ${doingTotal}`
           : `เสร็จแล้ว ${doneTotal}/${total} (${pctTotal}%)`;
 
-        clearChildren(el.catBar);
+        el.catBar.replaceChildren();
         for (const h of g.headers) {
           const btn = document.createElement("button");
           btn.type = "button";
@@ -1685,10 +1676,10 @@
           el.catBar.appendChild(btn);
         }
 
-        clearChildren(el.layerGuides);
-        clearChildren(el.layerEdges);
-        clearChildren(el.layerNodes);
-        clearChildren(el.layerHeaders);
+        el.layerGuides.replaceChildren();
+        el.layerEdges.replaceChildren();
+        el.layerNodes.replaceChildren();
+        el.layerHeaders.replaceChildren();
         app.headerEls = [];
         app.rootLabelEl = null;
 
@@ -1869,17 +1860,7 @@
           group.appendChild(labelWrap);
           if (pos.isRoot) app.rootLabelEl = labelWrap;
 
-          group.addEventListener("click", (ev) => {
-            if (app.movedDuringPointer) return;
-            ev.stopPropagation();
-            selectAndFocusNode(node.id);
-          });
-          group.addEventListener("keydown", (ev) => {
-            if (ev.key === "Enter" || ev.key === " ") {
-              ev.preventDefault();
-              selectAndFocusNode(node.id);
-            }
-          });
+          bindActivate(group, () => selectAndFocusNode(node.id));
 
           el.layerNodes.appendChild(group);
         }
@@ -1922,17 +1903,7 @@
           sub.textContent = `${h.doneCount}/${h.totalCount} (${h.pct}%)`;
           hg.appendChild(sub);
 
-          hg.addEventListener("click", (ev) => {
-            if (app.movedDuringPointer) return;
-            ev.stopPropagation();
-            focusCategory(h.cat.id);
-          });
-          hg.addEventListener("keydown", (ev) => {
-            if (ev.key === "Enter" || ev.key === " ") {
-              ev.preventDefault();
-              focusCategory(h.cat.id);
-            }
-          });
+          bindActivate(hg, () => focusCategory(h.cat.id));
 
           el.layerHeaders.appendChild(hg);
           app.headerEls.push({ el: hg, h });
@@ -2002,6 +1973,28 @@
         });
       }
 
+      function renderRelationList(container, ids, emptyText) {
+        container.replaceChildren();
+        const g = app.graph;
+        if (ids.length === 0) {
+          const empty = document.createElement("span");
+          empty.className = "empty-text";
+          empty.textContent = emptyText;
+          container.appendChild(empty);
+          return;
+        }
+        for (const id of ids) {
+          const target = g.nodesById.get(id);
+          if (!target) continue;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "rel-btn";
+          btn.textContent = `${STATE_ICONS[g.states.get(id)]} ${target.name}`;
+          btn.addEventListener("click", () => selectAndFocusNode(id));
+          container.appendChild(btn);
+        }
+      }
+
       function renderDetailPanel(nodeId) {
         const g = app.graph;
         const node = g && g.nodesById.get(nodeId);
@@ -2015,7 +2008,7 @@
 
         el.detailTitle.textContent = node.name;
         el.detailSummary.textContent = node.summary;
-        clearChildren(el.detailBadges);
+        el.detailBadges.replaceChildren();
 
         const stBadge = document.createElement("span");
         stBadge.className = `badge badge-${st}`;
@@ -2040,8 +2033,8 @@
         el.detailBadges.appendChild(sizeBadge);
 
         // Details
-        clearChildren(el.detailDetails);
-        const details = getNodeDetails(node);
+        el.detailDetails.replaceChildren();
+        const details = Array.isArray(node.details) ? node.details.filter((item) => typeof item === "string" && item.trim().length > 0) : [];
         if (details.length > 0) {
           el.detailDetailsWrap.hidden = false;
           el.detailDetailsHeading.textContent = node.status === "done" ? "ทำอะไรไปแล้ว" : "จะทำอะไรบ้าง";
@@ -2055,7 +2048,7 @@
         }
 
         // Tunable values
-        clearChildren(el.detailValues);
+        el.detailValues.replaceChildren();
         el.detailValuesStatus.textContent = "";
         const values = getNodeValues(node);
         if (values.length > 0) {
@@ -2098,49 +2091,13 @@
         syncSelectedSummary();
 
         // Requires
-        clearChildren(el.detailRequires);
-        const reqs = node.requires || [];
-        if (reqs.length === 0) {
-          const empty = document.createElement("span");
-          empty.className = "empty-text";
-          empty.textContent = "เป็นโหนดเริ่มต้นของโปรเจกต์";
-          el.detailRequires.appendChild(empty);
-        } else {
-          for (const depId of reqs) {
-            const dep = g.nodesById.get(depId);
-            if (!dep) continue;
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "rel-btn";
-            btn.textContent = `${STATE_ICONS[g.states.get(depId)]} ${dep.name}`;
-            btn.addEventListener("click", () => selectAndFocusNode(depId));
-            el.detailRequires.appendChild(btn);
-          }
-        }
+        renderRelationList(el.detailRequires, node.requires || [], "เป็นโหนดเริ่มต้นของโปรเจกต์");
 
         // Unlocks
-        clearChildren(el.detailUnlocks);
-        const unlocks = g.dependents.get(nodeId) || [];
-        if (unlocks.length === 0) {
-          const empty = document.createElement("span");
-          empty.className = "empty-text";
-          empty.textContent = "ยังไม่มีระบบที่ต่อยอดจากโหนดนี้";
-          el.detailUnlocks.appendChild(empty);
-        } else {
-          for (const nextId of unlocks) {
-            const next = g.nodesById.get(nextId);
-            if (!next) continue;
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "rel-btn";
-            btn.textContent = `${STATE_ICONS[g.states.get(nextId)]} ${next.name}`;
-            btn.addEventListener("click", () => selectAndFocusNode(nextId));
-            el.detailUnlocks.appendChild(btn);
-          }
-        }
+        renderRelationList(el.detailUnlocks, g.dependents.get(nodeId) || [], "ยังไม่มีระบบที่ต่อยอดจากโหนดนี้");
 
         // Sources
-        clearChildren(el.detailSources);
+        el.detailSources.replaceChildren();
         if (Array.isArray(node.source) && node.source.length > 0) {
           el.detailSourceWrap.style.display = "block";
           for (const s of node.source) {
@@ -2156,9 +2113,7 @@
       }
 
       // Compute visible canvas rect subtracting topbar and open detail panel
-      function getVisibleRect(includeDetail) {
-        const rect = el.svg.getBoundingClientRect();
-        const topbarH = el.topbar ? el.topbar.getBoundingClientRect().height : 96;
+      function getVisibleRect(includeDetail, rect = el.svg.getBoundingClientRect(), topbarH = el.topbar ? el.topbar.getBoundingClientRect().height : 96) {
         let left = 12;
         let top = topbarH + 10;
         let right = rect.width - 12;
@@ -2198,7 +2153,7 @@
       }
 
       // Keep category headers >= 13px on screen without overlapping; toggle minor node labels by zoom
-      function updateLOD(w, h) {
+      function updateLOD(w, h, vis) {
         const s = app.cam.scale;
         el.svg.classList.toggle("zoom-far", s < LABEL_SHOW_SCALE);
 
@@ -2212,7 +2167,6 @@
 
         // Counter-scale category headers when zoomed out so title stays >= 13.5px on screen
         const hScale = s < 1 ? 1 / s : 1;
-        const vis = getVisibleRect(false);
         const items = app.headerEls.map((item) => {
           const sx = w / 2 + (item.h.x - app.cam.x) * s;
           const sy = h / 2 + (item.h.y - app.cam.y) * s;
@@ -2277,19 +2231,20 @@
       }
 
       function applyCamera() {
-        const rect = el.svg.getBoundingClientRect();
+        const rect = el.svg.getBoundingClientRect(), topbarH = el.topbar ? el.topbar.getBoundingClientRect().height : 96;
+        const vis = getVisibleRect(false, rect, topbarH);
         const w = Math.max(rect.width, 320);
         const h = Math.max(rect.height, 320);
         el.svg.setAttribute("viewBox", `${-w / 2} ${-h / 2} ${w} ${h}`);
         const s = app.cam.scale;
         el.viewport.setAttribute("transform", `translate(${(-app.cam.x * s).toFixed(2)}, ${(-app.cam.y * s).toFixed(2)}) scale(${s.toFixed(4)})`);
-        updateLOD(w, h);
+        updateLOD(w, h, vis);
       }
 
       function animateCameraTo(targetX, targetY, targetScale) {
         cancelAnimationFrame(app.animFrame);
         const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, targetScale));
-        if (prefersReducedMotion()) {
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           app.cam.x = targetX;
           app.cam.y = targetY;
           app.cam.scale = clampedScale;
@@ -2474,7 +2429,7 @@
       function renderSearchResults() {
         const q = el.searchInput.value.trim().toLowerCase();
         el.searchClear.classList.toggle("visible", q.length > 0);
-        clearChildren(el.searchResults);
+        el.searchResults.replaceChildren();
 
         if (!q || !app.data || !app.graph) {
           el.searchResults.classList.remove("open");
@@ -2689,10 +2644,6 @@
         el.errorBanner.classList.add("visible");
       }
 
-      function hideError() {
-        el.errorBanner.classList.remove("visible");
-      }
-
       let lastLoaded = 0;
       let loading = false;
       async function loadData() {
@@ -2717,7 +2668,7 @@
             pruneValueSelections();
             renderGraph();
           }
-          hideError();
+          el.errorBanner.classList.remove("visible");
 
           const now = new Date();
           lastLoaded = now.getTime();
