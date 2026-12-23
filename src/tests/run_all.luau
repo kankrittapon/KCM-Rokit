@@ -14,6 +14,7 @@ end
 
 local suites = {
 	{ name = "GameConfig", suite = GameConfig },
+	{ name = "Scheduler", suite = require("./Scheduler.spec") },
 	{ name = "Progression", suite = require("./Progression.spec") },
 	{ name = "StatsCalc", suite = require("./StatsCalc.spec") },
 	{ name = "StaminaModel", suite = require("./StaminaModel.spec") },

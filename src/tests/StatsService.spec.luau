@@ -72,9 +72,9 @@ local function loadStatsService()
 	check(chunk ~= nil, tostring(compileErr))
 
 	local now = 100
-	local scheduledCallback: (() -> ())? = nil
+	local scheduledCallback: ((dt: number) -> ())? = nil
 	local schedulerStub = {
-		every = function(_interval: number, callback: () -> ())
+		every = function(_interval: number, callback: (dt: number) -> ())
 			scheduledCallback = callback
 			return function()
 				scheduledCallback = nil
@@ -152,7 +152,7 @@ local function loadStatsService()
 		stepTick = function()
 			assert(scheduledCallback ~= nil, "scheduler callback not registered")
 			now += 0.1
-			scheduledCallback()
+			scheduledCallback(0.1)
 		end,
 		setNow = function(value: number)
 			now = value

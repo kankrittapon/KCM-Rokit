@@ -55,7 +55,7 @@ ServiceRegistry.startAll()               -- เรียก Start ทุกต�
 ServiceRegistry.stopAll()                -- เรียก Stop ทุกตัวย้อนลำดับ (teardown)
 
 -- Scheduler (Heartbeat เดียวของทั้ง Server)
-local cancel = Scheduler.every(interval: number, callback: (dt: number) -> ())
+local cancel = Scheduler.every(interval: number, callback: (dt: number) -> ()) -- dt = เวลาจริงตั้งแต่รอบก่อน
 cancel()                                 -- ยกเลิก task
 Scheduler.start()                        -- เริ่ม Heartbeat เดียว (เรียกครั้งเดียวจาก bootstrap)
 Scheduler.stop()                         -- หยุดและ disconnect
@@ -169,7 +169,7 @@ StatsService:RefreshEquipment(player: Player) -- รวมโบนัสให�
 ```
 
 - `AddExp` เลื่อนหลายเลเวลได้ในครั้งเดียว · เลเวลขึ้นแล้วจะเพิ่ม current ตามส่วนต่าง max (ไม่ฮีลเต็มหลอด) · mark dirty ให้ DataService
-- Stamina tick 10 Hz ผ่าน `Scheduler.every` (fixed dt 0.1) — Sprint หัก 65/s, regen 120/s (idle) / 40/s (attacking), delay 0.8 วิ, Exhausted ต้องฟื้นเกิน 20% ก่อนวิ่ง/แดช
+- Stamina tick 10 Hz ผ่าน `Scheduler.every` (dt = เวลาที่ผ่านไปจริง) — Sprint หัก 65/s, regen 120/s (idle) / 40/s (attacking), delay 0.8 วิ, Exhausted ต้องฟื้นเกิน 20% ก่อนวิ่ง/แดช
 - ความเร็วเดิน/วิ่ง/นั่งย่อฝั่ง Server: ตั้ง `Humanoid.WalkSpeed` = `CROUCH_SPEED` (8) เมื่อนั่งย่อ, `SPRINT_SPEED` (24) เมื่อวิ่ง, หรือ `WALK_SPEED` (16) เมื่อเดิน ผ่าน `StatModifiers` (`moveSpeed`, clamp `8..32`) เฉพาะตอนค่าเปลี่ยน · `SetCrouching(true)` หยุดวิ่งทันที, `SetSprinting(true)` ปฏิเสธเมื่อนั่งย่อ · รองรับ `Died`/`CharacterAdded` (ตาย/เกิดใหม่กลับเป็นยืน)
 - Runtime modifiers (`AddModifier` / `RemoveModifier`): เก็บเฉพาะ runtime (ไม่ save ลง `PlayerData`), แทนที่ตาม `id`, หมดอายุด้วย `expiresAt` (`os.clock()`), รองรับ `moveSpeed`, `maxHp`, `maxMp`, `maxStamina`, `maxWeight`, `ap`, `dp`, `accuracy`, `evasion`, `critScore`, `critDamageBonus` (ผ่าน `_recalculate`)
 - `StatsService` ไม่มี passive HP/MP regen (ลบสคริปต์ Health พื้นฐานของ Roblox ด้วย) — `DamagePlayer` หัก `currentHp` และซิงก์ `Humanoid.Health`, ตายเมื่อ 0 และฟื้นเต็มตอนเกิดใหม่ (`CharacterAdded`)

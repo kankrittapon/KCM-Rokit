@@ -126,8 +126,8 @@ function StatsService:Init()
 end
 
 function StatsService:Start()
-	cancelTick = Scheduler.every(STAMINA_TICK_INTERVAL_SECONDS, function()
-		self:_tick(STAMINA_TICK_INTERVAL_SECONDS)
+	cancelTick = Scheduler.every(STAMINA_TICK_INTERVAL_SECONDS, function(dt: number)
+		self:_tick(dt)
 	end)
 end
 
