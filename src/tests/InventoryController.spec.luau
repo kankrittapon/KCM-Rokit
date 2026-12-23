@@ -8,6 +8,7 @@
 ]]
 
 local fs = require("@lune/fs")
+local EquipmentConfig = require("../shared/Config/Equipment")
 local ItemsConfig = require("../shared/Config/Items")
 local InventoryModel = require("../shared/Util/InventoryModel")
 local RemoteProtocol = require("../shared/Net/RemoteProtocol")
@@ -158,6 +159,7 @@ local function loadInventoryController()
 	local discardPayloads: { any } = {}
 	local splitPayloads: { any } = {}
 	local sortPayloads: { any } = {}
+	local equipPayloads: { any } = {}
 
 	local snapshotSignal = makeSignal()
 	local lootSignal = makeSignal()
@@ -225,6 +227,12 @@ local function loadInventoryController()
 						table.insert(sortPayloads, payload)
 					end,
 				}
+			elseif key == "EquipIntent" then
+				return {
+					FireServer = function(_, payload: any)
+						table.insert(equipPayloads, payload)
+					end,
+				}
 			end
 			error("unexpected remote: " .. tostring(key))
 		end,
@@ -280,7 +288,9 @@ local function loadInventoryController()
 		},
 		require = function(target: any)
 			local path = target.path
-			if path == "ReplicatedStorage/Shared/Config/Items" then
+			if path == "ReplicatedStorage/Shared/Config/Equipment" then
+				return EquipmentConfig
+			elseif path == "ReplicatedStorage/Shared/Config/Items" then
 				return ItemsConfig
 			elseif path == "ReplicatedStorage/Shared/Util/InventoryModel" then
 				return InventoryModel
@@ -315,6 +325,7 @@ local function loadInventoryController()
 			discardPayloads = discardPayloads,
 			splitPayloads = splitPayloads,
 			sortPayloads = sortPayloads,
+			equipPayloads = equipPayloads,
 		}
 end
 
@@ -701,6 +712,18 @@ local function run()
 	grid.CanvasPosition = { X = 0, Y = 0 }
 	ctrl:SelectUid("m-35")
 	check(grid.CanvasPosition.Y > 0, "selecting bottom slot must scroll CanvasPosition so it stays visible")
+
+	-- เมื่อผู้เล่นเลื่อนตารางเองแล้วมี snapshot ใหม่เข้ามา (layout ไม่เปลี่ยน) ต้องไม่เด้ง CanvasPosition กลับ
+	ctrl:SelectUid("m-1")
+	check(grid.CanvasPosition.Y == 0, "selecting top slot scrolls back to top")
+	grid.CanvasPosition = { X = 0, Y = 180 }
+	ctx.snapshotSignal:Fire(makeSnap(manyItems, {}, {}, 101))
+	check(
+		grid.CanvasPosition.Y == 180,
+		"incoming snapshot without layout change must not bounce CanvasPosition back to selected slot"
+	)
+	ctrl:SelectUid("m-2")
+	check(grid.CanvasPosition.Y == 0, "explicitly selecting top-row slot must scroll CanvasPosition into view")
 	ctrl:SelectUid(nil)
 
 	-- 375x812: อยู่กลาง, ลดคอลัมน์ (< 8) เพื่อให้ช่อง >= 40px

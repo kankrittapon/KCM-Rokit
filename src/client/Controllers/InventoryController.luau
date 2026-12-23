@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local EquipmentConfig = require(Shared:WaitForChild("Config"):WaitForChild("Equipment") :: ModuleScript)
 local ItemsConfig = require(Shared:WaitForChild("Config"):WaitForChild("Items") :: ModuleScript)
 local InventoryModel = require(Shared:WaitForChild("Util"):WaitForChild("InventoryModel") :: ModuleScript)
 local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes") :: ModuleScript)
@@ -99,6 +100,19 @@ local ACTION_ERROR_LABELS: { [string]: string } = {
 	malformed_entry = "ข้อมูลไอเทมผิดปกติ ไม่สามารถจัดการได้",
 	invalid_count = "ต้องมีอย่างน้อย 2 ชิ้นจึงแบ่งครึ่งได้",
 	invalid_bag = "กระเป๋าไม่ถูกต้อง",
+	wrong_slot = "ไอเทมนี้ไม่สามารถใส่ในช่องที่เลือกได้",
+	empty_slot = "ช่องนี้ไม่มีอุปกรณ์ให้ถอด",
+	invalid_slot = "ช่องสวมใส่ไม่ถูกต้อง",
+	invalid_uid = "ข้อมูลไอเทมไม่ถูกต้อง",
+	not_loaded = "ข้อมูลตัวละครยังไม่พร้อมใช้งาน",
+}
+
+export type EquipmentBridge = {
+	OnToggleRequested: (() -> ())?,
+	OnBagOpenChanged: ((isOpen: boolean) -> ())?,
+	OnViewportChanged: ((width: number, height: number, isRightAligned: boolean) -> ())?,
+	OnSnapshotUpdated: ((snapshot: RemoteProtocol.InventorySnapshotData) -> ())?,
+	OnEquipSent: ((slotId: string) -> ())?,
 }
 
 type SlotWidget = {
@@ -119,10 +133,14 @@ local InventoryController = {
 }
 
 local started = false
+local bagOpen = false
+local panelSuppressed = false
 local latestSnapshot: RemoteProtocol.InventorySnapshotData? = nil
 local activeTab: RemoteProtocol.BagName = "personal"
 local searchQuery = ""
 local selectedUid: string? = nil
+local preferredEquipSlot: string? = nil
+local equipmentBridge: EquipmentBridge? = nil
 local confirmDiscardUid: string? = nil
 local confirmDiscardCount: number? = nil
 local compactLayout = false
@@ -161,6 +179,7 @@ local detailInfoLabel: TextLabel? = nil
 local actionBarFrame: Frame? = nil
 local actionBarLayout: UIListLayout? = nil
 local moveButton: TextButton? = nil
+local equipButton: TextButton? = nil
 local splitButton: TextButton? = nil
 local discardButton: TextButton? = nil
 local confirmDiscardButton: TextButton? = nil
@@ -185,6 +204,69 @@ local function getCategorySymbol(def: ItemsConfig.ItemDef?): string
 		return "?"
 	end
 	return CATEGORY_SYMBOLS[def.category] or "?"
+end
+
+local function formatItemStats(stats: ItemsConfig.ItemStats?): string
+	if stats == nil then
+		return ""
+	end
+	local parts: { string } = {}
+	local order: { { key: string, label: string } } = {
+		{ key = "ap", label = "AP" },
+		{ key = "dp", label = "DP" },
+		{ key = "accuracy", label = "แม่นยำ" },
+		{ key = "evasion", label = "หลบหลีก" },
+		{ key = "critScore", label = "คริ" },
+	}
+	for _, entry in order do
+		local value = (stats :: any)[entry.key]
+		if type(value) == "number" and value ~= 0 then
+			local sign = if value > 0 then "+" else ""
+			table.insert(parts, string.format("%s %s%d", entry.label, sign, value))
+		end
+	end
+	return table.concat(parts, " · ")
+end
+
+-- หาช่องสวมใส่ปลายทาง: ช่องที่เลือกไว้ถ้าชนิดตรง -> ช่องว่างแรกที่ชนิดตรง -> ช่องแรกที่ชนิดตรง (สลับ)
+function InventoryController.ResolveEquipSlot(
+	def: ItemsConfig.ItemDef?,
+	equipped: { [string]: RemoteProtocol.InventoryItemPayload }?,
+	preferredSlot: string?
+): string?
+	if def == nil or def.equipType == nil then
+		return nil
+	end
+	local function matches(slot: EquipmentConfig.Slot): boolean
+		return slot.group == def.category and slot.accepts == def.equipType
+	end
+	if preferredSlot ~= nil then
+		local preferred = EquipmentConfig.BY_ID[preferredSlot]
+		if preferred ~= nil and matches(preferred) then
+			return preferred.id
+		end
+	end
+	local firstMatch: string? = nil
+	for _, slot in EquipmentConfig.SLOTS do
+		if matches(slot) then
+			if firstMatch == nil then
+				firstMatch = slot.id
+			end
+			if equipped == nil or equipped[slot.id] == nil then
+				return slot.id
+			end
+		end
+	end
+	return firstMatch
+end
+
+local function syncPanelVisibility()
+	if panelFrame ~= nil then
+		panelFrame.Visible = bagOpen and not panelSuppressed
+	end
+	if toggleButton ~= nil then
+		toggleButton.Visible = not bagOpen
+	end
 end
 
 local function getActiveBag(): RemoteProtocol.BagSnapshotPayload?
@@ -409,6 +491,7 @@ local function applyResponsiveLayout(viewportWidth: number, viewportHeight: numb
 		or actionBarFrame == nil
 		or actionBarLayout == nil
 		or moveButton == nil
+		or equipButton == nil
 		or splitButton == nil
 		or discardButton == nil
 		or confirmDiscardButton == nil
@@ -457,6 +540,7 @@ local function applyResponsiveLayout(viewportWidth: number, viewportHeight: numb
 		actionBarLayout.Padding = UDim.new(0, 4)
 		local btnSize = UDim2.new(1, 0, 0, 40)
 		moveButton.Size = btnSize
+		equipButton.Size = btnSize
 		splitButton.Size = btnSize
 		discardButton.Size = btnSize
 		confirmDiscardButton.Size = btnSize
@@ -488,10 +572,15 @@ local function applyResponsiveLayout(viewportWidth: number, viewportHeight: numb
 		actionBarLayout.Padding = UDim.new(0, 6)
 		local btnSize = UDim2.fromOffset(98, 40)
 		moveButton.Size = btnSize
+		equipButton.Size = btnSize
 		splitButton.Size = btnSize
 		discardButton.Size = btnSize
 		confirmDiscardButton.Size = btnSize
 		cancelDiscardButton.Size = btnSize
+	end
+
+	if equipmentBridge ~= nil and equipmentBridge.OnViewportChanged ~= nil then
+		equipmentBridge.OnViewportChanged(safeW, safeH, rightAlignedLayout)
 	end
 end
 
@@ -531,6 +620,7 @@ local function renderDetailPanel()
 	if
 		detailInfoLabel == nil
 		or moveButton == nil
+		or equipButton == nil
 		or splitButton == nil
 		or discardButton == nil
 		or confirmDiscardButton == nil
@@ -548,6 +638,7 @@ local function renderDetailPanel()
 		confirmDiscardCount = nil
 		detailInfoLabel.Text = "แตะช่องไอเทมเพื่อดูรายละเอียด"
 		moveButton.Visible = false
+		equipButton.Visible = false
 		splitButton.Visible = false
 		discardButton.Visible = false
 		confirmDiscardButton.Visible = false
@@ -562,7 +653,8 @@ local function renderDetailPanel()
 	local totalWeight = unitWeight * item.count
 
 	local canMove = def ~= nil and (activeTab == "personal" or activeTab == "family")
-	local canSplit = canMove and item.count >= 2
+	local canEquip = activeTab == "personal" and def ~= nil and def.equipType ~= nil and item.count == 1
+	local canSplit = canMove and item.count >= 2 and not canEquip
 	local canDiscard = def ~= nil
 	local isConfirming = canDiscard and confirmDiscardUid == item.uid and confirmDiscardCount == item.count
 
@@ -571,6 +663,7 @@ local function renderDetailPanel()
 		detailInfoLabel.Text =
 			string.format("ยืนยันทิ้ง %s x%d หรือไม่?", fullName, item.count)
 		moveButton.Visible = false
+		equipButton.Visible = false
 		splitButton.Visible = false
 		discardButton.Visible = false
 		confirmDiscardButton.Visible = true
@@ -585,20 +678,27 @@ local function renderDetailPanel()
 			confirmDiscardButton.LayoutOrder = 2
 		end
 	else
-		detailInfoLabel.Text = string.format(
-			"%s [%s]  |  x%d  |  %d LT/ชิ้น (รวม %d LT)",
-			fullName,
-			rarityText,
-			item.count,
-			unitWeight,
-			totalWeight
-		)
+		local statText = if def ~= nil then formatItemStats(def.stats) else ""
+		if #statText > 0 then
+			detailInfoLabel.Text =
+				string.format("%s [%s]  |  %s  |  %d LT", fullName, rarityText, statText, totalWeight)
+		else
+			detailInfoLabel.Text = string.format(
+				"%s [%s]  |  x%d  |  %d LT/ชิ้น (รวม %d LT)",
+				fullName,
+				rarityText,
+				item.count,
+				unitWeight,
+				totalWeight
+			)
+		end
 		moveButton.Visible = canMove
 		if activeTab == "personal" then
 			moveButton.Text = "ย้ายไปแฟมิลี่"
 		elseif activeTab == "family" then
 			moveButton.Text = "ย้ายไปส่วนตัว"
 		end
+		equipButton.Visible = canEquip
 		splitButton.Visible = canSplit
 		discardButton.Visible = canDiscard
 		confirmDiscardButton.Visible = false
@@ -615,7 +715,7 @@ local function barColorForRatio(ratio: number): Color3
 	return COLOR_BAR_NORMAL
 end
 
-local function renderInventory()
+local function renderInventory(scrollToSelected: boolean?)
 	if
 		slotsLabel == nil
 		or slotsBarFill == nil
@@ -763,7 +863,8 @@ local function renderInventory()
 	end
 
 	renderDetailPanel()
-	if selectedIndex ~= nil then
+	-- เลื่อนตารางเฉพาะเมื่อเพิ่งเลือกไอเทมหรือ layout เปลี่ยน (กันตารางเด้งกลับขณะผู้เล่นกำลังเลื่อนดูตอน snapshot ใหม่เข้า)
+	if selectedIndex ~= nil and (layoutChanged or scrollToSelected == true) then
 		ensureSelectedSlotVisible(selectedIndex, layoutChanged)
 	end
 end
@@ -828,7 +929,7 @@ local function buildGui()
 
 	local title = Instance.new("TextLabel")
 	title.Name = "Title"
-	title.Size = UDim2.new(1, -56, 1, 0)
+	title.Size = UDim2.new(1, -148, 1, 0)
 	title.Position = UDim2.fromOffset(14, 0)
 	title.BackgroundTransparency = 1
 	title.TextColor3 = COLOR_TEXT_PRIMARY
@@ -837,6 +938,20 @@ local function buildGui()
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.Text = "กระเป๋า"
 	title.Parent = headerBar
+
+	local equipmentBtn = Instance.new("TextButton")
+	equipmentBtn.Name = "EquipmentButton"
+	equipmentBtn.AnchorPoint = Vector2.new(1, 0.5)
+	equipmentBtn.Size = UDim2.fromOffset(86, 40)
+	equipmentBtn.Position = UDim2.new(1, -48, 0.5, 0)
+	equipmentBtn.BackgroundColor3 = Color3.fromRGB(46, 42, 34)
+	equipmentBtn.BorderSizePixel = 1
+	equipmentBtn.BorderColor3 = COLOR_GOLD_ACCENT
+	equipmentBtn.TextColor3 = COLOR_TEXT_PRIMARY
+	equipmentBtn.Font = Enum.Font.SourceSansBold
+	equipmentBtn.TextSize = 14
+	equipmentBtn.Text = "อุปกรณ์"
+	equipmentBtn.Parent = headerBar
 
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "CloseButton"
@@ -1155,7 +1270,7 @@ local function buildGui()
 	discardBtn.Visible = false
 	discardBtn.Parent = actionBar
 
-	-- วางปุ่มแบ่งครึ่งหลังปุ่มทิ้ง (LayoutOrder 3) เพื่อให้ตำแหน่งปุ่มทิ้งคงที่เสมอเมื่อเทียบกับปุ่มยกเลิกตอนรอยืนยัน
+	-- วางปุ่มแบ่งครึ่งและปุ่มใส่หลังปุ่มทิ้ง (LayoutOrder 3) ของ maxStack 1 ไม่แบ่งกองจึงใช้ตำแหน่งเดียวกันโดยไม่ขยับปุ่มทิ้ง
 	local splitBtn = Instance.new("TextButton")
 	splitBtn.Name = "SplitButton"
 	splitBtn.LayoutOrder = 3
@@ -1168,6 +1283,19 @@ local function buildGui()
 	splitBtn.Text = "แบ่งครึ่ง"
 	splitBtn.Visible = false
 	splitBtn.Parent = actionBar
+
+	local equipBtn = Instance.new("TextButton")
+	equipBtn.Name = "EquipButton"
+	equipBtn.LayoutOrder = 3
+	equipBtn.Size = UDim2.fromOffset(98, 40)
+	equipBtn.BackgroundColor3 = Color3.fromRGB(64, 92, 58)
+	equipBtn.BorderSizePixel = 0
+	equipBtn.TextColor3 = COLOR_TEXT_PRIMARY
+	equipBtn.Font = Enum.Font.SourceSansBold
+	equipBtn.TextSize = 14
+	equipBtn.Text = "ใส่"
+	equipBtn.Visible = false
+	equipBtn.Parent = actionBar
 
 	local confirmBtn = Instance.new("TextButton")
 	confirmBtn.Name = "ConfirmDiscardButton"
@@ -1234,6 +1362,14 @@ local function buildGui()
 	)
 	table.insert(
 		connections,
+		equipmentBtn.Activated:Connect(function()
+			if equipmentBridge ~= nil and equipmentBridge.OnToggleRequested ~= nil then
+				equipmentBridge.OnToggleRequested()
+			end
+		end)
+	)
+	table.insert(
+		connections,
 		closeBtn.Activated:Connect(function()
 			InventoryController:SetOpen(false)
 		end)
@@ -1260,6 +1396,12 @@ local function buildGui()
 		connections,
 		moveBtn.Activated:Connect(function()
 			InventoryController:RequestMoveSelected()
+		end)
+	)
+	table.insert(
+		connections,
+		equipBtn.Activated:Connect(function()
+			InventoryController:RequestEquipSelected()
 		end)
 	)
 	table.insert(
@@ -1310,6 +1452,7 @@ local function buildGui()
 	actionBarFrame = actionBar
 	actionBarLayout = actionLayout
 	moveButton = moveBtn
+	equipButton = equipBtn
 	splitButton = splitBtn
 	discardButton = discardBtn
 	confirmDiscardButton = confirmBtn
@@ -1339,10 +1482,14 @@ end
 
 function InventoryController:Init()
 	started = false
+	bagOpen = false
+	panelSuppressed = false
 	latestSnapshot = nil
 	activeTab = "personal"
 	searchQuery = ""
 	selectedUid = nil
+	preferredEquipSlot = nil
+	equipmentBridge = nil
 	confirmDiscardUid = nil
 	confirmDiscardCount = nil
 	compactLayout = false
@@ -1383,6 +1530,9 @@ function InventoryController:Start()
 			if decoded ~= nil then
 				latestSnapshot = decoded
 				renderInventory()
+				if equipmentBridge ~= nil and equipmentBridge.OnSnapshotUpdated ~= nil then
+					equipmentBridge.OnSnapshotUpdated(decoded)
+				end
 			end
 		end)
 	)
@@ -1412,6 +1562,8 @@ function InventoryController:Start()
 			if decoded.action == "split" and reason == "inventory_full" then
 				text =
 					"กระเป๋าช่องเต็ม ไม่สามารถแบ่งครึ่งได้"
+			elseif decoded.action == "unequip" and reason == "inventory_full" then
+				text = "กระเป๋าส่วนตัวเต็ม ถอดไม่ได้"
 			else
 				text = ACTION_ERROR_LABELS[reason] or "ไม่สามารถทำรายการได้"
 			end
@@ -1448,6 +1600,8 @@ end
 
 function InventoryController:Stop()
 	started = false
+	bagOpen = false
+	panelSuppressed = false
 	toastToken += 1
 	ContextActionService:UnbindAction(TOGGLE_ACTION_NAME)
 	for _, conn in connections do
@@ -1484,6 +1638,7 @@ function InventoryController:Stop()
 	actionBarFrame = nil
 	actionBarLayout = nil
 	moveButton = nil
+	equipButton = nil
 	splitButton = nil
 	discardButton = nil
 	confirmDiscardButton = nil
@@ -1492,6 +1647,8 @@ function InventoryController:Stop()
 	latestSnapshot = nil
 	searchQuery = ""
 	selectedUid = nil
+	preferredEquipSlot = nil
+	equipmentBridge = nil
 	confirmDiscardUid = nil
 	confirmDiscardCount = nil
 	compactLayout = false
@@ -1502,25 +1659,45 @@ function InventoryController:Stop()
 end
 
 function InventoryController:SetOpen(isOpen: boolean)
-	if panelFrame ~= nil then
-		panelFrame.Visible = isOpen
-		if toggleButton ~= nil then
-			toggleButton.Visible = not isOpen
-		end
-		if not isOpen then
-			confirmDiscardUid = nil
-			confirmDiscardCount = nil
-		end
-		if isOpen then
-			renderInventory()
-		end
+	bagOpen = isOpen
+	if not isOpen then
+		panelSuppressed = false
+		confirmDiscardUid = nil
+		confirmDiscardCount = nil
+		preferredEquipSlot = nil
+	end
+	syncPanelVisibility()
+	if isOpen then
+		renderInventory()
+	end
+	if equipmentBridge ~= nil and equipmentBridge.OnBagOpenChanged ~= nil then
+		equipmentBridge.OnBagOpenChanged(isOpen)
 	end
 end
 
+function InventoryController:IsOpen(): boolean
+	return bagOpen
+end
+
+function InventoryController:SetPanelSuppressed(suppressed: boolean)
+	panelSuppressed = suppressed
+	syncPanelVisibility()
+end
+
+function InventoryController:SetEquipmentBridge(bridge: EquipmentBridge?)
+	equipmentBridge = bridge
+end
+
+function InventoryController:SetPreferredEquipSlot(slotId: string?)
+	preferredEquipSlot = slotId
+end
+
+function InventoryController:GetPreferredEquipSlot(): string?
+	return preferredEquipSlot
+end
+
 function InventoryController:Toggle()
-	if panelFrame ~= nil then
-		self:SetOpen(not panelFrame.Visible)
-	end
+	self:SetOpen(not bagOpen)
 end
 
 function InventoryController:SetActiveTab(tab: RemoteProtocol.BagName)
@@ -1566,7 +1743,35 @@ function InventoryController:SelectUid(uid: string?)
 		end
 		selectedUid = uid
 	end
-	renderInventory()
+	renderInventory(uid ~= nil)
+end
+
+function InventoryController:RequestEquipSelected()
+	if selectedUid == nil or activeTab ~= "personal" then
+		return
+	end
+	if confirmDiscardUid ~= nil then
+		confirmDiscardUid = nil
+		confirmDiscardCount = nil
+		renderDetailPanel()
+	end
+	local bag = getActiveBag()
+	local visibleItems = getFilteredItems(bag)
+	local item = findItemInList(visibleItems, selectedUid)
+	if item == nil or item.count ~= 1 then
+		return
+	end
+	local def = getItemDef(item.itemId)
+	local equipped = if latestSnapshot ~= nil then latestSnapshot.equipped else nil
+	local targetSlot = InventoryController.ResolveEquipSlot(def, equipped, preferredEquipSlot)
+	if targetSlot == nil then
+		return
+	end
+	local equipRemote = Remotes.Get("EquipIntent")
+	equipRemote:FireServer(RemoteProtocol.BuildEquipIntent(item.uid, targetSlot))
+	if equipmentBridge ~= nil and equipmentBridge.OnEquipSent ~= nil then
+		equipmentBridge.OnEquipSent(targetSlot)
+	end
 end
 
 function InventoryController:RequestMoveSelected()

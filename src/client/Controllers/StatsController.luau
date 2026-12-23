@@ -18,9 +18,11 @@ local StatsController = {
 
 local latest: RemoteProtocol.Snapshot? = nil
 local connection: RBXScriptConnection? = nil
+local listeners: { (RemoteProtocol.Snapshot) -> () } = {}
 
 function StatsController:Init()
 	latest = nil
+	table.clear(listeners)
 end
 
 function StatsController:Start()
@@ -33,6 +35,9 @@ function StatsController:Start()
 		local snapshot = RemoteProtocol.DecodeSnapshot(payload)
 		if snapshot ~= nil then
 			latest = snapshot
+			for _, fn in table.clone(listeners) do
+				fn(snapshot)
+			end
 		end
 	end)
 end
@@ -43,6 +48,23 @@ function StatsController:Stop()
 		connection = nil
 	end
 	latest = nil
+	table.clear(listeners)
+end
+
+-- สมัครรับแจ้งเตือนเมื่อได้รับ StatsSnapshot ใหม่ (คืนฟังก์ชันยกเลิก)
+function StatsController:OnChanged(callback: (RemoteProtocol.Snapshot) -> ()): () -> ()
+	table.insert(listeners, callback)
+	local active = true
+	return function()
+		if not active then
+			return
+		end
+		active = false
+		local idx = table.find(listeners, callback)
+		if idx ~= nil then
+			table.remove(listeners, idx)
+		end
+	end
 end
 
 -- คืน snapshot ล่าสุด (nil = ยังไม่เคยได้รับจาก Server)
