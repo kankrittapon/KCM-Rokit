@@ -4,7 +4,7 @@
 
 	- รับ Respawn:Options จาก Server และส่งเฉพาะ Respawn:ChooseIntent ({ v, choice })
 	- แสดงชื่อสถานที่ เวลานับถอยหลัง และเหตุผลเมื่อปุ่มใช้ไม่ได้
-	- รองรับทั้งคอมและมือถือ ไม่ทับปุ่มกระเป๋ามุมขวาล่าง · เกิดใหม่แล้วซ่อนทันที ไม่มี GUI ซ้ำ
+	- รองรับทั้งคอมและมือถือ ไม่ทับปุ่มกระเป๋าที่ขอบขวากลางจอ · เกิดใหม่แล้วซ่อนทันที ไม่มี GUI ซ้ำ
 ]]
 
 local Players = game:GetService("Players")
@@ -232,10 +232,10 @@ local function createChoiceButton(
 	local btn = Instance.new("TextButton")
 	btn.Name = name
 	btn.LayoutOrder = layoutOrder
-	btn.Size = UDim2.new(1, 0, 0, 58)
+	btn.Size = UDim2.new(1, 0, 0, 48)
 	btn.BorderSizePixel = 0
 	btn.Font = Enum.Font.SourceSansBold
-	btn.TextSize = 17
+	btn.TextSize = 16
 	btn.TextWrapped = true
 	btn.BackgroundColor3 = COLOR_DISABLED_BG
 	btn.TextColor3 = COLOR_DISABLED_TEXT
@@ -275,12 +275,13 @@ local function buildGui()
 	screenGui.DisplayOrder = 20
 	screenGui.Parent = playerGui
 
-	-- วางกลางจอเยื้องบนเล็กน้อยเพื่อไม่ทับปุ่มกระเป๋ามุมขวาล่างบนมือถือ
+	-- วางกลางจอ สูงตามเนื้อหา (~246px) ให้พอดีจอมือถือแนวนอน 844x390 และไม่ทับปุ่มกระเป๋าที่ขอบขวากลางจอ
 	local panel = Instance.new("Frame")
 	panel.Name = "RespawnPanel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
-	panel.Position = UDim2.fromScale(0.5, 0.45)
-	panel.Size = UDim2.fromScale(0.88, 0.62)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.fromScale(0.88, 0)
+	panel.AutomaticSize = Enum.AutomaticSize.Y
 	panel.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
 	panel.BackgroundTransparency = 0.06
 	panel.BorderSizePixel = 0
@@ -292,19 +293,19 @@ local function buildGui()
 	corner.Parent = panel
 
 	local constraint = Instance.new("UISizeConstraint")
-	constraint.MaxSize = Vector2.new(380, 330)
-	constraint.MinSize = Vector2.new(250, 260)
+	constraint.MaxSize = Vector2.new(380, 360)
+	constraint.MinSize = Vector2.new(250, 0)
 	constraint.Parent = panel
 
 	local padding = Instance.new("UIPadding")
-	padding.PaddingTop = UDim.new(0, 14)
-	padding.PaddingBottom = UDim.new(0, 14)
-	padding.PaddingLeft = UDim.new(0, 16)
-	padding.PaddingRight = UDim.new(0, 16)
+	padding.PaddingTop = UDim.new(0, 12)
+	padding.PaddingBottom = UDim.new(0, 12)
+	padding.PaddingLeft = UDim.new(0, 14)
+	padding.PaddingRight = UDim.new(0, 14)
 	padding.Parent = panel
 
 	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 10)
+	layout.Padding = UDim.new(0, 8)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.Parent = panel
@@ -312,22 +313,22 @@ local function buildGui()
 	local title = Instance.new("TextLabel")
 	title.Name = "Title"
 	title.LayoutOrder = 1
-	title.Size = UDim2.new(1, 0, 0, 30)
+	title.Size = UDim2.new(1, 0, 0, 26)
 	title.BackgroundTransparency = 1
 	title.TextColor3 = Color3.fromRGB(245, 110, 110)
 	title.Font = Enum.Font.SourceSansBold
-	title.TextSize = 24
+	title.TextSize = 21
 	title.Text = "คุณเสียชีวิต — เลือกจุดเกิดใหม่"
 	title.Parent = panel
 
 	local autoText = Instance.new("TextLabel")
 	autoText.Name = "AutoCountdown"
 	autoText.LayoutOrder = 2
-	autoText.Size = UDim2.new(1, 0, 0, 22)
+	autoText.Size = UDim2.new(1, 0, 0, 20)
 	autoText.BackgroundTransparency = 1
 	autoText.TextColor3 = Color3.fromRGB(205, 210, 222)
 	autoText.Font = Enum.Font.SourceSans
-	autoText.TextSize = 16
+	autoText.TextSize = 15
 	autoText.Text = ""
 	autoText.Parent = panel
 

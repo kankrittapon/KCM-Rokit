@@ -24,11 +24,13 @@ local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemotePr
 local log = Logger.scope("RespawnService")
 
 local VOID_MARGIN_STUDS = 5
+local SPAWN_RETRY_INTERVAL_SECONDS = 1
 
 type RespawnState = {
 	player: Player,
 	dead: boolean,
 	respawning: boolean,
+	retrySpawnAt: number?,
 	diedAt: number,
 	autoRespawnAt: number,
 	lastGroundedPos: { number }?,
@@ -129,6 +131,7 @@ function RespawnService:OnPlayerLoaded(player: Player)
 		player = player,
 		dead = false,
 		respawning = false,
+		retrySpawnAt = nil,
 		diedAt = 0,
 		autoRespawnAt = 0,
 		lastGroundedPos = nil,
@@ -191,6 +194,7 @@ function RespawnService:_onCharacterAdded(state: RespawnState, character: Model)
 	state.rootPart = nil
 	state.dead = false
 	state.respawning = false
+	state.retrySpawnAt = nil
 	state.lastGroundedPos = nil
 	state.pendingDeathPos = nil
 	state.pendingSafeZone = nil
@@ -235,6 +239,7 @@ end
 function RespawnService:_spawnAt(player: Player, state: RespawnState, pos: { number })
 	state.dead = false
 	state.respawning = true
+	state.retrySpawnAt = nil
 	state.lastGroundedPos = nil
 	state.pendingSpawnPos = { pos[1], pos[2], pos[3] }
 
@@ -242,7 +247,19 @@ function RespawnService:_spawnAt(player: Player, state: RespawnState, pos: { num
 		if states[player] ~= state then
 			return
 		end
-		player:LoadCharacter()
+		local ok, err = pcall(function()
+			player:LoadCharacter()
+		end)
+		if not ok then
+			if states[player] ~= state then
+				return
+			end
+			log.error("LoadCharacter failed; scheduling retry", {
+				userId = player.UserId,
+				err = tostring(err),
+			})
+			state.retrySpawnAt = os.clock() + SPAWN_RETRY_INTERVAL_SECONDS
+		end
 	end)
 end
 
@@ -334,7 +351,12 @@ function RespawnService:_tick()
 	local minSafeY = workspace.FallenPartsDestroyHeight + VOID_MARGIN_STUDS
 
 	for player, state in pairs(states) do
-		if state.dead and not state.respawning then
+		if state.respawning then
+			if state.retrySpawnAt ~= nil and now >= state.retrySpawnAt then
+				local pos = state.pendingSpawnPos or startNode.center
+				self:_spawnAt(player, state, pos)
+			end
+		elseif state.dead then
 			if now >= state.autoRespawnAt then
 				local village = state.pendingVillage or startNode
 				log.info("respawn timeout; spawning at nearest village", {
@@ -343,7 +365,7 @@ function RespawnService:_tick()
 				})
 				self:_spawnAt(player, state, village.center)
 			end
-		elseif not state.dead and not state.respawning then
+		else
 			local humanoid = state.humanoid
 			local rootPart = state.rootPart
 			if

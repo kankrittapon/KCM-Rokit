@@ -302,6 +302,7 @@ end
 local function makeTestPlayer(userId: number)
 	local charAdded = makeSignal()
 	local loadCount = 0
+	local failRemaining = 0
 	local lastRoot: any = nil
 	local lastHumanoid: any = nil
 	local player: any = {
@@ -310,6 +311,10 @@ local function makeTestPlayer(userId: number)
 		CharacterAdded = charAdded,
 	}
 	function player:LoadCharacter()
+		if failRemaining > 0 then
+			failRemaining -= 1
+			error("simulated LoadCharacter failure")
+		end
 		loadCount += 1
 		local char, hum, root = makeCharacter(0, 100, 0, "Air")
 		player.Character = char
@@ -319,6 +324,9 @@ local function makeTestPlayer(userId: number)
 	end
 	return {
 		player = player,
+		failNextLoads = function(count: number)
+			failRemaining = count
+		end,
 		getLoadCount = function()
 			return loadCount
 		end,
@@ -454,6 +462,41 @@ function suite.run()
 	ctx.advance(WorldConfig.RESPAWN_AUTO_TIMEOUT + 5)
 	ctx.tick()
 	check(p1.getLoadCount() == 4)
+
+	-- 8b) LoadCharacter error ครั้งแรก → ไม่ค้าง, เว้นช่วงก่อนลองใหม่ และครั้งถัดไปสำเร็จ (ทั้งเข้าเกมครั้งแรกและเกิดหลังตาย)
+	local p2 = makeTestPlayer(102)
+	p2.failNextLoads(1)
+	ctx.service:OnPlayerLoaded(p2.player)
+	check(p2.getLoadCount() == 0)
+	ctx.advance(0.5)
+	ctx.tick()
+	check(p2.getLoadCount() == 0, "must wait retry interval before retrying LoadCharacter")
+	ctx.advance(0.6)
+	ctx.tick()
+	check(p2.getLoadCount() == 1)
+	check(p2.getRoot().Position.X == cap.center[1] and p2.getRoot().Position.Z == cap.center[3])
+
+	-- เกิดหลังตาย error ครั้งแรก → กันส่ง choice ซ้ำ แล้วลองใหม่สำเร็จในรอบถัดไป
+	p2.getHumanoid().Died:Fire()
+	ctx.advance(WorldConfig.RESPAWN_WAIT_SAFE_ZONE)
+	p2.failNextLoads(1)
+	local okRetryChoice = ctx.service:HandleRespawnChoice(p2.player, "SafeZone")
+	check(okRetryChoice and p2.getLoadCount() == 1)
+	local okDupDuringRetry = ctx.service:HandleRespawnChoice(p2.player, "Village")
+	check(not okDupDuringRetry, "must not allow second choice while retry is pending")
+	ctx.advance(1.0)
+	ctx.tick()
+	check(p2.getLoadCount() == 2)
+
+	-- ออกเกมระหว่างรอ retry → ไม่เรียก LoadCharacter อีก
+	p2.getHumanoid().Died:Fire()
+	ctx.advance(WorldConfig.RESPAWN_WAIT_VILLAGE)
+	p2.failNextLoads(1)
+	check(ctx.service:HandleRespawnChoice(p2.player, "Village"))
+	ctx.service:OnPlayerRemoving(p2.player)
+	ctx.advance(2.0)
+	ctx.tick()
+	check(p2.getLoadCount() == 2)
 
 	ctx.service:Stop()
 
