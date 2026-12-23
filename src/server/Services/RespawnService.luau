@@ -275,7 +275,16 @@ function RespawnService:_spawnAt(player: Player, state: RespawnState, pos: { num
 			end
 		end
 
-		if states[player] ~= state or player.Character ~= character or humanoid == nil then
+		if states[player] ~= state or player.Character ~= character then
+			return
+		end
+		if humanoid == nil or rootPart == nil then
+			log.error("character missing Humanoid or HumanoidRootPart; scheduling retry", {
+				userId = player.UserId,
+				hasHumanoid = humanoid ~= nil,
+				hasRootPart = rootPart ~= nil,
+			})
+			state.retrySpawnAt = os.clock() + SPAWN_RETRY_INTERVAL_SECONDS
 			return
 		end
 		if humanoid.Health <= 0 then

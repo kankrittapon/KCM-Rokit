@@ -543,6 +543,44 @@ function suite.run()
 	p3.getHumanoid().Died:Fire()
 	check(ctx.sentOptions[#ctx.sentOptions].data.deathPointAvailable == false)
 
+	-- 8d) LoadCharacter สำเร็จแต่ตัวละครไม่มี Humanoid/HumanoidRootPart → ตั้ง retry และลองใหม่จนสำเร็จ
+	local p4CharAdded = makeSignal()
+	local p4Loads = 0
+	local p4Root: any = nil
+	local p4: any = { UserId = 104, Character = nil, CharacterAdded = p4CharAdded }
+	function p4:LoadCharacter()
+		p4Loads += 1
+		if p4Loads == 1 then
+			local brokenChar = {
+				Parent = {},
+				FindFirstChildOfClass = function()
+					return nil
+				end,
+				FindFirstChild = function()
+					return nil
+				end,
+				WaitForChild = function()
+					return nil
+				end,
+			}
+			p4.Character = brokenChar
+			p4CharAdded:Fire(brokenChar)
+			return
+		end
+		local char, _hum, root = makeCharacter(0, 100, 0, "Air")
+		p4.Character = char
+		p4Root = root
+		p4CharAdded:Fire(char)
+		root.CFrame = makeCFrame(0, 103, 0)
+		root.Position = makeVector3(0, 103, 0)
+	end
+	ctx.service:OnPlayerLoaded(p4)
+	check(p4Loads == 1 and p4Root == nil)
+	ctx.advance(1.0)
+	ctx.tick()
+	check(p4Loads == 2 and p4Root ~= nil)
+	check(p4Root.Position.X == cap.center[1] and p4Root.Position.Z == cap.center[3])
+
 	ctx.service:Stop()
 
 	-- 9) StatsService: ช่วงไม่โดนดาเมจ 3 วิ, หลุดทันทีเมื่อโจมตี (ClearSpawnProtection), และหมดอายุเองเมื่อครบเวลา
