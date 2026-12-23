@@ -2,7 +2,7 @@
 --[[
 	EquipmentController — หน้าสวมใส่อุปกรณ์และเจ็ม (แผงเดียว 2 หน้า เปิดคู่กับกระเป๋า, docs/INTERFACES.md §2, §3.4)
 
-	- แผงเดียว 2 หน้า: "อุปกรณ์" (13 ช่องวงรอบ + หินเสริมสถานะตรงกลาง + อาร์ติแฟกต์ซ้าย/ขวา) และ "เจ็ม" (16 ช่องลายสมมาตร)
+	- แผงเดียว 2 หน้า: "อุปกรณ์" (15 ช่องวงรอบรวมอาร์ติแฟกต์ซ้าย/ขวา + หินเสริมสถานะกลาง) และ "เจ็ม" (16 ช่องลายสมมาตร)
 	- จอกว้าง (IsRightAligned): เปิดคู่กระเป๋าอยู่ด้านซ้ายไม่ทับกัน · จอแคบ/เตี้ย: แทนที่กระเป๋าพร้อมปุ่มกลับไปกระเป๋า
 	- แสดงค่าสถานะ AP, DP, ความแม่นยำ, หลบหลีก จาก StatsController โดยตรง (ห้ามคำนวณเอง)
 	- หน้าเจ็มแสดงผลรวมค่าสถานะจากเจ็มที่ใส่ (อ่านจาก Items เพื่อแสดงผลอย่างเดียว)
@@ -103,12 +103,16 @@ local RARITY_BG_COLORS: { [string]: Color3 } = {
 	MiniBoss = Color3.fromRGB(54, 44, 24),
 }
 
--- ลำดับ 13 ช่องวงรอบ (เริ่มจากซ้ายบนตามเข็มนาฬิกา: หมวก/เกราะด้านบน, แหวนขวา, อาวุธด้านล่าง, ต่างหูซ้าย)
+-- เริ่มที่ 9 นาฬิกา เดินตามเข็มถึง 3 นาฬิกาแล้ววนกลับทางครึ่งล่าง
 local RING_SLOT_ORDER: { string } = {
+	"Artifact1",
+	"Earring2",
+	"Earring1",
 	"Helmet",
 	"Armor",
 	"Ring1",
 	"Ring2",
+	"Artifact2",
 	"Gloves",
 	"Necklace",
 	"SubWeapon",
@@ -116,8 +120,6 @@ local RING_SLOT_ORDER: { string } = {
 	"MainWeapon",
 	"Belt",
 	"Shoes",
-	"Earring2",
-	"Earring1",
 }
 
 local PAGE_ORDER: { EquipmentPage } = { "equipment", "gems" }
@@ -188,7 +190,7 @@ function EquipmentController.ComputeGemStats(
 end
 
 -- คำนวณกรอบแผงและตำแหน่งช่องทั้ง 32 ช่องแบบบริสุทธิ์ (เทสต์ตรวจไม่ทับ/ไม่ล้นได้บนทุกขนาดจอ)
-function EquipmentController.ComputeLayout(viewportWidth: number, viewportHeight: number): PanelLayout
+local function computeLayout(viewportWidth: number, viewportHeight: number, guiHeight: number?): PanelLayout
 	local safeW = if viewportWidth > 0 then viewportWidth else DEFAULT_VIEWPORT_WIDTH
 	local safeH = if viewportHeight > 0 then viewportHeight else DEFAULT_VIEWPORT_HEIGHT
 	local compact = safeH < COMPACT_HEIGHT_THRESHOLD
@@ -197,30 +199,27 @@ function EquipmentController.ComputeLayout(viewportWidth: number, viewportHeight
 	local panelWidth: number
 	local panelHeight: number
 	local panelX: number
-	local panelY: number
+	local availableH = if guiHeight and guiHeight > 0 then guiHeight else safeH
 	local canvasWidth: number
 	local canvasHeight: number
 
 	if compact then
 		panelWidth = math.clamp(math.floor(safeW * 0.90), 340, 740)
-		panelHeight = math.clamp(math.floor(safeH * 0.92), 320, 358)
+		panelHeight = math.clamp(math.round(availableH * 0.92), 320, 358)
 		panelX = math.floor((safeW - panelWidth) / 2)
-		panelY = math.floor((safeH - panelHeight) / 2)
 		canvasWidth = math.max(320, math.floor(panelWidth * 0.59) - 10)
 		canvasHeight = panelHeight - 54
 	elseif sideBySide then
 		local maxLeftWidth = safeW - INVENTORY_WIDE_WIDTH - INVENTORY_RIGHT_MARGIN - PANEL_GAP - 20
 		panelWidth = math.clamp(maxLeftWidth, 340, 480)
-		panelHeight = math.clamp(math.floor(safeH * 0.88), 320, 620)
+		panelHeight = math.clamp(math.round(availableH * 0.88), 320, 620)
 		panelX = safeW - INVENTORY_WIDE_WIDTH - INVENTORY_RIGHT_MARGIN - PANEL_GAP - panelWidth
-		panelY = math.floor((safeH - panelHeight) / 2)
 		canvasWidth = panelWidth - 16
 		canvasHeight = panelHeight - 238
 	else
 		panelWidth = math.clamp(math.floor(safeW * 0.95), 340, 480)
-		panelHeight = math.clamp(math.floor(safeH * 0.88), 320, 620)
+		panelHeight = math.clamp(math.round(availableH * 0.88), 320, 620)
 		panelX = math.floor((safeW - panelWidth) / 2)
-		panelY = math.floor((safeH - panelHeight) / 2)
 		canvasWidth = panelWidth - 16
 		canvasHeight = panelHeight - 238
 	end
@@ -233,22 +232,19 @@ function EquipmentController.ComputeLayout(viewportWidth: number, viewportHeight
 	local maxRx = math.floor((canvasWidth - slotSize) / 2) - 4
 	local maxRy = math.floor((canvasHeight - slotSize) / 2) - 4
 
-	-- หน้าอุปกรณ์: 13 ช่องวงรอบ + หินเสริมสถานะตรงกลาง + อาร์ติแฟกต์ซ้าย/ขวา
+	-- หน้าอุปกรณ์: 15 ช่องวงรอบรวมอาร์ติแฟกต์ซ้าย/ขวา + หินเสริมสถานะกลาง
 	local eqRx = math.min(maxRx, math.floor(maxRy * 1.32))
 	local eqRy = math.min(maxRy, math.floor(maxRx * 1.08))
 	local equipmentSlots: { SlotRect } = {}
 	for index, slotId in ipairs(RING_SLOT_ORDER) do
-		local angle = -math.pi / 2 + (index - 1.5) * (2 * math.pi / #RING_SLOT_ORDER)
+		local angle = math.pi * (if index <= 8 then (index - 8) / 7 else (index - 8) / 8)
 		local x = math.floor(cx + eqRx * math.cos(angle) - half + 0.5)
 		local y = math.floor(cy + eqRy * math.sin(angle) - half + 0.5)
 		table.insert(equipmentSlots, { id = slotId, x = x, y = y, size = slotSize })
 	end
 	local centerX = math.floor(cx - half + 0.5)
 	local centerY = math.floor(cy - half + 0.5)
-	local artifactStep = slotSize + 6
 	table.insert(equipmentSlots, { id = "StatusStone", x = centerX, y = centerY, size = slotSize })
-	table.insert(equipmentSlots, { id = "Artifact1", x = centerX - artifactStep, y = centerY, size = slotSize })
-	table.insert(equipmentSlots, { id = "Artifact2", x = centerX + artifactStep, y = centerY, size = slotSize })
 
 	-- หน้าเจ็ม: วงใน 4 ช่อง (ลายสี่เหลี่ยมสมมาตร) + วงนอก 12 ช่อง (ลายนาฬิกา) = 16 ช่อง
 	local gemRx = math.min(maxRx, math.floor(maxRy * 1.28))
@@ -273,7 +269,7 @@ function EquipmentController.ComputeLayout(viewportWidth: number, viewportHeight
 		compact = compact,
 		sideBySide = sideBySide,
 		panelX = panelX,
-		panelY = panelY,
+		panelY = math.floor((availableH - panelHeight) / 2),
 		panelWidth = panelWidth,
 		panelHeight = panelHeight,
 		canvasWidth = canvasWidth,
@@ -281,6 +277,10 @@ function EquipmentController.ComputeLayout(viewportWidth: number, viewportHeight
 		equipmentSlots = equipmentSlots,
 		gemSlots = gemSlots,
 	}
+end
+
+function EquipmentController.ComputeLayout(viewportWidth: number, viewportHeight: number): PanelLayout
+	return computeLayout(viewportWidth, viewportHeight, nil)
 end
 
 local function isSlotOnPage(slot: EquipmentConfig.Slot, page: EquipmentPage): boolean
@@ -401,7 +401,11 @@ local function renderSlots()
 
 					widget.nameLabel.Text = itemName
 					widget.nameLabel.TextColor3 = COLOR_TEXT_PRIMARY
-					widget.subLabel.Text = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
+					local stats = if def ~= nil then InventoryController.FormatItemStats(def.stats) else ""
+					widget.subLabel.Text = stats
+						:gsub("แม่นยำ", "แม่น")
+						:gsub("หลบหลีก", "หลบ")
+						:gsub(" · ", "\n")
 					widget.subLabel.TextColor3 = COLOR_GOLD_ACCENT
 					widget.button.BackgroundColor3 = if isSelected then COLOR_SLOT_SELECTED_BG else rarityBg
 					widget.button.BorderSizePixel = if isSelected then 2 else 1
@@ -416,6 +420,10 @@ local function renderSlots()
 						then COLOR_SLOT_SELECTED_BORDER
 						else COLOR_SLOT_EMPTY_BORDER
 				end
+				local height = if string.find(widget.subLabel.Text, "\n") then 22 else 11
+				widget.nameLabel.Size = UDim2.new(1, -4, 1, -height - 3)
+				widget.subLabel.Position = UDim2.new(0, 1, 1, -height - 1)
+				widget.subLabel.Size = UDim2.new(1, -2, 0, height)
 			end
 		end
 	end
@@ -428,7 +436,8 @@ local function applyLayout(viewportWidth: number, viewportHeight: number)
 	lastViewportWidth = if viewportWidth > 0 then viewportWidth else DEFAULT_VIEWPORT_WIDTH
 	lastViewportHeight = if viewportHeight > 0 then viewportHeight else DEFAULT_VIEWPORT_HEIGHT
 
-	local layout = EquipmentController.ComputeLayout(lastViewportWidth, lastViewportHeight)
+	-- ใช้ความสูงหลังหัก GuiInset แต่เลือกโหมดจอจาก viewport เหมือนกระเป๋า
+	local layout = computeLayout(lastViewportWidth, lastViewportHeight, if guiRoot then guiRoot.AbsoluteSize.Y else nil)
 
 	if
 		panelFrame == nil
@@ -445,8 +454,8 @@ local function applyLayout(viewportWidth: number, viewportHeight: number)
 		return
 	end
 
-	panelFrame.AnchorPoint = Vector2.new(0, 0)
-	panelFrame.Position = UDim2.fromOffset(layout.panelX, layout.panelY)
+	panelFrame.AnchorPoint = Vector2.new(0, 0.5)
+	panelFrame.Position = UDim2.new(0, layout.panelX, 0.5, 0)
 	panelFrame.Size = UDim2.fromOffset(layout.panelWidth, layout.panelHeight)
 
 	backToBagButton.Visible = not layout.sideBySide
@@ -685,7 +694,6 @@ local function buildGui()
 		local nameLbl = Instance.new("TextLabel")
 		nameLbl.Name = "NameLabel"
 		nameLbl.Position = UDim2.fromOffset(2, 2)
-		nameLbl.Size = UDim2.new(1, -4, 1, -14)
 		nameLbl.BackgroundTransparency = 1
 		nameLbl.TextColor3 = COLOR_TEXT_MUTED
 		nameLbl.Font = Enum.Font.SourceSansSemibold
@@ -698,13 +706,10 @@ local function buildGui()
 
 		local subLbl = Instance.new("TextLabel")
 		subLbl.Name = "SubLabel"
-		subLbl.Position = UDim2.new(0, 2, 1, -12)
-		subLbl.Size = UDim2.new(1, -4, 0, 11)
 		subLbl.BackgroundTransparency = 1
 		subLbl.TextColor3 = COLOR_GOLD_ACCENT
 		subLbl.Font = Enum.Font.SourceSansBold
 		subLbl.TextSize = 10
-		subLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		subLbl.Text = ""
 		subLbl.Parent = btn
 
@@ -859,6 +864,14 @@ function EquipmentController:Start()
 	started = true
 
 	buildGui()
+	if guiRoot then
+		table.insert(
+			connections,
+			guiRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+				applyLayout(lastViewportWidth, lastViewportHeight)
+			end)
+		)
+	end
 
 	local initialSnap = InventoryController:GetSnapshot()
 	if initialSnap ~= nil and initialSnap.equipped ~= nil then

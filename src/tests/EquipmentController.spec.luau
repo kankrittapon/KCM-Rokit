@@ -54,6 +54,7 @@ local function makeInstance(className: string): any
 	local propSignals: { [string]: any } = {}
 	local data: { [string]: any } = {
 		ClassName = className,
+		AbsoluteSize = { Y = 0 },
 		Name = className,
 		Visible = true,
 		LayoutOrder = 0,
@@ -471,6 +472,26 @@ local function verifyAll32SlotLayout(eqCtrl: any)
 		end
 
 		checkPage("equipment", layout.equipmentSlots)
+		local slots = {}
+		for _, rect in layout.equipmentSlots do
+			slots[rect.id] = rect
+		end
+		local stone, left, right = slots.StatusStone, slots.Artifact1, slots.Artifact2
+		check(math.abs(2 * stone.x + stone.size - layout.canvasWidth) <= 1)
+		check(math.abs(2 * stone.y + stone.size - layout.canvasHeight) <= 1)
+		check(left.y == stone.y and right.y == stone.y and math.abs(left.x + right.x - 2 * stone.x) <= 1)
+		local upper = { "Earring2", "Earring1", "Helmet", "Armor", "Ring1", "Ring2" }
+		local lower = { "Gloves", "Necklace", "SubWeapon", "AwakeningWeapon", "MainWeapon", "Belt", "Shoes" }
+		for _, arc in { upper, lower } do
+			local previous = if arc == upper then left else right
+			for i, id in arc do
+				local r, mirror = slots[id], slots[arc[#arc + 1 - i]]
+				check(left.x < r.x and r.x < right.x, vp.name .. ": artifacts must be outermost")
+				check(r.y == mirror.y and math.abs(r.x + mirror.x - 2 * stone.x) <= 1, id .. ": asymmetric")
+				check(if arc == upper then r.y < stone.y and r.x > previous.x else r.y > stone.y and r.x < previous.x)
+				previous = r
+			end
+		end
 		checkPage("gems", layout.gemSlots)
 
 		-- ต้องครบทุกช่องใน EquipmentConfig.SLOTS (32 ช่อง)
@@ -530,6 +551,10 @@ local function run()
 
 	-- 2) จอกว้าง 1280x720: เปิดกระเป๋า -> กดปุ่มอุปกรณ์ในหัวกระเป๋า -> เห็นคู่กัน · ปิดกระเป๋า = ปิดแผง
 	invCtrl:UpdateLayoutForViewport(1280, 720)
+	eqGui.AbsoluteSize = { Y = 720 - 58 }
+	check(eqPanel.AnchorPoint.Y == invPanel.AnchorPoint.Y and eqPanel.Position.ys == invPanel.Position.ys)
+	check(eqPanel.Position.yo == 0 and eqPanel.Size.yo == math.round(eqGui.AbsoluteSize.Y * invPanel.Size.ys))
+	eqGui.AbsoluteSize = { Y = 0 }
 	invCtrl:SetOpen(true)
 	check(invPanel.Visible == true and eqPanel.Visible == false)
 	openEqBtn.Activated:Fire()
@@ -575,6 +600,7 @@ local function run()
 		{ uid = "u-helm", itemId = "shell_helm", count = 1 },
 		{ uid = "u-hide", itemId = "monster_hide", count = 5 },
 	}, {
+		Artifact1 = { uid = "a1", itemId = "mist_compass", count = 1 },
 		Gem1 = { uid = "g1", itemId = "ember_gem", count = 1 },
 		Gem2 = { uid = "g2", itemId = "cliff_gem", count = 1 },
 		Gem3 = { uid = "g3", itemId = "hawk_gem", count = 1 },
@@ -591,7 +617,16 @@ local function run()
 		"empty slot must show Thai slot name"
 	)
 
+	local artifact = findChild(slotCanvas, "EquipSlot_Artifact1")
+	local name, sub = findChild(artifact, "NameLabel"), findChild(artifact, "SubLabel")
+	check(sub.Text == "แม่น +1\nหลบ +1" and sub.Size.yo >= 20)
+	check(name.Position.yo + name.Size.yo <= sub.Position.yo, "stats overlap name")
+	artifact.Activated:Fire()
+	check(string.find(eqDetailInfo.Text, "แม่นยำ +1 · หลบหลีก +1", 1, true) ~= nil)
+
 	tabGems.Activated:Fire()
+	check(findChild(findChild(slotCanvas, "EquipSlot_Gem3"), "SubLabel").Text == "แม่น +2")
+	check(findChild(findChild(slotCanvas, "EquipSlot_Gem4"), "SubLabel").Text == "หลบ +2")
 	check(eqCtrl:GetPage() == "gems")
 	check(mainWeaponSlot.Visible == false and gem1Slot.Visible == true, "gem page must show gem slots")
 	check(
