@@ -23,6 +23,7 @@ local suites = {
 	{ name = "DataService", suite = require("./DataService.spec") },
 	{ name = "StatsService", suite = require("./StatsService.spec") },
 	{ name = "MovementController", suite = require("./MovementController.spec") },
+	{ name = "InventoryController", suite = require("./InventoryController.spec") },
 	{ name = "Worktree", suite = require("./Worktree.spec") },
 }
 
