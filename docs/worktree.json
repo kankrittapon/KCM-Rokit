@@ -1,0 +1,415 @@
+{
+  "title": "KCM MMORPG — Work Tree",
+  "categories": [
+    { "id": "core", "name": "แกนระบบ", "color": "#60a5fa" },
+    { "id": "character", "name": "ตัวละคร", "color": "#34d399" },
+    { "id": "movement", "name": "การเคลื่อนที่", "color": "#38bdf8" },
+    { "id": "combat", "name": "ต่อสู้", "color": "#f87171" },
+    { "id": "monsters", "name": "มอนสเตอร์", "color": "#fb923c" },
+    { "id": "items_economy", "name": "ไอเทมและเศรษฐกิจ", "color": "#fbbf24" },
+    { "id": "social_pk", "name": "สังคมและ PK", "color": "#c084fc" },
+    { "id": "world_channel", "name": "โลกและแชนแนล", "color": "#2dd4bf" },
+    { "id": "ui_visual", "name": "UI/ภาพ", "color": "#f472b6" }
+  ],
+  "nodes": [
+    {
+      "id": "core_server",
+      "category": "core",
+      "name": "แกนหลักเซิร์ฟเวอร์",
+      "summary": "โครงสร้างกลางของเกมสำหรับเปิดระบบทั้งหมด จัดตารางเวลา และบันทึกเหตุการณ์ฝั่งเซิร์ฟเวอร์",
+      "status": "done",
+      "requires": [],
+      "size": "major",
+      "source": [
+        "src/server/init.server.luau",
+        "src/server/Core/ServiceRegistry.luau",
+        "src/server/Core/Scheduler.luau",
+        "src/server/Core/Logger.luau"
+      ]
+    },
+    {
+      "id": "data_persistence",
+      "category": "core",
+      "name": "บันทึกข้อมูลตัวละคร",
+      "summary": "บันทึกและโหลดข้อมูลผู้เล่นอย่างปลอดภัย พร้อมระบบล็อกเซสชัน สำรองข้อมูล และรองรับการปรับโครงสร้างข้อมูลในอนาคต",
+      "status": "done",
+      "requires": ["core_server"],
+      "size": "major",
+      "source": [
+        "src/server/Services/DataService.luau",
+        "src/shared/Types/PlayerData.luau",
+        "src/shared/Util/ProfileMigrate.luau"
+      ]
+    },
+    {
+      "id": "network_sync",
+      "category": "core",
+      "name": "การสื่อสารและซิงก์ข้อมูล",
+      "summary": "รับคำสั่งจากผู้เล่น ตรวจสอบความถูกต้องฝั่งเซิร์ฟเวอร์ และส่งสถานะตัวละครกลับแบบอัตโนมัติ",
+      "status": "done",
+      "requires": ["core_server"],
+      "size": "major",
+      "source": [
+        "src/server/Services/RemoteService.luau",
+        "src/shared/Net/Remotes.luau",
+        "src/shared/Net/RemoteProtocol.luau",
+        "src/shared/Net/RateLimiter.luau"
+      ]
+    },
+    {
+      "id": "anticheat_system",
+      "category": "core",
+      "name": "ระบบป้องกันการโกง",
+      "summary": "ระบบป้องกันการโกงและตรวจสอบความถูกต้องของการเล่นฝั่งเซิร์ฟเวอร์จากส่วนกลาง",
+      "status": "planned",
+      "requires": ["network_sync"],
+      "size": "minor"
+    },
+    {
+      "id": "admin_tools",
+      "category": "core",
+      "name": "เครื่องมือผู้ดูแลระบบ",
+      "summary": "เครื่องมือสำหรับทีมงานดูแลผู้เล่นและแก้ไขปัญหาในเกม พร้อมบันทึกประวัติการทำงานทุกครั้ง",
+      "status": "planned",
+      "requires": ["core_server"],
+      "size": "minor"
+    },
+    {
+      "id": "worktree_page",
+      "category": "core",
+      "name": "หน้าผังความคืบหน้า (Work Tree)",
+      "summary": "หน้าเว็บสาธารณะแสดงผังฟีเจอร์และความคืบหน้าของโปรเจกต์แบบสายสกิล อัปเดตอัตโนมัติจากข้อมูลโปรเจกต์",
+      "status": "doing",
+      "requires": ["core_server"],
+      "size": "minor",
+      "source": [
+        "docs/worktree.json",
+        "web/worktree/index.html",
+        "web/worktree/compose.yaml"
+      ]
+    },
+    {
+      "id": "player_lifecycle",
+      "category": "character",
+      "name": "การเข้า-ออกเกมของตัวละคร",
+      "summary": "จัดการตอนผู้เล่นเข้าและออกจากเกม โหลดข้อมูลให้ครบก่อนเริ่มเล่น และบันทึกให้เรียบร้อยตอนออก",
+      "status": "done",
+      "requires": ["data_persistence"],
+      "size": "minor",
+      "source": [
+        "src/server/Services/PlayerService.luau"
+      ]
+    },
+    {
+      "id": "stats_progression",
+      "category": "character",
+      "name": "เลเวลและค่าสถานะตัวละคร",
+      "summary": "ระบบเลเวลสูงสุด 70 พร้อมค่าพลังชีวิต มานา ความอึด และค่าเสริม 3 ด้าน (สุขภาพ ลมหายใจ กำลัง) รวมถึงระบบบัฟชั่วคราว",
+      "status": "done",
+      "requires": ["player_lifecycle"],
+      "size": "major",
+      "source": [
+        "src/server/Services/StatsService.luau",
+        "src/shared/Config/Balance.luau",
+        "src/shared/Util/Progression.luau",
+        "src/shared/Util/StatsCalc.luau",
+        "src/shared/Util/StatModifiers.luau"
+      ]
+    },
+    {
+      "id": "skill_points_base",
+      "category": "character",
+      "name": "แต้มสกิลและค่าพื้นฐานตัวละคร",
+      "summary": "กำหนดระบบแต้มสกิลต่อเลเวลและปรับค่าพื้นฐานตัวละครให้พร้อมรองรับสกิลและอุปกรณ์",
+      "status": "doing",
+      "requires": ["stats_progression"],
+      "size": "major"
+    },
+    {
+      "id": "secondary_activities",
+      "category": "character",
+      "name": "ฝึกค่าเสริมจากกิจกรรม",
+      "summary": "เพิ่มเลเวลค่าสุขภาพจากการกินอาหาร ลมหายใจจากการวิ่งเดิน และกำลังจากการแบกของเดิน",
+      "status": "planned",
+      "requires": ["stats_progression"],
+      "size": "minor"
+    },
+    {
+      "id": "auto_potion",
+      "category": "character",
+      "name": "กดยาอัตโนมัติ (Auto-Potion)",
+      "summary": "ตั้งค่าเปอร์เซ็นต์เลือดและมานาให้กดยาฟื้นฟูอัตโนมัติ เนื่องจากเกมไม่มีการฟื้นเลือดและมานาเอง",
+      "status": "planned",
+      "requires": ["stats_progression"],
+      "size": "minor"
+    },
+    {
+      "id": "pets_fairy",
+      "category": "character",
+      "name": "สัตว์เลี้ยงและแฟรี่",
+      "summary": "สัตว์เลี้ยงใช้งานได้สูงสุด 3 ตัว (ลากมอน เก็บเกี่ยว ตรวจจับหัวแดง) และแฟรี่ 1 ตัวช่วยคุมการกดยาอัตโนมัติ",
+      "status": "planned",
+      "requires": ["auto_potion"],
+      "size": "minor"
+    },
+    {
+      "id": "stamina_movement",
+      "category": "movement",
+      "name": "วิ่ง นั่งย่อ และสตามิน่า",
+      "summary": "ควบคุมการเดิน วิ่งเร็ว และนั่งย่อ พร้อมระบบใช้และฟื้นฟูสตามิน่าและสถานะเหนื่อยล้า",
+      "status": "done",
+      "requires": ["stats_progression", "network_sync"],
+      "size": "major",
+      "source": [
+        "src/shared/Util/StaminaModel.luau",
+        "src/client/Controllers/MovementController.luau"
+      ]
+    },
+    {
+      "id": "dodge_roll",
+      "category": "movement",
+      "name": "หลบหลีกและกลิ้งตัว",
+      "summary": "กดปุ่มทิศทางสองครั้งเพื่อพุ่งหลบหรือกลิ้งตัวเมื่อนั่งย่อ โดยใช้สตามิน่าและให้เซิร์ฟเวอร์อนุมัติ",
+      "status": "done",
+      "requires": ["stamina_movement"],
+      "size": "minor",
+      "source": [
+        "src/shared/Util/DodgeMath.luau",
+        "src/shared/Util/DoubleTapDetector.luau"
+      ]
+    },
+    {
+      "id": "mount_fast_travel",
+      "category": "movement",
+      "name": "ม้าและการเดินทางด่วน",
+      "summary": "ระบบขี่ม้าและจุดเดินทางข้ามเมืองเพื่อลดเวลาเดินทางระหว่างโซน",
+      "status": "planned",
+      "requires": ["stamina_movement"],
+      "size": "minor"
+    },
+    {
+      "id": "combat_formulas",
+      "category": "combat",
+      "name": "ระบบคำนวณการต่อสู้",
+      "summary": "คำนวณพลังโจมตี พลังป้องกัน โอกาสโดน โอกาสคริติคอล เกียร์สกอร์ และระบบลดทอนดาเมจส่วนเกินของโซน",
+      "status": "done",
+      "requires": ["stats_progression"],
+      "size": "major",
+      "source": [
+        "src/server/Services/CombatService.luau",
+        "src/shared/Util/CombatCalc.luau"
+      ]
+    },
+    {
+      "id": "basic_attack",
+      "category": "combat",
+      "name": "การโจมตีพื้นฐาน",
+      "summary": "คลิกโจมตีมอนสเตอร์ในระยะ ตรวจสอบคูลดาวน์และระยะฝั่งเซิร์ฟเวอร์ พร้อมส่งผลการโจมตีกลับ",
+      "status": "done",
+      "requires": ["combat_formulas", "network_sync"],
+      "size": "minor",
+      "source": [
+        "src/client/Controllers/CombatController.luau"
+      ]
+    },
+    {
+      "id": "player_skills",
+      "category": "combat",
+      "name": "สกิลต่อสู้และสกิลเคลื่อนที่",
+      "summary": "สกิลประจำตัวละครสำหรับโจมตีและเคลื่อนที่ ใช้มานาหรือสตามิน่าตามประเภทสกิล",
+      "status": "planned",
+      "requires": ["basic_attack", "skill_points_base"],
+      "size": "major"
+    },
+    {
+      "id": "combat_advanced",
+      "category": "combat",
+      "name": "จังหวะอมตะและแบ่ง EXP ปาร์ตี้",
+      "summary": "เพิ่มช่วงอมตะระหว่างหลบหลีกและระบบแบ่งค่าประสบการณ์ร่วมกันเมื่อสู้เป็นกลุ่ม",
+      "status": "planned",
+      "requires": ["player_skills"],
+      "size": "minor"
+    },
+    {
+      "id": "monster_ai_spawn",
+      "category": "monsters",
+      "name": "มอนสเตอร์ 4 สายและระบบ AI",
+      "summary": "สร้างมอนสเตอร์เป็นฝูงครบ 4 ประเภท (ตีใกล้ ตีไกล ซัพพอร์ต มินิบอส) พร้อม AI ไล่ล่า โจมตี บัฟ และเกิดใหม่",
+      "status": "done",
+      "requires": ["combat_formulas"],
+      "size": "major",
+      "source": [
+        "src/server/Services/MonsterService.luau",
+        "src/shared/Config/Monsters.luau",
+        "src/shared/Util/MonsterStats.luau",
+        "src/shared/Util/MonsterAI.luau"
+      ]
+    },
+    {
+      "id": "monster_rig_ragdoll",
+      "category": "monsters",
+      "name": "โมเดลมอนสเตอร์และ Ragdoll",
+      "summary": "เปลี่ยนจากโมเดลชั่วคราวเป็นโครงกระดูกแชร์ร่วมกัน แอนิเมชัน และระบบล้มแบบ Ragdoll เพื่อความลื่นไหล",
+      "status": "planned",
+      "requires": ["monster_ai_spawn"],
+      "size": "minor"
+    },
+    {
+      "id": "monster_ranged_zones",
+      "category": "monsters",
+      "name": "กระสุนมอนสเตอร์และจุดเกิด 4 หมู่บ้าน",
+      "summary": "เพิ่มกระสุนที่หลบได้จริงสำหรับมอนสเตอร์ตีไกล และกระจายฝูงมอนสเตอร์ครบทั้ง 4 หมู่บ้านเลเวล 1–20",
+      "status": "planned",
+      "requires": ["monster_ai_spawn"],
+      "size": "minor"
+    },
+    {
+      "id": "inventory_storage",
+      "category": "items_economy",
+      "name": "ระบบกระเป๋าและคลัง 4 ประเภท",
+      "summary": "กระเป๋าตัวละคร คลังประจำเมือง กระเป๋าตระกูล และกระเป๋าตีบวก พร้อมระบบจำกัดช่องและน้ำหนัก",
+      "status": "planned",
+      "requires": ["data_persistence", "stats_progression"],
+      "size": "major"
+    },
+    {
+      "id": "loot_drops",
+      "category": "items_economy",
+      "name": "ระบบดรอปไอเทม",
+      "summary": "ตารางดรอปไอเทมจากมอนสเตอร์ทั่วไปและมินิบอส พร้อมโอกาสได้ของหายาก",
+      "status": "planned",
+      "requires": ["inventory_storage", "monster_ai_spawn"],
+      "size": "major"
+    },
+    {
+      "id": "equipment_gear",
+      "category": "items_economy",
+      "name": "ระบบอุปกรณ์สวมใส่",
+      "summary": "สวมใส่อาวุธและชุดเกราะเพื่อเพิ่มค่าพลังโจมตี ป้องกัน แม่นยำ หลบหลีก และคริติคอล",
+      "status": "planned",
+      "requires": ["loot_drops"],
+      "size": "major"
+    },
+    {
+      "id": "gems_artifacts",
+      "category": "items_economy",
+      "name": "เจ็มและอาร์ติแฟกต์",
+      "summary": "ระบบเสริมพลังอุปกรณ์ด้วยเจ็มและอาร์ติแฟกต์สำหรับปรับแต่งสายการเล่น",
+      "status": "planned",
+      "requires": ["equipment_gear"],
+      "size": "minor"
+    },
+    {
+      "id": "enchant_system",
+      "category": "items_economy",
+      "name": "ระบบตีบวกอุปกรณ์",
+      "summary": "อัปเกรดอุปกรณ์ด้วยวัตถุดิบจากกระเป๋าตีบวกเพื่อเพิ่มความสามารถ",
+      "status": "planned",
+      "requires": ["equipment_gear"],
+      "size": "minor"
+    },
+    {
+      "id": "economy_ledger",
+      "category": "items_economy",
+      "name": "ระบบเงินตราและบัญชีเศรษฐกิจ",
+      "summary": "จัดการเงินในเกมอย่างปลอดภัย บันทึกประวัติการไหลเวียนทุกธุรกรรมเพื่อรักษาสมดุลเศรษฐกิจ",
+      "status": "planned",
+      "requires": ["inventory_storage"],
+      "size": "major"
+    },
+    {
+      "id": "marketplace",
+      "category": "items_economy",
+      "name": "ตลาดกลาง (Marketplace)",
+      "summary": "ซื้อขายไอเทมระหว่างผู้เล่นผ่านตลาดกลางระบบฝากขาย (ไม่มีการเทรดตัวต่อตัว)",
+      "status": "planned",
+      "requires": ["economy_ledger"],
+      "size": "major"
+    },
+    {
+      "id": "guild_faction",
+      "category": "social_pk",
+      "name": "กิลด์และฝ่าย (Guild & Faction)",
+      "summary": "สร้างกิลด์ จัดการยศและสิทธิ์สมาชิก และแบ่งฝ่ายสำหรับกิจกรรมหรือการแข่งขัน",
+      "status": "planned",
+      "requires": ["player_lifecycle"],
+      "size": "major"
+    },
+    {
+      "id": "karma_pk",
+      "category": "social_pk",
+      "name": "ระบบ Karma และ Free PK",
+      "summary": "ระบบค่าความดี-หัวแดง กติกาพื้นที่ปลอดภัยในเมืองหลวง และกติกาการต่อสู้ระหว่างผู้เล่นในแชนแนล Free PK",
+      "status": "planned",
+      "requires": ["combat_formulas"],
+      "size": "minor"
+    },
+    {
+      "id": "world_coastal_villages",
+      "category": "world_channel",
+      "name": "เมืองหลวงริมทะเลและ 4 หมู่บ้าน",
+      "summary": "แผนที่ชุดแรกเลเวล 1–20 ประกอบด้วยเมืองหลวงปลอดภัยและ 4 หมู่บ้านบริวาร (ประมง เกษตร เหมืองแร่ ป่าโบราณ)",
+      "status": "planned",
+      "requires": ["core_server"],
+      "size": "major"
+    },
+    {
+      "id": "world_future_cities",
+      "category": "world_channel",
+      "name": "เมืองที่ 2–6 (เลเวล 21–70)",
+      "summary": "แผนขยายโลกเกมอีก 5 เมืองสำหรับช่วงเลเวล 21–70",
+      "status": "planned",
+      "requires": ["world_coastal_villages"],
+      "size": "minor"
+    },
+    {
+      "id": "channel_state_sync",
+      "category": "world_channel",
+      "name": "แชนแนล 10 ช่องและย้ายเซิร์ฟเวอร์",
+      "summary": "แบ่งโลกเป็น 10 แชนแนล (ปกติ, Free PK, ซีซัน) พร้อมระบบย้ายแชนแนลปลอดภัยและซิงก์สถานะข้ามเซิร์ฟเวอร์",
+      "status": "planned",
+      "requires": ["data_persistence"],
+      "size": "major"
+    },
+    {
+      "id": "events_scheduler",
+      "category": "world_channel",
+      "name": "ระบบกิจกรรมและตารางบอส",
+      "summary": "บริหารอีเวนต์รายวัน รายสัปดาห์ และตารางการเกิดของมอนสเตอร์พิเศษหรือบอสตามเวลา",
+      "status": "planned",
+      "requires": ["world_coastal_villages"],
+      "size": "minor"
+    },
+    {
+      "id": "client_stats_ui_base",
+      "category": "ui_visual",
+      "name": "รับสถานะฝั่งผู้เล่นและเลขดาเมจ",
+      "summary": "รับค่าสถานะตัวละครแบบเรียลไทม์และแสดงตัวเลขดาเมจลอยพร้อมแถบเลือดมอนสเตอร์เบื้องต้น",
+      "status": "done",
+      "requires": ["network_sync"],
+      "size": "minor",
+      "source": [
+        "src/client/init.client.luau",
+        "src/client/Controllers/StatsController.luau"
+      ]
+    },
+    {
+      "id": "hud_main",
+      "category": "ui_visual",
+      "name": "หน้าจอ HUD หลักของผู้เล่น",
+      "summary": "แถบเลือด มานา สตามิน่า เลเวล ค่าประสบการณ์ สถานะนั่งย่อ และไอคอนบัฟที่ใช้งานอยู่",
+      "status": "planned",
+      "requires": ["client_stats_ui_base"],
+      "size": "major"
+    },
+    {
+      "id": "animations_vfx",
+      "category": "ui_visual",
+      "name": "แอนิเมชันและเอฟเฟกต์ (VFX)",
+      "summary": "ท่าทางและเอฟเฟกต์การวิ่ง นั่งย่อ พุ่งหลบ กลิ้งตัว การโจมตี และปรับปรุงแถบเลือดมอนสเตอร์เป็นดีไซน์จริง",
+      "status": "planned",
+      "requires": ["hud_main", "dodge_roll"],
+      "size": "minor"
+    }
+  ]
+}

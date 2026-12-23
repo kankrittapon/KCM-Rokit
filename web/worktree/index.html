@@ -1,0 +1,2120 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>KCM MMORPG — Work Tree</title>
+  <style>
+    :root {
+      --bg: #080d18;
+      --bg-panel: rgba(13, 20, 36, 0.92);
+      --bg-card: rgba(20, 30, 52, 0.92);
+      --border: rgba(148, 163, 184, 0.22);
+      --border-strong: rgba(148, 163, 184, 0.42);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --done: #34d399;
+      --doing: #fbbf24;
+      --available: #60a5fa;
+      --locked: #64748b;
+      --danger: #f87171;
+      --font: "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Tahoma", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 45%, #111c33 0%, #080d18 70%, #050811 100%);
+      color: var(--text);
+      font-family: var(--font);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top bar */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      background: var(--bg-panel);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .topbar-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+    }
+
+    .overall-badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.16);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      color: #a7f3d0;
+      white-space: nowrap;
+    }
+
+    .search-wrap {
+      position: relative;
+      flex: 1 1 200px;
+      max-width: 320px;
+      margin-left: auto;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 7px 32px 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.85);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 16px;
+      padding: 2px 6px;
+      display: none;
+    }
+
+    .search-clear.visible {
+      display: block;
+    }
+
+    .search-results {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      background: #0f172a;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      max-height: 240px;
+      overflow-y: auto;
+      display: none;
+      z-index: 40;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .search-results.open {
+      display: block;
+    }
+
+    .search-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      padding: 8px 10px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .search-item:hover, .search-item:focus {
+      background: rgba(56, 189, 248, 0.15);
+      outline: none;
+    }
+
+    .search-item-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .cat-bar {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: thin;
+    }
+
+    .cat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.72);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .cat-chip:hover, .cat-chip:focus-visible {
+      border-color: var(--border-strong);
+      background: rgba(30, 41, 59, 0.92);
+      outline: none;
+    }
+
+    .cat-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .cat-pct {
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+
+    /* Status banner */
+    .banner {
+      position: fixed;
+      top: 94px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      background: rgba(127, 29, 29, 0.94);
+      border: 1px solid rgba(248, 113, 113, 0.6);
+      color: #fee2e2;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100vw - 24px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .banner.visible {
+      display: flex;
+    }
+
+    .banner button {
+      background: #ef4444;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* Viewport & SVG */
+    .stage {
+      position: fixed;
+      inset: 0;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+
+    .stage.dragging {
+      cursor: grabbing;
+    }
+
+    svg#tree {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .edge {
+      fill: none;
+      stroke-linecap: round;
+      transition: opacity 0.2s, stroke-width 0.2s;
+    }
+
+    .edge-done {
+      stroke-width: 3;
+      opacity: 0.95;
+    }
+
+    .edge-doing {
+      stroke-width: 2.5;
+      stroke-dasharray: 7 5;
+      opacity: 0.9;
+    }
+
+    .edge-available {
+      stroke-width: 2;
+      stroke-dasharray: 4 5;
+      opacity: 0.65;
+    }
+
+    .edge-locked {
+      stroke-width: 1.5;
+      opacity: 0.25;
+    }
+
+    .edge.dimmed {
+      opacity: 0.1;
+    }
+
+    .edge.highlighted {
+      opacity: 1;
+      stroke-width: 3.6;
+    }
+
+    .node-group {
+      cursor: pointer;
+      outline: none;
+      transition: opacity 0.2s;
+    }
+
+    .node-group.dimmed {
+      opacity: 0.22;
+    }
+
+    .node-group:focus-visible .node-focus-ring {
+      opacity: 1;
+    }
+
+    .node-focus-ring {
+      fill: none;
+      stroke: #ffffff;
+      stroke-width: 2.5;
+      stroke-dasharray: 4 3;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .node-group.selected .node-focus-ring {
+      opacity: 1;
+      stroke: #38bdf8;
+      stroke-dasharray: none;
+    }
+
+    .node-label {
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      fill: #e2e8f0;
+      text-anchor: middle;
+      pointer-events: none;
+      paint-order: stroke;
+      stroke: #080d18;
+      stroke-width: 4px;
+      stroke-linejoin: round;
+    }
+
+    .node-group.state-locked .node-label {
+      fill: #94a3b8;
+      font-weight: 500;
+    }
+
+    .node-group.state-done .node-label {
+      fill: #f8fafc;
+    }
+
+    .node-group.state-doing .node-label {
+      fill: #fef08a;
+    }
+
+    .cat-header {
+      cursor: pointer;
+      outline: none;
+    }
+
+    .cat-header-bg {
+      fill: rgba(15, 23, 42, 0.88);
+      stroke-width: 1.5;
+    }
+
+    .cat-header:hover .cat-header-bg,
+    .cat-header:focus-visible .cat-header-bg {
+      fill: rgba(30, 41, 59, 0.96);
+    }
+
+    .cat-header-title {
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 700;
+      fill: #f8fafc;
+      text-anchor: middle;
+    }
+
+    .cat-header-sub {
+      font-family: var(--font);
+      font-size: 11px;
+      fill: #cbd5e1;
+      text-anchor: middle;
+    }
+
+    @keyframes pulseRing {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 0.9;
+      }
+      50% {
+        transform: scale(1.18);
+        opacity: 0.35;
+      }
+    }
+
+    .doing-pulse {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 2s ease-in-out infinite;
+    }
+
+    /* Controls bottom-right */
+    .controls {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ctrl-btn {
+      min-width: 40px;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      backdrop-filter: blur(8px);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    .ctrl-btn:hover, .ctrl-btn:focus-visible {
+      border-color: var(--accent);
+      background: rgba(30, 41, 59, 0.95);
+      outline: none;
+    }
+
+    /* Legend bottom-left */
+    .legend {
+      position: fixed;
+      left: 14px;
+      bottom: 14px;
+      z-index: 20;
+      background: var(--bg-panel);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+      max-width: 260px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+
+    .legend-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: #e2e8f0;
+    }
+
+    .legend-toggle {
+      display: none;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-family: var(--font);
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .legend-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #cbd5e1;
+    }
+
+    .legend-meta {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* Detail panel */
+    .detail {
+      position: fixed;
+      top: 96px;
+      right: 14px;
+      bottom: 154px;
+      width: 330px;
+      z-index: 25;
+      background: var(--bg-card);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    }
+
+    .detail.open {
+      display: flex;
+    }
+
+    .detail-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .detail-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+
+    .detail-close {
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.7);
+      color: var(--text);
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .detail-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.7);
+    }
+
+    .badge-done {
+      border-color: rgba(52, 211, 153, 0.55);
+      background: rgba(52, 211, 153, 0.16);
+      color: #a7f3d0;
+    }
+
+    .badge-doing {
+      border-color: rgba(251, 191, 36, 0.65);
+      background: rgba(251, 191, 36, 0.16);
+      color: #fde68a;
+    }
+
+    .badge-available {
+      border-color: rgba(96, 165, 250, 0.6);
+      background: rgba(96, 165, 250, 0.16);
+      color: #bfdbfe;
+    }
+
+    .badge-locked {
+      border-color: rgba(148, 163, 184, 0.35);
+      background: rgba(71, 85, 105, 0.25);
+      color: #cbd5e1;
+    }
+
+    .detail-summary {
+      margin: 0;
+      font-size: 14px;
+      color: #e2e8f0;
+      line-height: 1.6;
+    }
+
+    .detail-section h3 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+    }
+
+    .rel-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .rel-btn {
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.8);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-family: var(--font);
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      text-align: left;
+    }
+
+    .rel-btn:hover, .rel-btn:focus-visible {
+      border-color: var(--accent);
+      background: rgba(30, 41, 59, 0.95);
+      outline: none;
+    }
+
+    .empty-text {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .src-list {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 11px;
+      color: var(--text-muted);
+      word-break: break-all;
+    }
+
+    /* Mobile 375px support */
+    @media (max-width: 640px) {
+      .topbar {
+        padding: 8px 10px 6px;
+        gap: 6px;
+      }
+
+      .brand h1 {
+        font-size: 14px;
+      }
+
+      .search-wrap {
+        flex: 1 1 100%;
+        max-width: none;
+        margin-left: 0;
+      }
+
+      .detail {
+        top: auto;
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+        width: auto;
+        max-height: 54vh;
+        z-index: 35;
+      }
+
+      .legend {
+        left: 10px;
+        bottom: 10px;
+        padding: 8px 10px;
+        max-width: 215px;
+      }
+
+      .legend-toggle {
+        display: inline-block;
+      }
+
+      .legend.collapsed .legend-list,
+      .legend.collapsed .legend-meta {
+        display: none;
+      }
+
+      .legend.collapsed .legend-head {
+        margin-bottom: 0;
+      }
+
+      .controls {
+        right: 10px;
+        bottom: 10px;
+      }
+
+      .banner {
+        top: 124px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .doing-pulse {
+        animation: none;
+      }
+      .edge, .node-group, .cat-chip {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <h1 id="pageTitle">KCM MMORPG — Work Tree</h1>
+        <span id="overallBadge" class="overall-badge">กำลังโหลด...</span>
+      </div>
+      <div class="search-wrap">
+        <input id="searchInput" class="search-input" type="search" placeholder="ค้นหาฟีเจอร์..." aria-label="ค้นหาฟีเจอร์">
+        <button id="searchClear" class="search-clear" type="button" aria-label="ล้างคำค้นหา">×</button>
+        <div id="searchResults" class="search-results" role="listbox" aria-label="ผลการค้นหา"></div>
+      </div>
+    </div>
+    <nav id="catBar" class="cat-bar" aria-label="หมวดหมู่"></nav>
+  </header>
+
+  <div id="errorBanner" class="banner" role="alert">
+    <span id="errorText"></span>
+    <button id="retryBtn" type="button">ลองใหม่</button>
+  </div>
+
+  <main id="stage" class="stage" aria-label="ผังความคืบหน้าโปรเจกต์">
+    <svg id="tree" viewBox="-700 -500 1400 1000" role="img" aria-label="ผัง Work Tree">
+      <defs>
+        <filter id="glowSoft" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="4" result="blur"></feGaussianBlur>
+          <feMerge>
+            <feMergeNode in="blur"></feMergeNode>
+            <feMergeNode in="SourceGraphic"></feMergeNode>
+          </feMerge>
+        </filter>
+      </defs>
+      <g id="viewport">
+        <g id="layerGuides"></g>
+        <g id="layerEdges"></g>
+        <g id="layerNodes"></g>
+        <g id="layerHeaders"></g>
+      </g>
+    </svg>
+  </main>
+
+  <aside id="detailPanel" class="detail" aria-label="รายละเอียดโหนด">
+    <div class="detail-head">
+      <h2 id="detailTitle" class="detail-title"></h2>
+      <button id="detailClose" class="detail-close" type="button" aria-label="ปิดรายละเอียด">×</button>
+    </div>
+    <div id="detailBadges" class="detail-badges"></div>
+    <p id="detailSummary" class="detail-summary"></p>
+    <div class="detail-section">
+      <h3>ต้องทำอะไรก่อน</h3>
+      <div id="detailRequires" class="rel-list"></div>
+    </div>
+    <div class="detail-section">
+      <h3>ปลดล็อกอะไรต่อ</h3>
+      <div id="detailUnlocks" class="rel-list"></div>
+    </div>
+    <div id="detailSourceWrap" class="detail-section">
+      <h3>ไฟล์ในโปรเจกต์</h3>
+      <ul id="detailSources" class="src-list"></ul>
+    </div>
+  </aside>
+
+  <section id="legendBox" class="legend" aria-label="คำอธิบายสัญลักษณ์">
+    <div class="legend-head">
+      <span>สัญลักษณ์สถานะ</span>
+      <button id="legendToggle" class="legend-toggle" type="button">ซ่อน</button>
+    </div>
+    <div class="legend-list">
+      <div class="legend-item">
+        <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
+          <circle r="9" fill="#064e3b" stroke="#34d399" stroke-width="2"></circle>
+          <path d="M-4 0 L-1 3 L4.5 -3" fill="none" stroke="#ecfdf5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+        <span>เสร็จแล้ว (✓ สว่างเต็ม)</span>
+      </div>
+      <div class="legend-item">
+        <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
+          <polygon points="0,-10 10,0 0,10 -10,0" fill="#451a03" stroke="#fbbf24" stroke-width="2"></polygon>
+          <circle r="3" fill="#fef08a"></circle>
+        </svg>
+        <span>กำลังทำ (◈ กรอบเพชร)</span>
+      </div>
+      <div class="legend-item">
+        <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
+          <circle r="9" fill="#0f2544" stroke="#60a5fa" stroke-width="2" stroke-dasharray="3 2"></circle>
+          <path d="M-3.5 0 H3.5 M0 -3.5 V3.5" fill="none" stroke="#bfdbfe" stroke-width="1.8" stroke-linecap="round"></path>
+        </svg>
+        <span>ทำต่อได้ (+ พร้อมเริ่ม)</span>
+      </div>
+      <div class="legend-item">
+        <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
+          <circle r="9" fill="#111827" stroke="#475569" stroke-width="1.5"></circle>
+          <rect x="-3.5" y="-0.5" width="7" height="5" rx="1" fill="none" stroke="#94a3b8" stroke-width="1.3"></rect>
+          <path d="M-2 -0.5 V-2.5 A2 2 0 0 1 2 -2.5 V-0.5" fill="none" stroke="#94a3b8" stroke-width="1.3"></path>
+        </svg>
+        <span>ยังล็อก (รอระบบก่อนหน้า)</span>
+      </div>
+      <div class="legend-item">
+        <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
+          <polygon points="-4,-9 4,-9 9,-4 9,4 4,9 -4,9 -9,4 -9,-4" fill="none" stroke="#cbd5e1" stroke-width="1.6"></polygon>
+        </svg>
+        <span>แปดเหลี่ยม = ระบบหลัก · วงกลม = ย่อย</span>
+      </div>
+    </div>
+    <div id="lastUpdated" class="legend-meta">อัปเดตอัตโนมัติทุก 5 นาที</div>
+  </section>
+
+  <div class="controls" aria-label="ควบคุมมุมมอง">
+    <button id="zoomInBtn" class="ctrl-btn" type="button" aria-label="ซูมเข้า">+</button>
+    <button id="zoomOutBtn" class="ctrl-btn" type="button" aria-label="ซูมออก">−</button>
+    <button id="resetViewBtn" class="ctrl-btn" type="button" aria-label="กลับภาพรวม">ภาพรวม</button>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const DEFAULT_DATA_URL = "https://raw.githubusercontent.com/kankrittapon/KCM-Rokit/main/docs/worktree.json";
+      const REFRESH_MS = 5 * 60 * 1000;
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      const MIN_SCALE = 0.28;
+      const MAX_SCALE = 2.6;
+      const STATE_LABELS = {
+        done: "เสร็จแล้ว",
+        doing: "กำลังทำ",
+        available: "ทำต่อได้",
+        locked: "ยังล็อก"
+      };
+      const STATE_ICONS = {
+        done: "✓",
+        doing: "◈",
+        available: "+",
+        locked: "🔒"
+      };
+
+      const el = {
+        pageTitle: document.getElementById("pageTitle"),
+        overallBadge: document.getElementById("overallBadge"),
+        catBar: document.getElementById("catBar"),
+        searchInput: document.getElementById("searchInput"),
+        searchClear: document.getElementById("searchClear"),
+        searchResults: document.getElementById("searchResults"),
+        errorBanner: document.getElementById("errorBanner"),
+        errorText: document.getElementById("errorText"),
+        retryBtn: document.getElementById("retryBtn"),
+        stage: document.getElementById("stage"),
+        svg: document.getElementById("tree"),
+        viewport: document.getElementById("viewport"),
+        layerGuides: document.getElementById("layerGuides"),
+        layerEdges: document.getElementById("layerEdges"),
+        layerNodes: document.getElementById("layerNodes"),
+        layerHeaders: document.getElementById("layerHeaders"),
+        detailPanel: document.getElementById("detailPanel"),
+        detailTitle: document.getElementById("detailTitle"),
+        detailClose: document.getElementById("detailClose"),
+        detailBadges: document.getElementById("detailBadges"),
+        detailSummary: document.getElementById("detailSummary"),
+        detailRequires: document.getElementById("detailRequires"),
+        detailUnlocks: document.getElementById("detailUnlocks"),
+        detailSourceWrap: document.getElementById("detailSourceWrap"),
+        detailSources: document.getElementById("detailSources"),
+        legendBox: document.getElementById("legendBox"),
+        legendToggle: document.getElementById("legendToggle"),
+        lastUpdated: document.getElementById("lastUpdated"),
+        zoomInBtn: document.getElementById("zoomInBtn"),
+        zoomOutBtn: document.getElementById("zoomOutBtn"),
+        resetViewBtn: document.getElementById("resetViewBtn")
+      };
+
+      const app = {
+        data: null,
+        graph: null,
+        selectedId: null,
+        hasInitializedView: false,
+        cam: { x: 0, y: 0, scale: 0.72 },
+        bounds: { minX: -700, maxX: 700, minY: -500, maxY: 500 },
+        animFrame: 0,
+        pointers: new Map(),
+        dragStart: null,
+        pinchStart: null,
+        movedDuringPointer: false
+      };
+
+      function svgEl(tag, attrs) {
+        const node = document.createElementNS(SVG_NS, tag);
+        if (attrs) {
+          for (const key of Object.keys(attrs)) {
+            node.setAttribute(key, String(attrs[key]));
+          }
+        }
+        return node;
+      }
+
+      function clearChildren(parent) {
+        while (parent.firstChild) {
+          parent.removeChild(parent.firstChild);
+        }
+      }
+
+      function prefersReducedMotion() {
+        return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      }
+
+      // Allow ?data=<path> strictly for same-origin paths; reject cross-origin URLs
+      function resolveDataUrl() {
+        const params = new URLSearchParams(window.location.search);
+        const raw = params.get("data");
+        if (!raw) {
+          return { ok: true, url: DEFAULT_DATA_URL };
+        }
+        const trimmed = raw.trim();
+        if (
+          !trimmed ||
+          trimmed.startsWith("//") ||
+          trimmed.includes("\\") ||
+          /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+        ) {
+          return { ok: false, error: "พารามิเตอร์ ?data อนุญาตเฉพาะ path ภายในโดเมนเดียวกันเท่านั้น" };
+        }
+        try {
+          const resolved = new URL(trimmed, window.location.href);
+          if (resolved.origin !== window.location.origin) {
+            return { ok: false, error: "ไม่อนุญาตให้โหลดข้อมูลจากโดเมนภายนอกผ่าน ?data" };
+          }
+          return { ok: true, url: resolved.href };
+        } catch (_err) {
+          return { ok: false, error: "รูปแบบ path ใน ?data ไม่ถูกต้อง" };
+        }
+      }
+
+      function validateData(data) {
+        if (!data || typeof data !== "object" || !Array.isArray(data.categories) || !Array.isArray(data.nodes)) {
+          throw new Error("รูปแบบไฟล์ worktree.json ไม่ถูกต้อง");
+        }
+        if (data.categories.length === 0 || data.nodes.length === 0) {
+          throw new Error("ไม่มีข้อมูลหมวดหมู่หรือโหนดใน worktree.json");
+        }
+      }
+
+      function computeEffectiveState(node, nodesById) {
+        if (node.status === "done") return "done";
+        if (node.status === "doing") return "doing";
+        const reqs = Array.isArray(node.requires) ? node.requires : [];
+        const allDone = reqs.every((depId) => {
+          const dep = nodesById.get(depId);
+          return dep && dep.status === "done";
+        });
+        return allDone ? "available" : "locked";
+      }
+
+      // Deterministic radial skill-tree layout calculated purely from graph data
+      function buildGraphLayout(data) {
+        const categoriesById = new Map();
+        const nodesById = new Map();
+        const dependents = new Map();
+
+        for (const cat of data.categories) {
+          categoriesById.set(cat.id, cat);
+        }
+        for (const node of data.nodes) {
+          nodesById.set(node.id, node);
+          dependents.set(node.id, []);
+        }
+        for (const node of data.nodes) {
+          for (const depId of node.requires || []) {
+            if (dependents.has(depId)) {
+              dependents.get(depId).push(node.id);
+            }
+          }
+        }
+
+        // Longest path depth from roots
+        const depthCache = new Map();
+        function getDepth(id, stack) {
+          if (depthCache.has(id)) return depthCache.get(id);
+          if (stack.has(id)) return 0;
+          stack.add(id);
+          const node = nodesById.get(id);
+          const reqs = (node && node.requires) || [];
+          let d = 0;
+          for (const depId of reqs) {
+            if (nodesById.has(depId)) {
+              d = Math.max(d, 1 + getDepth(depId, stack));
+            }
+          }
+          stack.delete(id);
+          depthCache.set(id, d);
+          return d;
+        }
+        for (const node of data.nodes) {
+          getDepth(node.id, new Set());
+        }
+
+        // Primary root at center (0, 0)
+        const roots = data.nodes.filter((n) => !n.requires || n.requires.length === 0);
+        const rootId = roots.length > 0 ? roots[0].id : data.nodes[0].id;
+
+        // Group non-root nodes by category
+        const catNodes = new Map();
+        for (const cat of data.categories) {
+          catNodes.set(cat.id, []);
+        }
+        for (const node of data.nodes) {
+          if (node.id === rootId) continue;
+          if (!catNodes.has(node.category)) {
+            catNodes.set(node.category, []);
+          }
+          catNodes.get(node.category).push(node);
+        }
+
+        // Compute angular weight per category based on max ring width
+        const catMeta = [];
+        let totalWeight = 0;
+        for (const cat of data.categories) {
+          const list = catNodes.get(cat.id) || [];
+          const byDepth = new Map();
+          for (const n of list) {
+            const d = depthCache.get(n.id) || 1;
+            if (!byDepth.has(d)) byDepth.set(d, []);
+            byDepth.get(d).push(n);
+          }
+          const sortedDepths = Array.from(byDepth.keys()).sort((a, b) => a - b);
+          let maxInRing = 1;
+          for (const d of sortedDepths) {
+            maxInRing = Math.max(maxInRing, byDepth.get(d).length);
+          }
+          const weight = Math.max(1.25, maxInRing + 0.55);
+          totalWeight += weight;
+          catMeta.push({ cat, list, byDepth, sortedDepths, weight });
+        }
+
+        const positions = new Map();
+        const catBounds = new Map();
+        const headers = [];
+
+        positions.set(rootId, { x: 0, y: 0, angle: 0, radius: 0, isRoot: true });
+
+        const BASE_RADIUS = 235;
+        const RING_STEP = 165;
+        const MIN_ARC_SPACING = 175;
+        let currentAngle = -Math.PI / 2;
+
+        for (const entry of catMeta) {
+          const sectorSpan = (entry.weight / totalWeight) * Math.PI * 2;
+          const usableSpan = sectorSpan * 0.84;
+          const midAngle = currentAngle + sectorSpan / 2;
+          const startAngle = midAngle - usableSpan / 2;
+
+          let maxCatR = BASE_RADIUS;
+          let prevRingR = BASE_RADIUS - RING_STEP;
+
+          entry.sortedDepths.forEach((d, ringIdx) => {
+            const ringNodes = entry.byDepth.get(d);
+            // Sort nodes in ring deterministically by average parent angle if available, then id
+            ringNodes.sort((a, b) => {
+              const pa = avgParentAngle(a, positions, midAngle);
+              const pb = avgParentAngle(b, positions, midAngle);
+              if (Math.abs(pa - pb) > 0.001) return pa - pb;
+              return a.id.localeCompare(b.id);
+            });
+
+            const count = ringNodes.length;
+            const minRForArc = count > 1 ? ((count - 1) * MIN_ARC_SPACING) / Math.max(usableSpan, 0.25) : 0;
+            const targetR = Math.max(BASE_RADIUS + ringIdx * RING_STEP, prevRingR + RING_STEP, minRForArc);
+            prevRingR = targetR;
+            maxCatR = Math.max(maxCatR, targetR);
+
+            for (let i = 0; i < count; i++) {
+              const frac = count === 1 ? 0.5 : i / (count - 1);
+              const angle = startAngle + frac * usableSpan;
+              positions.set(ringNodes[i].id, {
+                x: Math.cos(angle) * targetR,
+                y: Math.sin(angle) * targetR,
+                angle,
+                radius: targetR,
+                isRoot: false
+              });
+            }
+          });
+
+          // Category header placed outside the outermost ring of this sector
+          const headerR = maxCatR + 115;
+          const hx = Math.cos(midAngle) * headerR;
+          const hy = Math.sin(midAngle) * headerR;
+
+          const allInCat = data.nodes.filter((n) => n.category === entry.cat.id);
+          const doneCount = allInCat.filter((n) => n.status === "done").length;
+          const pct = allInCat.length > 0 ? Math.round((doneCount / allInCat.length) * 100) : 0;
+
+          headers.push({
+            cat: entry.cat,
+            x: hx,
+            y: hy,
+            midAngle,
+            doneCount,
+            totalCount: allInCat.length,
+            pct
+          });
+
+          catBounds.set(entry.cat.id, { nodes: allInCat, header: { x: hx, y: hy } });
+          currentAngle += sectorSpan;
+        }
+
+        // Deterministic collision-resolution pass to guarantee zero overlapping node+label boxes
+        const nodeIds = data.nodes.map((n) => n.id);
+        const BOX_W = 152;
+        const BOX_H = 104;
+        for (let iter = 0; iter < 30; iter++) {
+          let moved = false;
+          for (let i = 0; i < nodeIds.length; i++) {
+            for (let j = i + 1; j < nodeIds.length; j++) {
+              const a = positions.get(nodeIds[i]);
+              const b = positions.get(nodeIds[j]);
+              const dx = b.x - a.x;
+              const dy = b.y - a.y;
+              const ox = BOX_W - Math.abs(dx);
+              const oy = BOX_H - Math.abs(dy);
+              if (ox > 0 && oy > 0) {
+                moved = true;
+                const dist = Math.hypot(dx, dy) || 1;
+                const push = Math.min(ox, oy) * 0.55 + 2;
+                const ux = dx / dist;
+                const uy = dy / dist;
+                if (!a.isRoot) {
+                  a.x -= ux * push * 0.5;
+                  a.y -= uy * push * 0.5;
+                }
+                if (!b.isRoot) {
+                  b.x += ux * push * 0.5;
+                  b.y += uy * push * 0.5;
+                }
+              }
+            }
+          }
+          if (!moved) break;
+        }
+
+        // Recalculate header distance so headers never overlap any node or another header
+        for (const h of headers) {
+          let farthest = 0;
+          for (const n of data.nodes) {
+            if (n.category === h.cat.id) {
+              const p = positions.get(n.id);
+              farthest = Math.max(farthest, Math.hypot(p.x, p.y));
+            }
+          }
+          let r = Math.max(Math.hypot(h.x, h.y), farthest + 130);
+          for (let step = 0; step < 20; step++) {
+            const hx = Math.cos(h.midAngle) * r;
+            const hy = Math.sin(h.midAngle) * r;
+            let hit = false;
+            for (const p of positions.values()) {
+              if (Math.abs(hx - p.x) < 145 && Math.abs(hy - p.y) < 90) {
+                hit = true;
+                break;
+              }
+            }
+            if (!hit) {
+              h.x = hx;
+              h.y = hy;
+              break;
+            }
+            r += 35;
+          }
+          catBounds.get(h.cat.id).header = { x: h.x, y: h.y };
+        }
+
+        // Compute world bounding box
+        let minX = -300, maxX = 300, minY = -300, maxY = 300;
+        for (const p of positions.values()) {
+          minX = Math.min(minX, p.x - 110);
+          maxX = Math.max(maxX, p.x + 110);
+          minY = Math.min(minY, p.y - 90);
+          maxY = Math.max(maxY, p.y + 110);
+        }
+        for (const h of headers) {
+          minX = Math.min(minX, h.x - 110);
+          maxX = Math.max(maxX, h.x + 110);
+          minY = Math.min(minY, h.y - 50);
+          maxY = Math.max(maxY, h.y + 50);
+        }
+
+        const states = new Map();
+        for (const node of data.nodes) {
+          states.set(node.id, computeEffectiveState(node, nodesById));
+        }
+
+        return {
+          categoriesById,
+          nodesById,
+          dependents,
+          positions,
+          headers,
+          catBounds,
+          states,
+          rootId,
+          bounds: { minX, maxX, minY, maxY }
+        };
+      }
+
+      function avgParentAngle(node, positions, fallback) {
+        const reqs = node.requires || [];
+        let sx = 0, sy = 0, count = 0;
+        for (const depId of reqs) {
+          const p = positions.get(depId);
+          if (p && !p.isRoot) {
+            sx += Math.cos(p.angle);
+            sy += Math.sin(p.angle);
+            count++;
+          }
+        }
+        return count > 0 ? Math.atan2(sy, sx) : fallback;
+      }
+
+      // Wrap Thai/English label cleanly into max 2 lines without overlapping
+      function wrapLabel(text, maxChars) {
+        if (text.length <= maxChars) return [text];
+        const parts = text.split(" ");
+        if (parts.length > 1) {
+          let line1 = "";
+          let idx = 0;
+          while (idx < parts.length && (line1 + (line1 ? " " : "") + parts[idx]).length <= maxChars) {
+            line1 += (line1 ? " " : "") + parts[idx];
+            idx++;
+          }
+          if (line1) {
+            const rest = parts.slice(idx).join(" ");
+            return [line1, rest.length > maxChars + 2 ? rest.slice(0, maxChars + 1) + "…" : rest];
+          }
+        }
+        const mid = Math.min(maxChars, Math.ceil(text.length / 2));
+        const second = text.slice(mid);
+        return [text.slice(0, mid), second.length > maxChars + 2 ? second.slice(0, maxChars + 1) + "…" : second];
+      }
+
+      function octagonPoints(r) {
+        const k = r * 0.42;
+        return [
+          [-k, -r], [k, -r], [r, -k], [r, k],
+          [k, r], [-k, r], [-r, k], [-r, -k]
+        ].map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+      }
+
+      function diamondPoints(r) {
+        return `0,${-r} ${r},0 0,${r} ${-r},0`;
+      }
+
+      function renderGraph() {
+        const g = app.graph;
+        const data = app.data;
+        if (!g || !data) return;
+
+        el.pageTitle.textContent = data.title || "KCM MMORPG — Work Tree";
+
+        const total = data.nodes.length;
+        const doneTotal = data.nodes.filter((n) => n.status === "done").length;
+        const doingTotal = data.nodes.filter((n) => n.status === "doing").length;
+        const pctTotal = Math.round((doneTotal / total) * 100);
+        el.overallBadge.textContent = `เสร็จแล้ว ${doneTotal}/${total} (${pctTotal}%) · กำลังทำ ${doingTotal}`;
+
+        // Category pills in top bar
+        clearChildren(el.catBar);
+        for (const h of g.headers) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "cat-chip";
+          btn.addEventListener("click", () => focusCategory(h.cat.id));
+
+          const dot = document.createElement("span");
+          dot.className = "cat-dot";
+          dot.style.background = h.cat.color;
+
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = h.cat.name;
+
+          const pctSpan = document.createElement("span");
+          pctSpan.className = "cat-pct";
+          pctSpan.textContent = `${h.pct}%`;
+
+          btn.appendChild(dot);
+          btn.appendChild(nameSpan);
+          btn.appendChild(pctSpan);
+          el.catBar.appendChild(btn);
+        }
+
+        clearChildren(el.layerGuides);
+        clearChildren(el.layerEdges);
+        clearChildren(el.layerNodes);
+        clearChildren(el.layerHeaders);
+
+        // Subtle concentric constellation rings
+        for (const r of [235, 400, 565, 730, 895]) {
+          el.layerGuides.appendChild(svgEl("circle", {
+            cx: 0,
+            cy: 0,
+            r,
+            fill: "none",
+            stroke: "rgba(148, 163, 184, 0.08)",
+            "stroke-width": 1,
+            "stroke-dasharray": "4 8"
+          }));
+        }
+
+        // Edges
+        for (const node of data.nodes) {
+          const to = g.positions.get(node.id);
+          const toState = g.states.get(node.id);
+          const toCat = g.categoriesById.get(node.category);
+          const color = toCat ? toCat.color : "#60a5fa";
+
+          for (const depId of node.requires || []) {
+            const from = g.positions.get(depId);
+            if (!from || !to) continue;
+            const fromState = g.states.get(depId);
+
+            let edgeClass = "edge edge-locked";
+            let strokeColor = "#475569";
+            if (fromState === "done" && toState === "done") {
+              edgeClass = "edge edge-done";
+              strokeColor = color;
+            } else if (toState === "doing") {
+              edgeClass = "edge edge-doing";
+              strokeColor = "#fbbf24";
+            } else if (toState === "available") {
+              edgeClass = "edge edge-available";
+              strokeColor = color;
+            }
+
+            // Gentle curve outward from midpoint
+            const mx = (from.x + to.x) / 2;
+            const my = (from.y + to.y) / 2;
+            const dx = to.x - from.x;
+            const dy = to.y - from.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            const curve = Math.min(24, dist * 0.09);
+            const cx = mx - (dy / dist) * curve;
+            const cy = my + (dx / dist) * curve;
+
+            const path = svgEl("path", {
+              d: `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${to.x.toFixed(1)} ${to.y.toFixed(1)}`,
+              class: edgeClass,
+              stroke: strokeColor,
+              "data-from": depId,
+              "data-to": node.id
+            });
+            if (fromState === "done" && toState === "done") {
+              path.setAttribute("filter", "url(#glowSoft)");
+            }
+            el.layerEdges.appendChild(path);
+          }
+        }
+
+        // Nodes
+        for (const node of data.nodes) {
+          const pos = g.positions.get(node.id);
+          const st = g.states.get(node.id);
+          const cat = g.categoriesById.get(node.category);
+          const color = cat ? cat.color : "#60a5fa";
+          const isMajor = node.size === "major" || pos.isRoot;
+          const r = pos.isRoot ? 30 : (isMajor ? 24 : 18);
+
+          const group = svgEl("g", {
+            class: `node-group state-${st}`,
+            transform: `translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`,
+            tabindex: "0",
+            role: "button",
+            "aria-label": `${node.name} — ${STATE_LABELS[st]} (${cat ? cat.name : ""})`,
+            "data-id": node.id
+          });
+
+          // Focus / selected halo
+          group.appendChild(svgEl("circle", {
+            r: r + 8,
+            class: "node-focus-ring"
+          }));
+
+          // Outer aura for done or doing
+          if (st === "done") {
+            group.appendChild(svgEl("circle", {
+              r: r + 5,
+              fill: "none",
+              stroke: color,
+              "stroke-width": 1.6,
+              opacity: "0.45",
+              filter: "url(#glowSoft)"
+            }));
+          } else if (st === "doing") {
+            group.appendChild(svgEl("polygon", {
+              points: diamondPoints(r + 8),
+              fill: "none",
+              stroke: "#fbbf24",
+              "stroke-width": 2,
+              class: "doing-pulse"
+            }));
+          }
+
+          // Main node shape (non-color state + size differentiation)
+          const fillMap = {
+            done: "#0d2825",
+            doing: "#362006",
+            available: "#0f213d",
+            locked: "#111827"
+          };
+          const strokeMap = {
+            done: color,
+            doing: "#fbbf24",
+            available: color,
+            locked: "#475569"
+          };
+          const sw = st === "done" ? 2.8 : (st === "doing" ? 2.8 : (st === "available" ? 2.2 : 1.5));
+
+          let shape;
+          if (st === "doing") {
+            shape = svgEl("polygon", {
+              points: diamondPoints(r + 2),
+              fill: fillMap[st],
+              stroke: strokeMap[st],
+              "stroke-width": sw
+            });
+          } else if (isMajor) {
+            shape = svgEl("polygon", {
+              points: octagonPoints(r),
+              fill: fillMap[st],
+              stroke: strokeMap[st],
+              "stroke-width": sw
+            });
+          } else {
+            shape = svgEl("circle", {
+              r,
+              fill: fillMap[st],
+              stroke: strokeMap[st],
+              "stroke-width": sw
+            });
+          }
+          if (st === "available") {
+            shape.setAttribute("stroke-dasharray", "5 3");
+          }
+          if (st === "done") {
+            shape.setAttribute("filter", "url(#glowSoft)");
+          }
+          group.appendChild(shape);
+
+          // Inner status icon (distinguishable without color)
+          if (st === "done") {
+            group.appendChild(svgEl("path", {
+              d: "M -6 0.5 L -1.5 5 L 7 -4.5",
+              fill: "none",
+              stroke: "#ecfdf5",
+              "stroke-width": 2.6,
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round"
+            }));
+          } else if (st === "doing") {
+            group.appendChild(svgEl("circle", {
+              r: 5,
+              fill: "#fef08a"
+            }));
+          } else if (st === "available") {
+            group.appendChild(svgEl("path", {
+              d: "M -5.5 0 H 5.5 M 0 -5.5 V 5.5",
+              fill: "none",
+              stroke: "#dbeafe",
+              "stroke-width": 2.2,
+              "stroke-linecap": "round"
+            }));
+          } else {
+            group.appendChild(svgEl("rect", {
+              x: -4.5,
+              y: -0.5,
+              width: 9,
+              height: 6.5,
+              rx: 1.5,
+              fill: "none",
+              stroke: "#94a3b8",
+              "stroke-width": 1.6
+            }));
+            group.appendChild(svgEl("path", {
+              d: "M -2.6 -0.5 V -3.2 A 2.6 2.6 0 0 1 2.6 -3.2 V -0.5",
+              fill: "none",
+              stroke: "#94a3b8",
+              "stroke-width": 1.6
+            }));
+          }
+
+          // Label below node (max 2 lines)
+          const lines = wrapLabel(node.name, 16);
+          const textEl = svgEl("text", {
+            x: 0,
+            y: r + 17,
+            class: "node-label"
+          });
+          lines.forEach((line, idx) => {
+            const tspan = svgEl("tspan", {
+              x: 0,
+              dy: idx === 0 ? "0" : "15"
+            });
+            tspan.textContent = line;
+            textEl.appendChild(tspan);
+          });
+          group.appendChild(textEl);
+
+          group.addEventListener("click", (ev) => {
+            if (app.movedDuringPointer) return;
+            ev.stopPropagation();
+            selectNode(node.id);
+          });
+          group.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              selectNode(node.id);
+            }
+          });
+
+          el.layerNodes.appendChild(group);
+        }
+
+        // Category headers on the map
+        for (const h of g.headers) {
+          const hg = svgEl("g", {
+            class: "cat-header",
+            transform: `translate(${h.x.toFixed(1)}, ${h.y.toFixed(1)})`,
+            tabindex: "0",
+            role: "button",
+            "aria-label": `หมวด ${h.cat.name} เสร็จแล้ว ${h.pct}%`
+          });
+
+          const width = Math.max(122, h.cat.name.length * 8.5 + 34);
+          hg.appendChild(svgEl("rect", {
+            x: -width / 2,
+            y: -24,
+            width,
+            height: 46,
+            rx: 12,
+            class: "cat-header-bg",
+            stroke: h.cat.color
+          }));
+
+          const title = svgEl("text", { y: -4, class: "cat-header-title" });
+          title.textContent = h.cat.name;
+          hg.appendChild(title);
+
+          const sub = svgEl("text", { y: 13, class: "cat-header-sub" });
+          sub.textContent = `${h.doneCount}/${h.totalCount} (${h.pct}%)`;
+          hg.appendChild(sub);
+
+          hg.addEventListener("click", (ev) => {
+            if (app.movedDuringPointer) return;
+            ev.stopPropagation();
+            focusCategory(h.cat.id);
+          });
+          hg.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              focusCategory(h.cat.id);
+            }
+          });
+
+          el.layerHeaders.appendChild(hg);
+        }
+
+        app.bounds = g.bounds;
+
+        if (!app.hasInitializedView) {
+          fitToBounds(app.bounds, false);
+          app.hasInitializedView = true;
+        } else {
+          applyCamera();
+        }
+
+        // Preserve selected node across auto-refresh
+        if (app.selectedId && g.nodesById.has(app.selectedId)) {
+          applySelectionVisuals(app.selectedId);
+          renderDetailPanel(app.selectedId);
+        } else if (app.selectedId) {
+          clearSelection();
+        }
+      }
+
+      function getPathChain(nodeId) {
+        const g = app.graph;
+        const activeNodes = new Set([nodeId]);
+        const activeEdges = new Set();
+
+        // Walk ancestors (requires)
+        const queue = [nodeId];
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          const n = g.nodesById.get(cur);
+          if (!n) continue;
+          for (const depId of n.requires || []) {
+            activeEdges.add(`${depId}->${cur}`);
+            if (!activeNodes.has(depId)) {
+              activeNodes.add(depId);
+              queue.push(depId);
+            }
+          }
+        }
+
+        // Direct unlocks (dependents)
+        for (const nextId of g.dependents.get(nodeId) || []) {
+          activeNodes.add(nextId);
+          activeEdges.add(`${nodeId}->${nextId}`);
+        }
+
+        return { activeNodes, activeEdges };
+      }
+
+      function applySelectionVisuals(nodeId) {
+        const nodeEls = el.layerNodes.querySelectorAll(".node-group");
+        const edgeEls = el.layerEdges.querySelectorAll(".edge");
+
+        if (!nodeId) {
+          nodeEls.forEach((n) => n.classList.remove("selected", "dimmed"));
+          edgeEls.forEach((e) => e.classList.remove("highlighted", "dimmed"));
+          return;
+        }
+
+        const { activeNodes, activeEdges } = getPathChain(nodeId);
+        nodeEls.forEach((n) => {
+          const id = n.getAttribute("data-id");
+          n.classList.toggle("selected", id === nodeId);
+          n.classList.toggle("dimmed", !activeNodes.has(id));
+        });
+        edgeEls.forEach((e) => {
+          const key = `${e.getAttribute("data-from")}->${e.getAttribute("data-to")}`;
+          const hit = activeEdges.has(key);
+          e.classList.toggle("highlighted", hit);
+          e.classList.toggle("dimmed", !hit);
+        });
+      }
+
+      function renderDetailPanel(nodeId) {
+        const g = app.graph;
+        const node = g && g.nodesById.get(nodeId);
+        if (!node) {
+          el.detailPanel.classList.remove("open");
+          return;
+        }
+
+        const st = g.states.get(nodeId);
+        const cat = g.categoriesById.get(node.category);
+
+        el.detailTitle.textContent = node.name;
+        el.detailSummary.textContent = node.summary;
+
+        clearChildren(el.detailBadges);
+
+        const stBadge = document.createElement("span");
+        stBadge.className = `badge badge-${st}`;
+        stBadge.textContent = `${STATE_ICONS[st]} ${STATE_LABELS[st]}`;
+        el.detailBadges.appendChild(stBadge);
+
+        if (cat) {
+          const catBadge = document.createElement("span");
+          catBadge.className = "badge";
+          const dot = document.createElement("span");
+          dot.className = "cat-dot";
+          dot.style.background = cat.color;
+          const label = document.createElement("span");
+          label.textContent = cat.name;
+          catBadge.appendChild(dot);
+          catBadge.appendChild(label);
+          el.detailBadges.appendChild(catBadge);
+        }
+
+        const sizeBadge = document.createElement("span");
+        sizeBadge.className = "badge";
+        sizeBadge.textContent = node.size === "major" ? "ระบบหลัก" : "ระบบย่อย";
+        el.detailBadges.appendChild(sizeBadge);
+
+        // Requires
+        clearChildren(el.detailRequires);
+        const reqs = node.requires || [];
+        if (reqs.length === 0) {
+          const empty = document.createElement("span");
+          empty.className = "empty-text";
+          empty.textContent = "เป็นโหนดเริ่มต้นของโปรเจกต์";
+          el.detailRequires.appendChild(empty);
+        } else {
+          for (const depId of reqs) {
+            const dep = g.nodesById.get(depId);
+            if (!dep) continue;
+            const depSt = g.states.get(depId);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "rel-btn";
+            btn.textContent = `${STATE_ICONS[depSt]} ${dep.name}`;
+            btn.addEventListener("click", () => selectAndFocusNode(depId));
+            el.detailRequires.appendChild(btn);
+          }
+        }
+
+        // Unlocks
+        clearChildren(el.detailUnlocks);
+        const unlocks = g.dependents.get(nodeId) || [];
+        if (unlocks.length === 0) {
+          const empty = document.createElement("span");
+          empty.className = "empty-text";
+          empty.textContent = "ยังไม่มีระบบที่ต่อยอดจากโหนดนี้";
+          el.detailUnlocks.appendChild(empty);
+        } else {
+          for (const nextId of unlocks) {
+            const next = g.nodesById.get(nextId);
+            if (!next) continue;
+            const nextSt = g.states.get(nextId);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "rel-btn";
+            btn.textContent = `${STATE_ICONS[nextSt]} ${next.name}`;
+            btn.addEventListener("click", () => selectAndFocusNode(nextId));
+            el.detailUnlocks.appendChild(btn);
+          }
+        }
+
+        // Sources
+        clearChildren(el.detailSources);
+        if (Array.isArray(node.source) && node.source.length > 0) {
+          el.detailSourceWrap.style.display = "block";
+          for (const s of node.source) {
+            const li = document.createElement("li");
+            li.textContent = s;
+            el.detailSources.appendChild(li);
+          }
+        } else {
+          el.detailSourceWrap.style.display = "none";
+        }
+
+        el.detailPanel.classList.add("open");
+      }
+
+      function selectNode(nodeId) {
+        app.selectedId = nodeId;
+        applySelectionVisuals(nodeId);
+        renderDetailPanel(nodeId);
+      }
+
+      function selectAndFocusNode(nodeId) {
+        selectNode(nodeId);
+        const pos = app.graph && app.graph.positions.get(nodeId);
+        if (pos) {
+          animateCameraTo(pos.x, pos.y, Math.max(app.cam.scale, 1.15));
+        }
+      }
+
+      function clearSelection() {
+        app.selectedId = null;
+        applySelectionVisuals(null);
+        el.detailPanel.classList.remove("open");
+      }
+
+      // Camera math: screen center maps to (cam.x, cam.y) in world coordinates
+      function applyCamera() {
+        const rect = el.svg.getBoundingClientRect();
+        const w = Math.max(rect.width, 320);
+        const h = Math.max(rect.height, 320);
+        el.svg.setAttribute("viewBox", `${-w / 2} ${-h / 2} ${w} ${h}`);
+        const s = app.cam.scale;
+        const tx = -app.cam.x * s;
+        const ty = -app.cam.y * s;
+        el.viewport.setAttribute("transform", `translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${s.toFixed(4)})`);
+      }
+
+      function animateCameraTo(targetX, targetY, targetScale) {
+        cancelAnimationFrame(app.animFrame);
+        const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, targetScale));
+        if (prefersReducedMotion()) {
+          app.cam.x = targetX;
+          app.cam.y = targetY;
+          app.cam.scale = clampedScale;
+          applyCamera();
+          return;
+        }
+        const startX = app.cam.x;
+        const startY = app.cam.y;
+        const startS = app.cam.scale;
+        const startTime = performance.now();
+        const duration = 320;
+
+        function step(now) {
+          const t = Math.min(1, (now - startTime) / duration);
+          const ease = 1 - Math.pow(1 - t, 3);
+          app.cam.x = startX + (targetX - startX) * ease;
+          app.cam.y = startY + (targetY - startY) * ease;
+          app.cam.scale = startS + (clampedScale - startS) * ease;
+          applyCamera();
+          if (t < 1) {
+            app.animFrame = requestAnimationFrame(step);
+          }
+        }
+        app.animFrame = requestAnimationFrame(step);
+      }
+
+      function fitToBounds(bounds, animate) {
+        const rect = el.svg.getBoundingClientRect();
+        const topPad = 110;
+        const w = Math.max(rect.width - 40, 260);
+        const h = Math.max(rect.height - topPad - 40, 240);
+        const bw = Math.max(bounds.maxX - bounds.minX, 200);
+        const bh = Math.max(bounds.maxY - bounds.minY, 200);
+        const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.min(w / bw, h / bh) * 0.92));
+        const cx = (bounds.minX + bounds.maxX) / 2;
+        const cy = (bounds.minY + bounds.maxY) / 2 - (topPad * 0.3) / scale;
+        if (animate) {
+          animateCameraTo(cx, cy, scale);
+        } else {
+          app.cam.x = cx;
+          app.cam.y = cy;
+          app.cam.scale = scale;
+          applyCamera();
+        }
+      }
+
+      function focusCategory(catId) {
+        const g = app.graph;
+        const info = g && g.catBounds.get(catId);
+        if (!info) return;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const n of info.nodes) {
+          const p = g.positions.get(n.id);
+          if (!p) continue;
+          minX = Math.min(minX, p.x - 100);
+          maxX = Math.max(maxX, p.x + 100);
+          minY = Math.min(minY, p.y - 80);
+          maxY = Math.max(maxY, p.y + 100);
+        }
+        minX = Math.min(minX, info.header.x - 100);
+        maxX = Math.max(maxX, info.header.x + 100);
+        minY = Math.min(minY, info.header.y - 50);
+        maxY = Math.max(maxY, info.header.y + 50);
+        fitToBounds({ minX, maxX, minY, maxY }, true);
+      }
+
+      function zoomAt(factor, clientX, clientY) {
+        cancelAnimationFrame(app.animFrame);
+        const rect = el.svg.getBoundingClientRect();
+        const sx = clientX - rect.left - rect.width / 2;
+        const sy = clientY - rect.top - rect.height / 2;
+        const worldX = app.cam.x + sx / app.cam.scale;
+        const worldY = app.cam.y + sy / app.cam.scale;
+        const nextScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, app.cam.scale * factor));
+        app.cam.scale = nextScale;
+        app.cam.x = worldX - sx / nextScale;
+        app.cam.y = worldY - sy / nextScale;
+        applyCamera();
+      }
+
+      // Pointer drag + two-finger pinch zoom
+      el.stage.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0 && ev.pointerType === "mouse") return;
+        el.stage.setPointerCapture(ev.pointerId);
+        app.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        app.movedDuringPointer = false;
+
+        if (app.pointers.size === 1) {
+          app.dragStart = { x: ev.clientX, y: ev.clientY, camX: app.cam.x, camY: app.cam.y };
+          app.pinchStart = null;
+          el.stage.classList.add("dragging");
+        } else if (app.pointers.size === 2) {
+          const pts = Array.from(app.pointers.values());
+          app.pinchStart = {
+            dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1,
+            midX: (pts[0].x + pts[1].x) / 2,
+            midY: (pts[0].y + pts[1].y) / 2,
+            scale: app.cam.scale,
+            camX: app.cam.x,
+            camY: app.cam.y
+          };
+          app.dragStart = null;
+        }
+      });
+
+      el.stage.addEventListener("pointermove", (ev) => {
+        if (!app.pointers.has(ev.pointerId)) return;
+        app.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+        if (app.pointers.size === 2 && app.pinchStart) {
+          app.movedDuringPointer = true;
+          const pts = Array.from(app.pointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          const midX = (pts[0].x + pts[1].x) / 2;
+          const midY = (pts[0].y + pts[1].y) / 2;
+          const nextScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, app.pinchStart.scale * (dist / app.pinchStart.dist)));
+          const rect = el.svg.getBoundingClientRect();
+          const sx0 = app.pinchStart.midX - rect.left - rect.width / 2;
+          const sy0 = app.pinchStart.midY - rect.top - rect.height / 2;
+          const worldX = app.pinchStart.camX + sx0 / app.pinchStart.scale;
+          const worldY = app.pinchStart.camY + sy0 / app.pinchStart.scale;
+          const sx1 = midX - rect.left - rect.width / 2;
+          const sy1 = midY - rect.top - rect.height / 2;
+          app.cam.scale = nextScale;
+          app.cam.x = worldX - sx1 / nextScale;
+          app.cam.y = worldY - sy1 / nextScale;
+          applyCamera();
+        } else if (app.pointers.size === 1 && app.dragStart) {
+          const dx = ev.clientX - app.dragStart.x;
+          const dy = ev.clientY - app.dragStart.y;
+          if (Math.hypot(dx, dy) > 5) {
+            app.movedDuringPointer = true;
+          }
+          app.cam.x = app.dragStart.camX - dx / app.cam.scale;
+          app.cam.y = app.dragStart.camY - dy / app.cam.scale;
+          applyCamera();
+        }
+      });
+
+      function endPointer(ev) {
+        app.pointers.delete(ev.pointerId);
+        if (app.pointers.size < 2) {
+          app.pinchStart = null;
+        }
+        if (app.pointers.size === 0) {
+          app.dragStart = null;
+          el.stage.classList.remove("dragging");
+        }
+      }
+      el.stage.addEventListener("pointerup", endPointer);
+      el.stage.addEventListener("pointercancel", endPointer);
+
+      el.stage.addEventListener("click", () => {
+        if (!app.movedDuringPointer) {
+          clearSelection();
+        }
+      });
+
+      el.stage.addEventListener("wheel", (ev) => {
+        ev.preventDefault();
+        const factor = ev.deltaY < 0 ? 1.14 : 1 / 1.14;
+        zoomAt(factor, ev.clientX, ev.clientY);
+      }, { passive: false });
+
+      // Controls
+      el.zoomInBtn.addEventListener("click", () => {
+        animateCameraTo(app.cam.x, app.cam.y, app.cam.scale * 1.25);
+      });
+      el.zoomOutBtn.addEventListener("click", () => {
+        animateCameraTo(app.cam.x, app.cam.y, app.cam.scale / 1.25);
+      });
+      el.resetViewBtn.addEventListener("click", () => {
+        fitToBounds(app.bounds, true);
+      });
+      el.detailClose.addEventListener("click", clearSelection);
+
+      // Legend toggle on mobile
+      if (window.innerWidth <= 640) {
+        el.legendBox.classList.add("collapsed");
+        el.legendToggle.textContent = "แสดง";
+      }
+      el.legendToggle.addEventListener("click", () => {
+        const collapsed = el.legendBox.classList.toggle("collapsed");
+        el.legendToggle.textContent = collapsed ? "แสดง" : "ซ่อน";
+      });
+
+      // Search
+      function renderSearchResults() {
+        const q = el.searchInput.value.trim().toLowerCase();
+        el.searchClear.classList.toggle("visible", q.length > 0);
+        clearChildren(el.searchResults);
+
+        if (!q || !app.data || !app.graph) {
+          el.searchResults.classList.remove("open");
+          return;
+        }
+
+        const matches = app.data.nodes.filter((n) => {
+          const cat = app.graph.categoriesById.get(n.category);
+          const catName = cat ? cat.name.toLowerCase() : "";
+          return n.name.toLowerCase().includes(q) || n.summary.toLowerCase().includes(q) || catName.includes(q);
+        });
+
+        if (matches.length === 0) {
+          const item = document.createElement("div");
+          item.className = "search-item";
+          item.textContent = "ไม่พบฟีเจอร์ที่ตรงกัน";
+          el.searchResults.appendChild(item);
+        } else {
+          for (const n of matches.slice(0, 12)) {
+            const st = app.graph.states.get(n.id);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "search-item";
+            btn.setAttribute("role", "option");
+
+            const left = document.createElement("span");
+            left.textContent = `${STATE_ICONS[st]} ${n.name}`;
+
+            const right = document.createElement("span");
+            right.className = "search-item-meta";
+            right.textContent = STATE_LABELS[st];
+
+            btn.appendChild(left);
+            btn.appendChild(right);
+            btn.addEventListener("click", () => {
+              el.searchResults.classList.remove("open");
+              selectAndFocusNode(n.id);
+            });
+            el.searchResults.appendChild(btn);
+          }
+        }
+        el.searchResults.classList.add("open");
+      }
+
+      el.searchInput.addEventListener("input", renderSearchResults);
+      el.searchInput.addEventListener("focus", renderSearchResults);
+      el.searchInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          const first = el.searchResults.querySelector("button.search-item");
+          if (first) first.click();
+        } else if (ev.key === "Escape") {
+          el.searchResults.classList.remove("open");
+          el.searchInput.blur();
+        }
+      });
+      el.searchClear.addEventListener("click", () => {
+        el.searchInput.value = "";
+        renderSearchResults();
+        el.searchInput.focus();
+      });
+      document.addEventListener("click", (ev) => {
+        if (!ev.target.closest(".search-wrap")) {
+          el.searchResults.classList.remove("open");
+        }
+      });
+
+      // Global keyboard shortcuts
+      document.addEventListener("keydown", (ev) => {
+        if (document.activeElement === el.searchInput) return;
+        if (ev.key === "Escape") {
+          clearSelection();
+        } else if (ev.key === "+" || ev.key === "=") {
+          animateCameraTo(app.cam.x, app.cam.y, app.cam.scale * 1.2);
+        } else if (ev.key === "-") {
+          animateCameraTo(app.cam.x, app.cam.y, app.cam.scale / 1.2);
+        } else if (ev.key === "0") {
+          fitToBounds(app.bounds, true);
+        }
+      });
+
+      window.addEventListener("resize", () => {
+        if (app.graph) applyCamera();
+      });
+
+      function showError(msg) {
+        el.errorText.textContent = msg;
+        el.errorBanner.classList.add("visible");
+      }
+
+      function hideError() {
+        el.errorBanner.classList.remove("visible");
+      }
+
+      async function loadData() {
+        const target = resolveDataUrl();
+        if (!target.ok) {
+          showError(target.error);
+          if (!app.data) {
+            el.overallBadge.textContent = "โหลดข้อมูลไม่สำเร็จ";
+          }
+          return;
+        }
+
+        try {
+          const res = await fetch(target.url, { cache: "no-store" });
+          if (!res.ok) {
+            throw new Error(`เซิร์ฟเวอร์ตอบกลับสถานะ ${res.status}`);
+          }
+          const json = await res.json();
+          validateData(json);
+          app.data = json;
+          app.graph = buildGraphLayout(json);
+          hideError();
+          renderGraph();
+
+          const now = new Date();
+          const hh = String(now.getHours()).padStart(2, "0");
+          const mm = String(now.getMinutes()).padStart(2, "0");
+          el.lastUpdated.textContent = `อัปเดตล่าสุด ${hh}:${mm} (รีเฟรชทุก 5 นาที)`;
+        } catch (_err) {
+          const suffix = app.data ? " — แสดงข้อมูลล่าสุดที่โหลดไว้" : "";
+          showError(`ไม่สามารถโหลดข้อมูลผังความคืบหน้าได้${suffix}`);
+          if (!app.data) {
+            el.overallBadge.textContent = "โหลดข้อมูลไม่สำเร็จ";
+          }
+        }
+      }
+
+      el.retryBtn.addEventListener("click", loadData);
+
+      loadData();
+      setInterval(loadData, REFRESH_MS);
+    })();
+  </script>
+</body>
+</html>
