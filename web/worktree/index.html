@@ -6,25 +6,23 @@
   <title>KCM MMORPG — Work Tree</title>
   <style>
     :root {
-      --bg: #080d18;
-      --bg-panel: rgba(13, 20, 36, 0.92);
-      --bg-card: rgba(20, 30, 52, 0.92);
-      --border: rgba(148, 163, 184, 0.22);
-      --border-strong: rgba(148, 163, 184, 0.42);
-      --text: #f1f5f9;
-      --text-muted: #94a3b8;
-      --accent: #38bdf8;
-      --done: #34d399;
-      --doing: #fbbf24;
-      --available: #60a5fa;
-      --locked: #64748b;
-      --danger: #f87171;
+      --bg: #120e0a;
+      --panel: rgba(24, 19, 14, 0.94);
+      --panel-card: rgba(29, 23, 17, 0.96);
+      --gold: #d9b15f;
+      --gold-bright: #f3d485;
+      --bronze: rgba(186, 146, 82, 0.42);
+      --bronze-strong: rgba(217, 177, 95, 0.72);
+      --text: #f5ebd6;
+      --text-muted: #c2b197;
+      --done: #e5b94c;
+      --doing: #f59e0b;
+      --available: #7db4e8;
+      --locked: #7b7062;
       --font: "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Tahoma", "Segoe UI", system-ui, -apple-system, sans-serif;
     }
 
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     html, body {
       margin: 0;
@@ -32,27 +30,29 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: radial-gradient(circle at 50% 45%, #111c33 0%, #080d18 70%, #050811 100%);
+      background:
+        radial-gradient(circle at 50% 48%, rgba(74, 52, 26, 0.34) 0%, rgba(28, 21, 15, 0.88) 54%, #0b0806 100%),
+        #120e0a;
       color: var(--text);
       font-family: var(--font);
       line-height: 1.45;
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Top bar */
+    /* Engraved metallic top panel */
     .topbar {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
       z-index: 20;
-      background: var(--bg-panel);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--border);
-      padding: 10px 14px 8px;
+      background: linear-gradient(180deg, rgba(33, 26, 19, 0.97) 0%, rgba(21, 16, 12, 0.95) 100%);
+      border-bottom: 1px solid var(--bronze-strong);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(243, 212, 133, 0.14);
+      padding: 9px 14px 8px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
 
     .topbar-row {
@@ -65,7 +65,9 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
+      flex-wrap: wrap;
+      row-gap: 4px;
+      column-gap: 10px;
       min-width: 0;
     }
 
@@ -73,48 +75,52 @@
       margin: 0;
       font-size: 16px;
       font-weight: 700;
-      letter-spacing: 0.01em;
-      white-space: nowrap;
+      color: var(--gold-bright);
+      letter-spacing: 0.02em;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
     }
 
     .overall-badge {
       font-size: 12px;
       font-weight: 600;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: rgba(52, 211, 153, 0.16);
-      border: 1px solid rgba(52, 211, 153, 0.45);
-      color: #a7f3d0;
-      white-space: nowrap;
+      padding: 2px 10px;
+      border-radius: 4px;
+      background: rgba(217, 177, 95, 0.14);
+      border: 1px solid var(--bronze-strong);
+      color: var(--gold-bright);
+      max-width: 100%;
     }
 
     .search-wrap {
       position: relative;
       flex: 1 1 200px;
-      max-width: 320px;
+      max-width: 300px;
       margin-left: auto;
     }
 
     .search-input {
       width: 100%;
-      padding: 7px 32px 7px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.85);
+      padding: 6px 30px 6px 11px;
+      border-radius: 5px;
+      border: 1px solid var(--bronze);
+      background: rgba(12, 9, 7, 0.88);
       color: var(--text);
       font-family: var(--font);
       font-size: 13px;
       outline: none;
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
     }
 
+    .search-input::placeholder { color: #9c8c75; }
+
     .search-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+      border-color: var(--gold);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7), 0 0 0 2px rgba(217, 177, 95, 0.22);
     }
 
     .search-clear {
       position: absolute;
-      right: 6px;
+      right: 5px;
       top: 50%;
       transform: translateY(-50%);
       border: none;
@@ -126,35 +132,31 @@
       display: none;
     }
 
-    .search-clear.visible {
-      display: block;
-    }
+    .search-clear.visible { display: block; }
 
     .search-results {
       position: absolute;
       top: calc(100% + 4px);
       left: 0;
       right: 0;
-      background: #0f172a;
-      border: 1px solid var(--border-strong);
-      border-radius: 8px;
+      background: #1a140f;
+      border: 1px solid var(--bronze-strong);
+      border-radius: 6px;
       max-height: 240px;
       overflow-y: auto;
       display: none;
       z-index: 40;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.72);
     }
 
-    .search-results.open {
-      display: block;
-    }
+    .search-results.open { display: block; }
 
     .search-item {
       width: 100%;
       text-align: left;
       background: transparent;
       border: none;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      border-bottom: 1px solid rgba(186, 146, 82, 0.16);
       color: var(--text);
       font-family: var(--font);
       font-size: 13px;
@@ -167,7 +169,7 @@
     }
 
     .search-item:hover, .search-item:focus {
-      background: rgba(56, 189, 248, 0.15);
+      background: rgba(217, 177, 95, 0.16);
       outline: none;
     }
 
@@ -190,9 +192,9 @@
       align-items: center;
       gap: 6px;
       padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.72);
+      border-radius: 4px;
+      border: 1px solid var(--bronze);
+      background: linear-gradient(180deg, rgba(39, 30, 22, 0.9) 0%, rgba(23, 18, 13, 0.92) 100%);
       color: var(--text);
       font-family: var(--font);
       font-size: 12px;
@@ -203,15 +205,16 @@
     }
 
     .cat-chip:hover, .cat-chip:focus-visible {
-      border-color: var(--border-strong);
-      background: rgba(30, 41, 59, 0.92);
+      border-color: var(--gold-bright);
+      background: rgba(58, 44, 30, 0.95);
       outline: none;
     }
 
     .cat-dot {
       width: 8px;
       height: 8px;
-      border-radius: 50%;
+      border-radius: 2px;
+      transform: rotate(45deg);
       flex-shrink: 0;
     }
 
@@ -223,33 +226,31 @@
     /* Status banner */
     .banner {
       position: fixed;
-      top: 94px;
+      top: 96px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 30;
-      background: rgba(127, 29, 29, 0.94);
-      border: 1px solid rgba(248, 113, 113, 0.6);
-      color: #fee2e2;
+      background: rgba(74, 21, 18, 0.96);
+      border: 1px solid rgba(224, 112, 96, 0.72);
+      color: #fde8e4;
       padding: 8px 12px;
-      border-radius: 10px;
+      border-radius: 6px;
       font-size: 13px;
       display: none;
       align-items: center;
       gap: 10px;
       max-width: calc(100vw - 24px);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
     }
 
-    .banner.visible {
-      display: flex;
-    }
+    .banner.visible { display: flex; }
 
     .banner button {
-      background: #ef4444;
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 5px 10px;
+      background: #9f2d24;
+      color: #fff5eb;
+      border: 1px solid rgba(243, 212, 133, 0.45);
+      border-radius: 4px;
+      padding: 4px 10px;
       font-family: var(--font);
       font-size: 12px;
       font-weight: 600;
@@ -266,9 +267,7 @@
       user-select: none;
     }
 
-    .stage.dragging {
-      cursor: grabbing;
-    }
+    .stage.dragging { cursor: grabbing; }
 
     svg#tree {
       width: 100%;
@@ -282,36 +281,12 @@
       transition: opacity 0.2s, stroke-width 0.2s;
     }
 
-    .edge-done {
-      stroke-width: 3;
-      opacity: 0.95;
-    }
-
-    .edge-doing {
-      stroke-width: 2.5;
-      stroke-dasharray: 7 5;
-      opacity: 0.9;
-    }
-
-    .edge-available {
-      stroke-width: 2;
-      stroke-dasharray: 4 5;
-      opacity: 0.65;
-    }
-
-    .edge-locked {
-      stroke-width: 1.5;
-      opacity: 0.25;
-    }
-
-    .edge.dimmed {
-      opacity: 0.1;
-    }
-
-    .edge.highlighted {
-      opacity: 1;
-      stroke-width: 3.6;
-    }
+    .edge-done { stroke-width: 3; opacity: 0.95; }
+    .edge-doing { stroke-width: 2.4; stroke-dasharray: 6 4; opacity: 0.92; }
+    .edge-available { stroke-width: 1.9; stroke-dasharray: 4 4; opacity: 0.65; }
+    .edge-locked { stroke-width: 1.4; opacity: 0.3; }
+    .edge.dimmed { opacity: 0.1; }
+    .edge.highlighted { opacity: 1; stroke-width: 3.6; stroke: #f7dc88; }
 
     .node-group {
       cursor: pointer;
@@ -319,18 +294,13 @@
       transition: opacity 0.2s;
     }
 
-    .node-group.dimmed {
-      opacity: 0.22;
-    }
-
-    .node-group:focus-visible .node-focus-ring {
-      opacity: 1;
-    }
+    .node-group.dimmed { opacity: 0.22; }
+    .node-group:focus-visible .node-focus-ring { opacity: 1; }
 
     .node-focus-ring {
       fill: none;
-      stroke: #ffffff;
-      stroke-width: 2.5;
+      stroke: #f7dc88;
+      stroke-width: 2.4;
       stroke-dasharray: 4 3;
       opacity: 0;
       pointer-events: none;
@@ -338,34 +308,32 @@
 
     .node-group.selected .node-focus-ring {
       opacity: 1;
-      stroke: #38bdf8;
+      stroke: #ffe599;
       stroke-dasharray: none;
     }
 
     .node-label {
       font-family: var(--font);
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 600;
-      fill: #e2e8f0;
+      fill: #f5ebd6;
       text-anchor: middle;
       pointer-events: none;
       paint-order: stroke;
-      stroke: #080d18;
-      stroke-width: 4px;
+      stroke: #120e0a;
+      stroke-width: 4.5px;
       stroke-linejoin: round;
+      transition: opacity 0.16s;
     }
 
-    .node-group.state-locked .node-label {
-      fill: #94a3b8;
-      font-weight: 500;
-    }
+    .node-group.state-locked .node-label { fill: #bfb19a; font-weight: 500; }
+    .node-group.state-done .node-label { fill: #fff6df; }
+    .node-group.state-doing .node-label { fill: #fde68a; }
+    .node-group.is-root .node-label { font-size: 14px; font-weight: 700; fill: #ffe8a3; }
 
-    .node-group.state-done .node-label {
-      fill: #f8fafc;
-    }
-
-    .node-group.state-doing .node-label {
-      fill: #fef08a;
+    /* Zoomed-out LOD: hide non-root/non-selected node labels */
+    svg#tree.zoom-far .node-group:not(.is-root):not(.selected) .node-label {
+      opacity: 0;
     }
 
     .cat-header {
@@ -374,39 +342,33 @@
     }
 
     .cat-header-bg {
-      fill: rgba(15, 23, 42, 0.88);
-      stroke-width: 1.5;
+      fill: rgba(24, 18, 13, 0.94);
+      stroke-width: 1.4;
     }
 
     .cat-header:hover .cat-header-bg,
     .cat-header:focus-visible .cat-header-bg {
-      fill: rgba(30, 41, 59, 0.96);
+      fill: rgba(45, 34, 23, 0.98);
     }
 
     .cat-header-title {
       font-family: var(--font);
-      font-size: 13px;
+      font-size: 13.5px;
       font-weight: 700;
-      fill: #f8fafc;
+      fill: #f7edd8;
       text-anchor: middle;
     }
 
     .cat-header-sub {
       font-family: var(--font);
       font-size: 11px;
-      fill: #cbd5e1;
+      fill: #cbb99d;
       text-anchor: middle;
     }
 
     @keyframes pulseRing {
-      0%, 100% {
-        transform: scale(1);
-        opacity: 0.9;
-      }
-      50% {
-        transform: scale(1.18);
-        opacity: 0.35;
-      }
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.16); opacity: 0.35; }
     }
 
     .doing-pulse {
@@ -428,13 +390,12 @@
 
     .ctrl-btn {
       min-width: 40px;
-      height: 40px;
+      height: 38px;
       padding: 0 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-panel);
-      backdrop-filter: blur(8px);
-      color: var(--text);
+      border-radius: 5px;
+      border: 1px solid var(--bronze-strong);
+      background: linear-gradient(180deg, rgba(36, 28, 20, 0.95) 0%, rgba(21, 16, 12, 0.95) 100%);
+      color: var(--gold-bright);
       font-family: var(--font);
       font-size: 14px;
       font-weight: 600;
@@ -442,12 +403,12 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(243, 212, 133, 0.16);
     }
 
     .ctrl-btn:hover, .ctrl-btn:focus-visible {
-      border-color: var(--accent);
-      background: rgba(30, 41, 59, 0.95);
+      border-color: var(--gold-bright);
+      background: rgba(54, 41, 28, 0.98);
       outline: none;
     }
 
@@ -457,14 +418,13 @@
       left: 14px;
       bottom: 14px;
       z-index: 20;
-      background: var(--bg-panel);
-      backdrop-filter: blur(8px);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px 12px;
+      background: var(--panel);
+      border: 1px solid var(--bronze-strong);
+      border-radius: 6px;
+      padding: 9px 12px;
       font-size: 12px;
-      max-width: 260px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      max-width: 248px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(243, 212, 133, 0.14);
     }
 
     .legend-head {
@@ -474,38 +434,34 @@
       gap: 8px;
       font-weight: 700;
       margin-bottom: 6px;
-      color: #e2e8f0;
+      color: var(--gold-bright);
     }
 
     .legend-toggle {
       display: none;
-      background: transparent;
-      border: 1px solid var(--border);
+      background: rgba(39, 30, 21, 0.9);
+      border: 1px solid var(--bronze);
       color: var(--text);
-      border-radius: 6px;
+      border-radius: 4px;
       padding: 2px 8px;
       font-family: var(--font);
       font-size: 11px;
       cursor: pointer;
     }
 
-    .legend-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+    .legend-list { display: flex; flex-direction: column; gap: 5px; }
 
     .legend-item {
       display: flex;
       align-items: center;
       gap: 8px;
-      color: #cbd5e1;
+      color: #e6dac4;
     }
 
     .legend-meta {
-      margin-top: 8px;
+      margin-top: 7px;
       padding-top: 6px;
-      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      border-top: 1px solid rgba(186, 146, 82, 0.24);
       font-size: 11px;
       color: var(--text-muted);
     }
@@ -515,30 +471,29 @@
       position: fixed;
       top: 96px;
       right: 14px;
-      bottom: 154px;
-      width: 330px;
+      bottom: 150px;
+      width: 326px;
       z-index: 25;
-      background: var(--bg-card);
-      backdrop-filter: blur(12px);
-      border: 1px solid var(--border-strong);
-      border-radius: 14px;
+      background: linear-gradient(180deg, rgba(34, 27, 20, 0.97) 0%, rgba(20, 15, 11, 0.97) 100%);
+      border: 1px solid var(--bronze-strong);
+      border-radius: 8px;
       padding: 14px 16px;
       overflow-y: auto;
       display: none;
       flex-direction: column;
-      gap: 12px;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      gap: 11px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(243, 212, 133, 0.18);
     }
 
-    .detail.open {
-      display: flex;
-    }
+    .detail.open { display: flex; }
 
     .detail-head {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(186, 146, 82, 0.26);
     }
 
     .detail-title {
@@ -546,26 +501,23 @@
       font-size: 17px;
       font-weight: 700;
       line-height: 1.35;
+      color: var(--gold-bright);
     }
 
     .detail-close {
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--bronze);
+      background: rgba(18, 14, 10, 0.85);
       color: var(--text);
-      width: 32px;
-      height: 32px;
-      border-radius: 8px;
+      width: 30px;
+      height: 30px;
+      border-radius: 5px;
       font-size: 18px;
       line-height: 1;
       cursor: pointer;
       flex-shrink: 0;
     }
 
-    .detail-badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
+    .detail-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 
     .badge {
       display: inline-flex;
@@ -574,39 +526,21 @@
       font-size: 12px;
       font-weight: 600;
       padding: 3px 9px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.7);
+      border-radius: 4px;
+      border: 1px solid var(--bronze);
+      background: rgba(15, 12, 9, 0.78);
+      color: var(--text);
     }
 
-    .badge-done {
-      border-color: rgba(52, 211, 153, 0.55);
-      background: rgba(52, 211, 153, 0.16);
-      color: #a7f3d0;
-    }
-
-    .badge-doing {
-      border-color: rgba(251, 191, 36, 0.65);
-      background: rgba(251, 191, 36, 0.16);
-      color: #fde68a;
-    }
-
-    .badge-available {
-      border-color: rgba(96, 165, 250, 0.6);
-      background: rgba(96, 165, 250, 0.16);
-      color: #bfdbfe;
-    }
-
-    .badge-locked {
-      border-color: rgba(148, 163, 184, 0.35);
-      background: rgba(71, 85, 105, 0.25);
-      color: #cbd5e1;
-    }
+    .badge-done { border-color: rgba(229, 185, 76, 0.72); background: rgba(229, 185, 76, 0.16); color: #fde8a6; }
+    .badge-doing { border-color: rgba(245, 158, 11, 0.75); background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+    .badge-available { border-color: rgba(125, 180, 232, 0.65); background: rgba(125, 180, 232, 0.14); color: #cfe6fc; }
+    .badge-locked { border-color: rgba(123, 112, 98, 0.5); background: rgba(65, 58, 49, 0.35); color: #cfc3b0; }
 
     .detail-summary {
       margin: 0;
       font-size: 14px;
-      color: #e2e8f0;
+      color: #f0e5d1;
       line-height: 1.6;
     }
 
@@ -614,21 +548,17 @@
       margin: 0 0 6px;
       font-size: 12px;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--gold);
       letter-spacing: 0.02em;
     }
 
-    .rel-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
+    .rel-list { display: flex; flex-wrap: wrap; gap: 6px; }
 
     .rel-btn {
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--bronze);
+      background: rgba(18, 14, 10, 0.85);
       color: var(--text);
-      border-radius: 8px;
+      border-radius: 5px;
       padding: 5px 9px;
       font-family: var(--font);
       font-size: 12px;
@@ -640,15 +570,12 @@
     }
 
     .rel-btn:hover, .rel-btn:focus-visible {
-      border-color: var(--accent);
-      background: rgba(30, 41, 59, 0.95);
+      border-color: var(--gold-bright);
+      background: rgba(54, 41, 28, 0.95);
       outline: none;
     }
 
-    .empty-text {
-      font-size: 12px;
-      color: var(--text-muted);
-    }
+    .empty-text { font-size: 12px; color: var(--text-muted); }
 
     .src-list {
       margin: 0;
@@ -660,73 +587,36 @@
 
     /* Mobile 375px support */
     @media (max-width: 640px) {
-      .topbar {
-        padding: 8px 10px 6px;
-        gap: 6px;
-      }
-
-      .brand h1 {
-        font-size: 14px;
-      }
-
-      .search-wrap {
-        flex: 1 1 100%;
-        max-width: none;
-        margin-left: 0;
-      }
-
+      .topbar { padding: 8px 10px 6px; gap: 6px; }
+      .brand h1 { font-size: 14px; }
+      .overall-badge { font-size: 11px; padding: 2px 8px; }
+      .search-wrap { flex: 1 1 100%; max-width: none; margin-left: 0; }
       .detail {
         top: auto;
         left: 8px;
         right: 8px;
         bottom: 8px;
         width: auto;
-        max-height: 54vh;
+        max-height: 48vh;
         z-index: 35;
       }
-
-      .legend {
-        left: 10px;
-        bottom: 10px;
-        padding: 8px 10px;
-        max-width: 215px;
-      }
-
-      .legend-toggle {
-        display: inline-block;
-      }
-
+      .legend { left: 10px; bottom: 10px; padding: 7px 10px; max-width: 215px; }
+      .legend-toggle { display: inline-block; }
       .legend.collapsed .legend-list,
-      .legend.collapsed .legend-meta {
-        display: none;
-      }
-
-      .legend.collapsed .legend-head {
-        margin-bottom: 0;
-      }
-
-      .controls {
-        right: 10px;
-        bottom: 10px;
-      }
-
-      .banner {
-        top: 124px;
-      }
+      .legend.collapsed .legend-meta { display: none; }
+      .legend.collapsed .legend-head { margin-bottom: 0; }
+      .controls { right: 10px; bottom: 10px; }
+      .banner { top: 132px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .doing-pulse {
-        animation: none;
-      }
-      .edge, .node-group, .cat-chip {
-        transition: none;
-      }
+      .doing-pulse { animation: none; }
+      .edge, .node-group, .cat-chip, .node-label { transition: none; }
     }
   </style>
 </head>
 <body>
-  <header class="topbar">
+  <header id="topbar" class="topbar">
     <div class="topbar-row">
       <div class="brand">
         <h1 id="pageTitle">KCM MMORPG — Work Tree</h1>
@@ -749,13 +639,34 @@
   <main id="stage" class="stage" aria-label="ผังความคืบหน้าโปรเจกต์">
     <svg id="tree" viewBox="-700 -500 1400 1000" role="img" aria-label="ผัง Work Tree">
       <defs>
-        <filter id="glowSoft" x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur stdDeviation="4" result="blur"></feGaussianBlur>
+        <filter id="glowGold" x="-45%" y="-45%" width="190%" height="190%">
+          <feGaussianBlur stdDeviation="3.5" result="blur"></feGaussianBlur>
           <feMerge>
             <feMergeNode in="blur"></feMergeNode>
             <feMergeNode in="SourceGraphic"></feMergeNode>
           </feMerge>
         </filter>
+        <radialGradient id="rootBg" cx="50%" cy="38%" r="65%">
+          <stop offset="0%" stop-color="#4e3819"></stop>
+          <stop offset="65%" stop-color="#281c0e"></stop>
+          <stop offset="100%" stop-color="#171008"></stop>
+        </radialGradient>
+        <radialGradient id="slotDone" cx="50%" cy="35%" r="70%">
+          <stop offset="0%" stop-color="#3a2c16"></stop>
+          <stop offset="100%" stop-color="#1a130b"></stop>
+        </radialGradient>
+        <radialGradient id="slotDoing" cx="50%" cy="35%" r="70%">
+          <stop offset="0%" stop-color="#4a2b0d"></stop>
+          <stop offset="100%" stop-color="#1f1207"></stop>
+        </radialGradient>
+        <radialGradient id="slotAvailable" cx="50%" cy="35%" r="70%">
+          <stop offset="0%" stop-color="#1d2b3b"></stop>
+          <stop offset="100%" stop-color="#121820"></stop>
+        </radialGradient>
+        <radialGradient id="slotLocked" cx="50%" cy="35%" r="70%">
+          <stop offset="0%" stop-color="#221e1a"></stop>
+          <stop offset="100%" stop-color="#13100d"></stop>
+        </radialGradient>
       </defs>
       <g id="viewport">
         <g id="layerGuides"></g>
@@ -789,42 +700,42 @@
 
   <section id="legendBox" class="legend" aria-label="คำอธิบายสัญลักษณ์">
     <div class="legend-head">
-      <span>สัญลักษณ์สถานะ</span>
+      <span>ตราประทับสถานะ</span>
       <button id="legendToggle" class="legend-toggle" type="button">ซ่อน</button>
     </div>
     <div class="legend-list">
       <div class="legend-item">
         <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
-          <circle r="9" fill="#064e3b" stroke="#34d399" stroke-width="2"></circle>
-          <path d="M-4 0 L-1 3 L4.5 -3" fill="none" stroke="#ecfdf5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+          <circle r="9" fill="#1e462f" stroke="#e5b94c" stroke-width="2"></circle>
+          <path d="M-4 0.5 L-1 3.5 L4.5 -3" fill="none" stroke="#fff7df" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
         </svg>
-        <span>เสร็จแล้ว (✓ สว่างเต็ม)</span>
+        <span>เสร็จแล้ว (ขอบทอง · ตรา ✓)</span>
       </div>
       <div class="legend-item">
         <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
-          <polygon points="0,-10 10,0 0,10 -10,0" fill="#451a03" stroke="#fbbf24" stroke-width="2"></polygon>
-          <circle r="3" fill="#fef08a"></circle>
+          <polygon points="0,-10 10,0 0,10 -10,0" fill="#522b09" stroke="#f59e0b" stroke-width="2"></polygon>
+          <circle r="3" fill="#fde68a"></circle>
         </svg>
-        <span>กำลังทำ (◈ กรอบเพชร)</span>
+        <span>กำลังทำ (ตราเพชร ◈)</span>
       </div>
       <div class="legend-item">
         <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
-          <circle r="9" fill="#0f2544" stroke="#60a5fa" stroke-width="2" stroke-dasharray="3 2"></circle>
-          <path d="M-3.5 0 H3.5 M0 -3.5 V3.5" fill="none" stroke="#bfdbfe" stroke-width="1.8" stroke-linecap="round"></path>
+          <circle r="9" fill="#192a3d" stroke="#7db4e8" stroke-width="2" stroke-dasharray="3 2"></circle>
+          <path d="M-3.5 0 H3.5 M0 -3.5 V3.5" fill="none" stroke="#dbeafe" stroke-width="1.8" stroke-linecap="round"></path>
         </svg>
-        <span>ทำต่อได้ (+ พร้อมเริ่ม)</span>
+        <span>ทำต่อได้ (พร้อมปลดล็อก +)</span>
       </div>
       <div class="legend-item">
         <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
-          <circle r="9" fill="#111827" stroke="#475569" stroke-width="1.5"></circle>
-          <rect x="-3.5" y="-0.5" width="7" height="5" rx="1" fill="none" stroke="#94a3b8" stroke-width="1.3"></rect>
-          <path d="M-2 -0.5 V-2.5 A2 2 0 0 1 2 -2.5 V-0.5" fill="none" stroke="#94a3b8" stroke-width="1.3"></path>
+          <circle r="9" fill="#1c1814" stroke="#6f6558" stroke-width="1.5"></circle>
+          <rect x="-3.5" y="-0.5" width="7" height="5" rx="1" fill="none" stroke="#b8ab97" stroke-width="1.3"></rect>
+          <path d="M-2 -0.5 V-2.5 A2 2 0 0 1 2 -2.5 V-0.5" fill="none" stroke="#b8ab97" stroke-width="1.3"></path>
         </svg>
         <span>ยังล็อก (รอระบบก่อนหน้า)</span>
       </div>
       <div class="legend-item">
         <svg width="20" height="20" viewBox="-12 -12 24 24" aria-hidden="true">
-          <polygon points="-4,-9 4,-9 9,-4 9,4 4,9 -4,9 -9,4 -9,-4" fill="none" stroke="#cbd5e1" stroke-width="1.6"></polygon>
+          <polygon points="-4,-9 4,-9 9,-4 9,4 4,9 -4,9 -9,4 -9,-4" fill="none" stroke="#d9b15f" stroke-width="1.6"></polygon>
         </svg>
         <span>แปดเหลี่ยม = ระบบหลัก · วงกลม = ย่อย</span>
       </div>
@@ -845,22 +756,29 @@
       const DEFAULT_DATA_URL = "https://raw.githubusercontent.com/kankrittapon/KCM-Rokit/main/docs/worktree.json";
       const REFRESH_MS = 5 * 60 * 1000;
       const SVG_NS = "http://www.w3.org/2000/svg";
-      const MIN_SCALE = 0.28;
+      const MIN_SCALE = 0.16;
       const MAX_SCALE = 2.6;
-      const STATE_LABELS = {
-        done: "เสร็จแล้ว",
-        doing: "กำลังทำ",
-        available: "ทำต่อได้",
-        locked: "ยังล็อก"
-      };
-      const STATE_ICONS = {
-        done: "✓",
-        doing: "◈",
-        available: "+",
-        locked: "🔒"
+      const LABEL_SHOW_SCALE = 0.85; // 13px * 0.85 = 11.05px on screen (>= 11px)
+      const THAI_COMBINING_RE = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g;
+      const THAI_LEADING_MARK_RE = /^[\u0E30-\u0E3A\u0E47-\u0E4E]/;
+      const STATE_LABELS = { done: "เสร็จแล้ว", doing: "กำลังทำ", available: "ทำต่อได้", locked: "ยังล็อก" };
+      const STATE_ICONS = { done: "✓", doing: "◈", available: "+", locked: "🔒" };
+
+      // 9 original minimal fantasy SVG icon paths per category (in -12..12 space)
+      const CAT_ICONS = {
+        core: "M0,-9 L7,0 L0,9 L-7,0 Z M0,-4 L3,0 L0,4 L-3,0 Z",
+        character: "M-6,-2 C-6,-7 6,-7 6,-2 L6,4 L0,8 L-6,4 Z M-4,-1 H4 M0,-1 V5",
+        movement: "M-8,5 C-5,0 -1,-4 8,-7 C5,-2 3,1 6,2 C1,2 -1,5 -4,7 Z M-3,1 L3,-2",
+        combat: "M-7,7 L5,-5 M2,-8 L8,-2 M-8,3 L-3,8 M-5,-5 L7,7",
+        monsters: "M-6,-8 C-7,-3 -5,0 -3,1 L-4,6 L0,8 L4,6 L3,1 C5,0 7,-3 6,-8 C4,-5 2,-3 0,-3 C-2,-3 -4,-5 -6,-8 Z",
+        items_economy: "M-7,-2 H7 V7 H-7 Z M-7,-2 L-5,-6 H5 L7,-2 M0,-2 V3 M-2,1 H2",
+        social_pk: "M-5,-8 V8 M-5,-7 H6 L3,-3 L6,1 H-5",
+        world_channel: "M0,-9 L2.5,-2.5 L9,0 L2.5,2.5 L0,9 L-2.5,2.5 L-9,0 L-2.5,-2.5 Z",
+        ui_visual: "M-9,0 C-5,-6 5,-6 9,0 C5,6 -5,6 -9,0 Z M0,-2.8 A2.8,2.8 0 1,0 0,2.8 A2.8,2.8 0 1,0 0,-2.8 Z"
       };
 
       const el = {
+        topbar: document.getElementById("topbar"),
         pageTitle: document.getElementById("pageTitle"),
         overallBadge: document.getElementById("overallBadge"),
         catBar: document.getElementById("catBar"),
@@ -901,6 +819,8 @@
         hasInitializedView: false,
         cam: { x: 0, y: 0, scale: 0.72 },
         bounds: { minX: -700, maxX: 700, minY: -500, maxY: 500 },
+        headerEls: [],
+        rootLabelEl: null,
         animFrame: 0,
         pointers: new Map(),
         dragStart: null,
@@ -908,40 +828,107 @@
         movedDuringPointer: false
       };
 
+      const wordSegmenter = (typeof Intl !== "undefined" && Intl.Segmenter)
+        ? new Intl.Segmenter("th", { granularity: "word" })
+        : null;
+      const graphemeSegmenter = (typeof Intl !== "undefined" && Intl.Segmenter)
+        ? new Intl.Segmenter("th", { granularity: "grapheme" })
+        : null;
+
       function svgEl(tag, attrs) {
         const node = document.createElementNS(SVG_NS, tag);
         if (attrs) {
-          for (const key of Object.keys(attrs)) {
-            node.setAttribute(key, String(attrs[key]));
-          }
+          for (const key of Object.keys(attrs)) node.setAttribute(key, String(attrs[key]));
         }
         return node;
       }
 
       function clearChildren(parent) {
-        while (parent.firstChild) {
-          parent.removeChild(parent.firstChild);
-        }
+        while (parent.firstChild) parent.removeChild(parent.firstChild);
       }
 
       function prefersReducedMotion() {
         return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       }
 
+      function visLen(str) {
+        return str.replace(THAI_COMBINING_RE, "").length;
+      }
+
+      // Split into grapheme clusters (never breaks combining vowels/tone marks)
+      function splitGraphemes(text) {
+        if (graphemeSegmenter) {
+          return Array.from(graphemeSegmenter.segment(text), (s) => s.segment);
+        }
+        return text.match(/[^\u0E31\u0E34-\u0E3A\u0E47-\u0E4E][\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*/g) || [text];
+      }
+
+      // Split into Thai/English word tokens, ensuring no token begins with a Thai vowel/tone mark
+      function splitWordTokens(text) {
+        const raw = wordSegmenter
+          ? Array.from(wordSegmenter.segment(text), (s) => s.segment)
+          : splitGraphemes(text);
+        const tokens = [];
+        for (const seg of raw) {
+          if (tokens.length > 0 && THAI_LEADING_MARK_RE.test(seg)) {
+            tokens[tokens.length - 1] += seg;
+          } else {
+            tokens.push(seg);
+          }
+        }
+        return tokens;
+      }
+
+      function truncateSafe(text, maxVis) {
+        if (visLen(text) <= maxVis) return text;
+        const clusters = splitGraphemes(text);
+        let out = "";
+        for (const c of clusters) {
+          if (visLen(out + c) > maxVis - 1) break;
+          out += c;
+        }
+        return out.trimEnd() + "…";
+      }
+
+      // Wrap Thai/English label at word boundaries (max 2 lines, never starting with vowel/tone mark)
+      function wrapLabel(text, maxChars) {
+        const clean = text.trim();
+        if (visLen(clean) <= maxChars) return [clean];
+
+        const tokens = splitWordTokens(clean);
+        if (tokens.length <= 1) return [truncateSafe(clean, maxChars + 2)];
+
+        let bestIdx = -1;
+        let bestScore = Infinity;
+        let left = "";
+
+        for (let i = 0; i < tokens.length - 1; i++) {
+          left += tokens[i];
+          const l1 = left.trim();
+          const l2 = tokens.slice(i + 1).join("").trim();
+          if (!l1 || !l2 || l1.endsWith("(") || THAI_LEADING_MARK_RE.test(l2) || l2.startsWith(")")) continue;
+          const v1 = visLen(l1);
+          const v2 = visLen(l2);
+          const overflow = Math.max(0, v1 - maxChars) + Math.max(0, v2 - maxChars);
+          const score = overflow * 10 + Math.abs(v1 - v2);
+          if (score < bestScore) {
+            bestScore = score;
+            bestIdx = i + 1;
+          }
+        }
+
+        if (bestIdx === -1) return [truncateSafe(clean, maxChars + 2)];
+        const line1 = tokens.slice(0, bestIdx).join("").trim();
+        const line2 = tokens.slice(bestIdx).join("").trim();
+        return [line1, truncateSafe(line2, maxChars + 3)];
+      }
+
       // Allow ?data=<path> strictly for same-origin paths; reject cross-origin URLs
       function resolveDataUrl() {
-        const params = new URLSearchParams(window.location.search);
-        const raw = params.get("data");
-        if (!raw) {
-          return { ok: true, url: DEFAULT_DATA_URL };
-        }
+        const raw = new URLSearchParams(window.location.search).get("data");
+        if (!raw) return { ok: true, url: DEFAULT_DATA_URL };
         const trimmed = raw.trim();
-        if (
-          !trimmed ||
-          trimmed.startsWith("//") ||
-          trimmed.includes("\\") ||
-          /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
-        ) {
+        if (!trimmed || trimmed.startsWith("//") || trimmed.includes("\\") || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
           return { ok: false, error: "พารามิเตอร์ ?data อนุญาตเฉพาะ path ภายในโดเมนเดียวกันเท่านั้น" };
         }
         try {
@@ -968,74 +955,68 @@
         if (node.status === "done") return "done";
         if (node.status === "doing") return "doing";
         const reqs = Array.isArray(node.requires) ? node.requires : [];
-        const allDone = reqs.every((depId) => {
+        return reqs.every((depId) => {
           const dep = nodesById.get(depId);
           return dep && dep.status === "done";
-        });
-        return allDone ? "available" : "locked";
+        }) ? "available" : "locked";
       }
 
-      // Deterministic radial skill-tree layout calculated purely from graph data
+      function avgParentAngle(node, positions, fallback) {
+        let sx = 0, sy = 0, count = 0;
+        for (const depId of node.requires || []) {
+          const p = positions.get(depId);
+          if (p && !p.isRoot) {
+            sx += Math.cos(p.angle);
+            sy += Math.sin(p.angle);
+            count++;
+          }
+        }
+        return count > 0 ? Math.atan2(sy, sx) : fallback;
+      }
+
+      // Deterministic compact radial skill-constellation layout
       function buildGraphLayout(data) {
         const categoriesById = new Map();
         const nodesById = new Map();
         const dependents = new Map();
 
-        for (const cat of data.categories) {
-          categoriesById.set(cat.id, cat);
-        }
+        for (const cat of data.categories) categoriesById.set(cat.id, cat);
         for (const node of data.nodes) {
           nodesById.set(node.id, node);
           dependents.set(node.id, []);
         }
         for (const node of data.nodes) {
           for (const depId of node.requires || []) {
-            if (dependents.has(depId)) {
-              dependents.get(depId).push(node.id);
-            }
+            if (dependents.has(depId)) dependents.get(depId).push(node.id);
           }
         }
 
-        // Longest path depth from roots
         const depthCache = new Map();
         function getDepth(id, stack) {
           if (depthCache.has(id)) return depthCache.get(id);
           if (stack.has(id)) return 0;
           stack.add(id);
-          const node = nodesById.get(id);
-          const reqs = (node && node.requires) || [];
+          const reqs = (nodesById.get(id) && nodesById.get(id).requires) || [];
           let d = 0;
           for (const depId of reqs) {
-            if (nodesById.has(depId)) {
-              d = Math.max(d, 1 + getDepth(depId, stack));
-            }
+            if (nodesById.has(depId)) d = Math.max(d, 1 + getDepth(depId, stack));
           }
           stack.delete(id);
           depthCache.set(id, d);
           return d;
         }
-        for (const node of data.nodes) {
-          getDepth(node.id, new Set());
-        }
+        for (const node of data.nodes) getDepth(node.id, new Set());
 
-        // Primary root at center (0, 0)
         const roots = data.nodes.filter((n) => !n.requires || n.requires.length === 0);
         const rootId = roots.length > 0 ? roots[0].id : data.nodes[0].id;
 
-        // Group non-root nodes by category
-        const catNodes = new Map();
-        for (const cat of data.categories) {
-          catNodes.set(cat.id, []);
-        }
+        const catNodes = new Map(data.categories.map((c) => [c.id, []]));
         for (const node of data.nodes) {
           if (node.id === rootId) continue;
-          if (!catNodes.has(node.category)) {
-            catNodes.set(node.category, []);
-          }
+          if (!catNodes.has(node.category)) catNodes.set(node.category, []);
           catNodes.get(node.category).push(node);
         }
 
-        // Compute angular weight per category based on max ring width
         const catMeta = [];
         let totalWeight = 0;
         for (const cat of data.categories) {
@@ -1048,23 +1029,20 @@
           }
           const sortedDepths = Array.from(byDepth.keys()).sort((a, b) => a - b);
           let maxInRing = 1;
-          for (const d of sortedDepths) {
-            maxInRing = Math.max(maxInRing, byDepth.get(d).length);
-          }
-          const weight = Math.max(1.25, maxInRing + 0.55);
+          for (const d of sortedDepths) maxInRing = Math.max(maxInRing, byDepth.get(d).length);
+          const weight = Math.max(1.2, maxInRing + 0.5);
           totalWeight += weight;
-          catMeta.push({ cat, list, byDepth, sortedDepths, weight });
+          catMeta.push({ cat, byDepth, sortedDepths, weight });
         }
 
         const positions = new Map();
         const catBounds = new Map();
         const headers = [];
-
         positions.set(rootId, { x: 0, y: 0, angle: 0, radius: 0, isRoot: true });
 
-        const BASE_RADIUS = 235;
-        const RING_STEP = 165;
-        const MIN_ARC_SPACING = 175;
+        const BASE_RADIUS = 165;
+        const RING_STEP = 122;
+        const MIN_ARC_SPACING = 122;
         let currentAngle = -Math.PI / 2;
 
         for (const entry of catMeta) {
@@ -1078,12 +1056,10 @@
 
           entry.sortedDepths.forEach((d, ringIdx) => {
             const ringNodes = entry.byDepth.get(d);
-            // Sort nodes in ring deterministically by average parent angle if available, then id
             ringNodes.sort((a, b) => {
               const pa = avgParentAngle(a, positions, midAngle);
               const pb = avgParentAngle(b, positions, midAngle);
-              if (Math.abs(pa - pb) > 0.001) return pa - pb;
-              return a.id.localeCompare(b.id);
+              return Math.abs(pa - pb) > 0.001 ? pa - pb : a.id.localeCompare(b.id);
             });
 
             const count = ringNodes.length;
@@ -1105,33 +1081,32 @@
             }
           });
 
-          // Category header placed outside the outermost ring of this sector
-          const headerR = maxCatR + 115;
-          const hx = Math.cos(midAngle) * headerR;
-          const hy = Math.sin(midAngle) * headerR;
-
+          const headerR = maxCatR + 92;
           const allInCat = data.nodes.filter((n) => n.category === entry.cat.id);
           const doneCount = allInCat.filter((n) => n.status === "done").length;
           const pct = allInCat.length > 0 ? Math.round((doneCount / allInCat.length) * 100) : 0;
+          const headerW = Math.max(96, visLen(entry.cat.name) * 7.8 + 24);
 
           headers.push({
             cat: entry.cat,
-            x: hx,
-            y: hy,
+            x: Math.cos(midAngle) * headerR,
+            y: Math.sin(midAngle) * headerR,
             midAngle,
+            width: headerW,
+            height: 38,
             doneCount,
             totalCount: allInCat.length,
             pct
           });
 
-          catBounds.set(entry.cat.id, { nodes: allInCat, header: { x: hx, y: hy } });
+          catBounds.set(entry.cat.id, { nodes: allInCat, header: { x: Math.cos(midAngle) * headerR, y: Math.sin(midAngle) * headerR } });
           currentAngle += sectorSpan;
         }
 
-        // Deterministic collision-resolution pass to guarantee zero overlapping node+label boxes
+        // Collision resolution so zoomed-in node+label boxes never overlap
         const nodeIds = data.nodes.map((n) => n.id);
-        const BOX_W = 152;
-        const BOX_H = 104;
+        const BOX_W = 124;
+        const BOX_H = 88;
         for (let iter = 0; iter < 30; iter++) {
           let moved = false;
           for (let i = 0; i < nodeIds.length; i++) {
@@ -1148,21 +1123,15 @@
                 const push = Math.min(ox, oy) * 0.55 + 2;
                 const ux = dx / dist;
                 const uy = dy / dist;
-                if (!a.isRoot) {
-                  a.x -= ux * push * 0.5;
-                  a.y -= uy * push * 0.5;
-                }
-                if (!b.isRoot) {
-                  b.x += ux * push * 0.5;
-                  b.y += uy * push * 0.5;
-                }
+                if (!a.isRoot) { a.x -= ux * push * 0.5; a.y -= uy * push * 0.5; }
+                if (!b.isRoot) { b.x += ux * push * 0.5; b.y += uy * push * 0.5; }
               }
             }
           }
           if (!moved) break;
         }
 
-        // Recalculate header distance so headers never overlap any node or another header
+        // Push category headers outside outermost nodes of their sector
         for (const h of headers) {
           let farthest = 0;
           for (const n of data.nodes) {
@@ -1171,105 +1140,82 @@
               farthest = Math.max(farthest, Math.hypot(p.x, p.y));
             }
           }
-          let r = Math.max(Math.hypot(h.x, h.y), farthest + 130);
-          for (let step = 0; step < 20; step++) {
+          let r = Math.max(Math.hypot(h.x, h.y), farthest + 96);
+          for (let step = 0; step < 18; step++) {
             const hx = Math.cos(h.midAngle) * r;
             const hy = Math.sin(h.midAngle) * r;
             let hit = false;
             for (const p of positions.values()) {
-              if (Math.abs(hx - p.x) < 145 && Math.abs(hy - p.y) < 90) {
-                hit = true;
-                break;
-              }
+              if (Math.abs(hx - p.x) < 118 && Math.abs(hy - p.y) < 76) { hit = true; break; }
             }
-            if (!hit) {
-              h.x = hx;
-              h.y = hy;
-              break;
-            }
-            r += 35;
+            if (!hit) { h.x = hx; h.y = hy; break; }
+            r += 28;
           }
           catBounds.get(h.cat.id).header = { x: h.x, y: h.y };
         }
 
-        // Compute world bounding box
-        let minX = -300, maxX = 300, minY = -300, maxY = 300;
+        // Tight world bounding box (minimizes wasted space in overview)
+        let minX = -220, maxX = 220, minY = -220, maxY = 220;
         for (const p of positions.values()) {
-          minX = Math.min(minX, p.x - 110);
-          maxX = Math.max(maxX, p.x + 110);
-          minY = Math.min(minY, p.y - 90);
-          maxY = Math.max(maxY, p.y + 110);
+          minX = Math.min(minX, p.x - 62);
+          maxX = Math.max(maxX, p.x + 62);
+          minY = Math.min(minY, p.y - 52);
+          maxY = Math.max(maxY, p.y + 62);
         }
         for (const h of headers) {
-          minX = Math.min(minX, h.x - 110);
-          maxX = Math.max(maxX, h.x + 110);
-          minY = Math.min(minY, h.y - 50);
-          maxY = Math.max(maxY, h.y + 50);
+          minX = Math.min(minX, h.x - h.width / 2 - 16);
+          maxX = Math.max(maxX, h.x + h.width / 2 + 16);
+          minY = Math.min(minY, h.y - 34);
+          maxY = Math.max(maxY, h.y + 34);
         }
 
-        const states = new Map();
-        for (const node of data.nodes) {
-          states.set(node.id, computeEffectiveState(node, nodesById));
-        }
-
-        return {
-          categoriesById,
-          nodesById,
-          dependents,
-          positions,
-          headers,
-          catBounds,
-          states,
-          rootId,
-          bounds: { minX, maxX, minY, maxY }
-        };
-      }
-
-      function avgParentAngle(node, positions, fallback) {
-        const reqs = node.requires || [];
-        let sx = 0, sy = 0, count = 0;
-        for (const depId of reqs) {
-          const p = positions.get(depId);
-          if (p && !p.isRoot) {
-            sx += Math.cos(p.angle);
-            sy += Math.sin(p.angle);
-            count++;
-          }
-        }
-        return count > 0 ? Math.atan2(sy, sx) : fallback;
-      }
-
-      // Wrap Thai/English label cleanly into max 2 lines without overlapping
-      function wrapLabel(text, maxChars) {
-        if (text.length <= maxChars) return [text];
-        const parts = text.split(" ");
-        if (parts.length > 1) {
-          let line1 = "";
-          let idx = 0;
-          while (idx < parts.length && (line1 + (line1 ? " " : "") + parts[idx]).length <= maxChars) {
-            line1 += (line1 ? " " : "") + parts[idx];
-            idx++;
-          }
-          if (line1) {
-            const rest = parts.slice(idx).join(" ");
-            return [line1, rest.length > maxChars + 2 ? rest.slice(0, maxChars + 1) + "…" : rest];
-          }
-        }
-        const mid = Math.min(maxChars, Math.ceil(text.length / 2));
-        const second = text.slice(mid);
-        return [text.slice(0, mid), second.length > maxChars + 2 ? second.slice(0, maxChars + 1) + "…" : second];
+        const states = new Map(data.nodes.map((n) => [n.id, computeEffectiveState(n, nodesById)]));
+        return { categoriesById, nodesById, dependents, positions, headers, catBounds, states, rootId, bounds: { minX, maxX, minY, maxY } };
       }
 
       function octagonPoints(r) {
         const k = r * 0.42;
-        return [
-          [-k, -r], [k, -r], [r, -k], [r, k],
-          [k, r], [-k, r], [-r, k], [-r, -k]
-        ].map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+        return [[-k, -r], [k, -r], [r, -k], [r, k], [k, r], [-k, r], [-r, k], [-r, -k]]
+          .map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
       }
 
       function diamondPoints(r) {
         return `0,${-r} ${r},0 0,${r} ${-r},0`;
+      }
+
+      function renderStatusSeal(group, st, r) {
+        const bx = r * 0.72;
+        const by = r * 0.72;
+        const seal = svgEl("g", { transform: `translate(${bx.toFixed(1)}, ${by.toFixed(1)})` });
+
+        if (st === "done") {
+          seal.appendChild(svgEl("circle", { r: 7.5, fill: "#1e462f", stroke: "#f3d485", "stroke-width": 1.6 }));
+          seal.appendChild(svgEl("path", {
+            d: "M-3.4,0.4 L-0.8,3 L3.8,-2.6",
+            fill: "none",
+            stroke: "#fff7df",
+            "stroke-width": 1.9,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round"
+          }));
+        } else if (st === "doing") {
+          seal.appendChild(svgEl("polygon", { points: diamondPoints(8.2), fill: "#522b09", stroke: "#fbbf24", "stroke-width": 1.6 }));
+          seal.appendChild(svgEl("circle", { r: 2.5, fill: "#fef08a" }));
+        } else if (st === "available") {
+          seal.appendChild(svgEl("circle", { r: 7.5, fill: "#182b3e", stroke: "#7db4e8", "stroke-width": 1.5 }));
+          seal.appendChild(svgEl("path", {
+            d: "M-3.2,0 H3.2 M0,-3.2 V3.2",
+            fill: "none",
+            stroke: "#e0f2fe",
+            "stroke-width": 1.8,
+            "stroke-linecap": "round"
+          }));
+        } else {
+          seal.appendChild(svgEl("circle", { r: 7.2, fill: "#1b1713", stroke: "#6f6558", "stroke-width": 1.3 }));
+          seal.appendChild(svgEl("rect", { x: -2.8, y: -0.4, width: 5.6, height: 4.2, rx: 0.9, fill: "none", stroke: "#b8ab97", "stroke-width": 1.2 }));
+          seal.appendChild(svgEl("path", { d: "M-1.7,-0.4 V-2.1 A1.7,1.7 0 0,1 1.7,-2.1 V-0.4", fill: "none", stroke: "#b8ab97", "stroke-width": 1.2 }));
+        }
+        group.appendChild(seal);
       }
 
       function renderGraph() {
@@ -1283,9 +1229,10 @@
         const doneTotal = data.nodes.filter((n) => n.status === "done").length;
         const doingTotal = data.nodes.filter((n) => n.status === "doing").length;
         const pctTotal = Math.round((doneTotal / total) * 100);
-        el.overallBadge.textContent = `เสร็จแล้ว ${doneTotal}/${total} (${pctTotal}%) · กำลังทำ ${doingTotal}`;
+        el.overallBadge.textContent = doingTotal > 0
+          ? `เสร็จแล้ว ${doneTotal}/${total} (${pctTotal}%) · กำลังทำ ${doingTotal}`
+          : `เสร็จแล้ว ${doneTotal}/${total} (${pctTotal}%)`;
 
-        // Category pills in top bar
         clearChildren(el.catBar);
         for (const h of g.headers) {
           const btn = document.createElement("button");
@@ -1304,9 +1251,7 @@
           pctSpan.className = "cat-pct";
           pctSpan.textContent = `${h.pct}%`;
 
-          btn.appendChild(dot);
-          btn.appendChild(nameSpan);
-          btn.appendChild(pctSpan);
+          btn.append(dot, nameSpan, pctSpan);
           el.catBar.appendChild(btn);
         }
 
@@ -1314,52 +1259,51 @@
         clearChildren(el.layerEdges);
         clearChildren(el.layerNodes);
         clearChildren(el.layerHeaders);
+        app.headerEls = [];
+        app.rootLabelEl = null;
 
-        // Subtle concentric constellation rings
-        for (const r of [235, 400, 565, 730, 895]) {
+        // Subtle astrolabe / constellation rings in warm antique gold
+        for (const r of [165, 287, 409, 531, 653]) {
           el.layerGuides.appendChild(svgEl("circle", {
             cx: 0,
             cy: 0,
             r,
             fill: "none",
-            stroke: "rgba(148, 163, 184, 0.08)",
+            stroke: "rgba(209, 170, 99, 0.11)",
             "stroke-width": 1,
-            "stroke-dasharray": "4 8"
+            "stroke-dasharray": "3 9"
           }));
         }
 
-        // Edges
+        // Edges — unlocked paths glow burnished gold
         for (const node of data.nodes) {
           const to = g.positions.get(node.id);
           const toState = g.states.get(node.id);
-          const toCat = g.categoriesById.get(node.category);
-          const color = toCat ? toCat.color : "#60a5fa";
-
           for (const depId of node.requires || []) {
             const from = g.positions.get(depId);
             if (!from || !to) continue;
             const fromState = g.states.get(depId);
 
             let edgeClass = "edge edge-locked";
-            let strokeColor = "#475569";
-            if (fromState === "done" && toState === "done") {
+            let strokeColor = "#594f43";
+            const isUnlockedPath = fromState === "done" && toState === "done";
+            if (isUnlockedPath) {
               edgeClass = "edge edge-done";
-              strokeColor = color;
+              strokeColor = "#e5b94c";
             } else if (toState === "doing") {
               edgeClass = "edge edge-doing";
-              strokeColor = "#fbbf24";
+              strokeColor = "#f59e0b";
             } else if (toState === "available") {
               edgeClass = "edge edge-available";
-              strokeColor = color;
+              strokeColor = "#9db8d4";
             }
 
-            // Gentle curve outward from midpoint
             const mx = (from.x + to.x) / 2;
             const my = (from.y + to.y) / 2;
             const dx = to.x - from.x;
             const dy = to.y - from.y;
             const dist = Math.hypot(dx, dy) || 1;
-            const curve = Math.min(24, dist * 0.09);
+            const curve = Math.min(20, dist * 0.085);
             const cx = mx - (dy / dist) * curve;
             const cy = my + (dx / dist) * curve;
 
@@ -1370,24 +1314,22 @@
               "data-from": depId,
               "data-to": node.id
             });
-            if (fromState === "done" && toState === "done") {
-              path.setAttribute("filter", "url(#glowSoft)");
-            }
+            if (isUnlockedPath) path.setAttribute("filter", "url(#glowGold)");
             el.layerEdges.appendChild(path);
           }
         }
 
-        // Nodes
+        // Skill-slot nodes
         for (const node of data.nodes) {
           const pos = g.positions.get(node.id);
           const st = g.states.get(node.id);
           const cat = g.categoriesById.get(node.category);
-          const color = cat ? cat.color : "#60a5fa";
+          const catColor = cat ? cat.color : "#d9b15f";
           const isMajor = node.size === "major" || pos.isRoot;
-          const r = pos.isRoot ? 30 : (isMajor ? 24 : 18);
+          const r = pos.isRoot ? 34 : (isMajor ? 24 : 19);
 
           const group = svgEl("g", {
-            class: `node-group state-${st}`,
+            class: `node-group state-${st}${pos.isRoot ? " is-root" : ""}`,
             transform: `translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`,
             tabindex: "0",
             role: "button",
@@ -1396,152 +1338,116 @@
           });
 
           // Focus / selected halo
-          group.appendChild(svgEl("circle", {
-            r: r + 8,
-            class: "node-focus-ring"
-          }));
+          group.appendChild(svgEl("circle", { r: r + 8, class: "node-focus-ring" }));
 
-          // Outer aura for done or doing
-          if (st === "done") {
+          // Prominent ornate medallion aura for root node
+          if (pos.isRoot) {
             group.appendChild(svgEl("circle", {
-              r: r + 5,
+              r: r + 10,
               fill: "none",
-              stroke: color,
+              stroke: "#e5b94c",
               "stroke-width": 1.6,
+              "stroke-dasharray": "5 4",
+              opacity: "0.75",
+              filter: "url(#glowGold)"
+            }));
+            group.appendChild(svgEl("polygon", {
+              points: octagonPoints(r + 5),
+              fill: "none",
+              stroke: "#f3d485",
+              "stroke-width": 1.2,
+              opacity: "0.8"
+            }));
+          } else if (st === "done") {
+            group.appendChild(svgEl("circle", {
+              r: r + 4,
+              fill: "none",
+              stroke: "#e5b94c",
+              "stroke-width": 1.4,
               opacity: "0.45",
-              filter: "url(#glowSoft)"
+              filter: "url(#glowGold)"
             }));
           } else if (st === "doing") {
             group.appendChild(svgEl("polygon", {
-              points: diamondPoints(r + 8),
+              points: diamondPoints(r + 7),
               fill: "none",
-              stroke: "#fbbf24",
-              "stroke-width": 2,
+              stroke: "#f59e0b",
+              "stroke-width": 1.8,
               class: "doing-pulse"
             }));
           }
 
-          // Main node shape (non-color state + size differentiation)
-          const fillMap = {
-            done: "#0d2825",
-            doing: "#362006",
-            available: "#0f213d",
-            locked: "#111827"
-          };
-          const strokeMap = {
-            done: color,
-            doing: "#fbbf24",
-            available: color,
-            locked: "#475569"
-          };
-          const sw = st === "done" ? 2.8 : (st === "doing" ? 2.8 : (st === "available" ? 2.2 : 1.5));
+          const fillUrl = pos.isRoot
+            ? "url(#rootBg)"
+            : (st === "done" ? "url(#slotDone)" : (st === "doing" ? "url(#slotDoing)" : (st === "available" ? "url(#slotAvailable)" : "url(#slotLocked)")));
+          const frameStroke = pos.isRoot
+            ? "#f5d782"
+            : (st === "done" ? "#e5b94c" : (st === "doing" ? "#f59e0b" : (st === "available" ? "#7db4e8" : "#675d51")));
+          const sw = pos.isRoot ? 3.2 : (st === "done" ? 2.5 : (st === "doing" ? 2.4 : (st === "available" ? 2 : 1.5)));
 
-          let shape;
-          if (st === "doing") {
-            shape = svgEl("polygon", {
-              points: diamondPoints(r + 2),
-              fill: fillMap[st],
-              stroke: strokeMap[st],
-              "stroke-width": sw
-            });
-          } else if (isMajor) {
-            shape = svgEl("polygon", {
-              points: octagonPoints(r),
-              fill: fillMap[st],
-              stroke: strokeMap[st],
-              "stroke-width": sw
-            });
-          } else {
-            shape = svgEl("circle", {
-              r,
-              fill: fillMap[st],
-              stroke: strokeMap[st],
-              "stroke-width": sw
-            });
-          }
-          if (st === "available") {
-            shape.setAttribute("stroke-dasharray", "5 3");
-          }
-          if (st === "done") {
-            shape.setAttribute("filter", "url(#glowSoft)");
-          }
+          // Outer metallic socket shape
+          const shape = isMajor
+            ? svgEl("polygon", { points: octagonPoints(r), fill: fillUrl, stroke: frameStroke, "stroke-width": sw })
+            : svgEl("circle", { r, fill: fillUrl, stroke: frameStroke, "stroke-width": sw });
+          if (st === "available") shape.setAttribute("stroke-dasharray", "5 3");
+          if (pos.isRoot || st === "done") shape.setAttribute("filter", "url(#glowGold)");
           group.appendChild(shape);
 
-          // Inner status icon (distinguishable without color)
-          if (st === "done") {
-            group.appendChild(svgEl("path", {
-              d: "M -6 0.5 L -1.5 5 L 7 -4.5",
-              fill: "none",
-              stroke: "#ecfdf5",
-              "stroke-width": 2.6,
-              "stroke-linecap": "round",
-              "stroke-linejoin": "round"
-            }));
-          } else if (st === "doing") {
-            group.appendChild(svgEl("circle", {
-              r: 5,
-              fill: "#fef08a"
-            }));
-          } else if (st === "available") {
-            group.appendChild(svgEl("path", {
-              d: "M -5.5 0 H 5.5 M 0 -5.5 V 5.5",
-              fill: "none",
-              stroke: "#dbeafe",
-              "stroke-width": 2.2,
-              "stroke-linecap": "round"
-            }));
-          } else {
-            group.appendChild(svgEl("rect", {
-              x: -4.5,
-              y: -0.5,
-              width: 9,
-              height: 6.5,
-              rx: 1.5,
-              fill: "none",
-              stroke: "#94a3b8",
-              "stroke-width": 1.6
-            }));
-            group.appendChild(svgEl("path", {
-              d: "M -2.6 -0.5 V -3.2 A 2.6 2.6 0 0 1 2.6 -3.2 V -0.5",
-              fill: "none",
-              stroke: "#94a3b8",
-              "stroke-width": 1.6
-            }));
-          }
+          // Inner engraved bevel rim
+          const innerRim = isMajor
+            ? svgEl("polygon", { points: octagonPoints(r - 4), fill: "none", stroke: st === "locked" ? "rgba(180,165,142,0.18)" : "rgba(243,212,133,0.28)", "stroke-width": 1 })
+            : svgEl("circle", { r: r - 3.5, fill: "none", stroke: st === "locked" ? "rgba(180,165,142,0.16)" : "rgba(243,212,133,0.26)", "stroke-width": 1 });
+          group.appendChild(innerRim);
 
-          // Label below node (max 2 lines)
-          const lines = wrapLabel(node.name, 16);
-          const textEl = svgEl("text", {
-            x: 0,
-            y: r + 17,
-            class: "node-label"
-          });
+          // Category SVG icon inside skill slot
+          const iconPath = CAT_ICONS[node.category] || CAT_ICONS.core;
+          const iconScale = pos.isRoot ? 1.45 : (isMajor ? 1.05 : 0.88);
+          const iconColor = pos.isRoot
+            ? "#ffe8a3"
+            : (st === "done" ? catColor : (st === "doing" ? "#fde68a" : (st === "available" ? "#d5e8fa" : "#8f8373")));
+          group.appendChild(svgEl("path", {
+            d: iconPath,
+            transform: `scale(${iconScale})`,
+            fill: "none",
+            stroke: iconColor,
+            "stroke-width": 1.8,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            opacity: st === "locked" ? "0.7" : "0.96"
+          }));
+
+          // Status seal at corner of node
+          renderStatusSeal(group, st, r);
+
+          // Label below node (word-boundary Thai wrap, max 2 lines)
+          const lines = wrapLabel(node.name, 14);
+          const labelWrap = svgEl("g", { transform: `translate(0, ${(r + 17).toFixed(1)})` });
+          const textEl = svgEl("text", { x: 0, y: 0, class: "node-label" });
           lines.forEach((line, idx) => {
-            const tspan = svgEl("tspan", {
-              x: 0,
-              dy: idx === 0 ? "0" : "15"
-            });
+            const tspan = svgEl("tspan", { x: 0, dy: idx === 0 ? "0" : "16" });
             tspan.textContent = line;
             textEl.appendChild(tspan);
           });
-          group.appendChild(textEl);
+          labelWrap.appendChild(textEl);
+          group.appendChild(labelWrap);
+          if (pos.isRoot) app.rootLabelEl = labelWrap;
 
           group.addEventListener("click", (ev) => {
             if (app.movedDuringPointer) return;
             ev.stopPropagation();
-            selectNode(node.id);
+            selectAndFocusNode(node.id);
           });
           group.addEventListener("keydown", (ev) => {
             if (ev.key === "Enter" || ev.key === " ") {
               ev.preventDefault();
-              selectNode(node.id);
+              selectAndFocusNode(node.id);
             }
           });
 
           el.layerNodes.appendChild(group);
         }
 
-        // Category headers on the map
+        // Category headers on the map (screen-size compensated in updateLOD)
         for (const h of g.headers) {
           const hg = svgEl("g", {
             class: "cat-header",
@@ -1551,22 +1457,31 @@
             "aria-label": `หมวด ${h.cat.name} เสร็จแล้ว ${h.pct}%`
           });
 
-          const width = Math.max(122, h.cat.name.length * 8.5 + 34);
           hg.appendChild(svgEl("rect", {
-            x: -width / 2,
-            y: -24,
-            width,
-            height: 46,
-            rx: 12,
+            x: -h.width / 2,
+            y: -19,
+            width: h.width,
+            height: h.height,
+            rx: 5,
             class: "cat-header-bg",
             stroke: h.cat.color
           }));
 
-          const title = svgEl("text", { y: -4, class: "cat-header-title" });
+          // Tiny engraved gold accent bar at top of header plaque
+          hg.appendChild(svgEl("line", {
+            x1: -h.width / 2 + 10,
+            x2: h.width / 2 - 10,
+            y1: -18,
+            y2: -18,
+            stroke: "rgba(243, 212, 133, 0.55)",
+            "stroke-width": 1
+          }));
+
+          const title = svgEl("text", { y: -2, class: "cat-header-title" });
           title.textContent = h.cat.name;
           hg.appendChild(title);
 
-          const sub = svgEl("text", { y: 13, class: "cat-header-sub" });
+          const sub = svgEl("text", { y: 12, class: "cat-header-sub" });
           sub.textContent = `${h.doneCount}/${h.totalCount} (${h.pct}%)`;
           hg.appendChild(sub);
 
@@ -1583,10 +1498,10 @@
           });
 
           el.layerHeaders.appendChild(hg);
+          app.headerEls.push({ el: hg, h });
         }
 
         app.bounds = g.bounds;
-
         if (!app.hasInitializedView) {
           fitToBounds(app.bounds, false);
           app.hasInitializedView = true;
@@ -1594,7 +1509,6 @@
           applyCamera();
         }
 
-        // Preserve selected node across auto-refresh
         if (app.selectedId && g.nodesById.has(app.selectedId)) {
           applySelectionVisuals(app.selectedId);
           renderDetailPanel(app.selectedId);
@@ -1607,8 +1521,6 @@
         const g = app.graph;
         const activeNodes = new Set([nodeId]);
         const activeEdges = new Set();
-
-        // Walk ancestors (requires)
         const queue = [nodeId];
         while (queue.length > 0) {
           const cur = queue.shift();
@@ -1622,13 +1534,10 @@
             }
           }
         }
-
-        // Direct unlocks (dependents)
         for (const nextId of g.dependents.get(nodeId) || []) {
           activeNodes.add(nextId);
           activeEdges.add(`${nodeId}->${nextId}`);
         }
-
         return { activeNodes, activeEdges };
       }
 
@@ -1669,7 +1578,6 @@
 
         el.detailTitle.textContent = node.name;
         el.detailSummary.textContent = node.summary;
-
         clearChildren(el.detailBadges);
 
         const stBadge = document.createElement("span");
@@ -1685,8 +1593,7 @@
           dot.style.background = cat.color;
           const label = document.createElement("span");
           label.textContent = cat.name;
-          catBadge.appendChild(dot);
-          catBadge.appendChild(label);
+          catBadge.append(dot, label);
           el.detailBadges.appendChild(catBadge);
         }
 
@@ -1707,11 +1614,10 @@
           for (const depId of reqs) {
             const dep = g.nodesById.get(depId);
             if (!dep) continue;
-            const depSt = g.states.get(depId);
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "rel-btn";
-            btn.textContent = `${STATE_ICONS[depSt]} ${dep.name}`;
+            btn.textContent = `${STATE_ICONS[g.states.get(depId)]} ${dep.name}`;
             btn.addEventListener("click", () => selectAndFocusNode(depId));
             el.detailRequires.appendChild(btn);
           }
@@ -1729,11 +1635,10 @@
           for (const nextId of unlocks) {
             const next = g.nodesById.get(nextId);
             if (!next) continue;
-            const nextSt = g.states.get(nextId);
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "rel-btn";
-            btn.textContent = `${STATE_ICONS[nextSt]} ${next.name}`;
+            btn.textContent = `${STATE_ICONS[g.states.get(nextId)]} ${next.name}`;
             btn.addEventListener("click", () => selectAndFocusNode(nextId));
             el.detailUnlocks.appendChild(btn);
           }
@@ -1755,18 +1660,40 @@
         el.detailPanel.classList.add("open");
       }
 
-      function selectNode(nodeId) {
-        app.selectedId = nodeId;
-        applySelectionVisuals(nodeId);
-        renderDetailPanel(nodeId);
+      // Compute visible canvas rect subtracting topbar and open detail panel
+      function getVisibleRect(includeDetail) {
+        const rect = el.svg.getBoundingClientRect();
+        const topbarH = el.topbar ? el.topbar.getBoundingClientRect().height : 96;
+        let left = 12;
+        let top = topbarH + 10;
+        let right = rect.width - 12;
+        let bottom = rect.height - 14;
+
+        if (includeDetail && el.detailPanel.classList.contains("open")) {
+          const dRect = el.detailPanel.getBoundingClientRect();
+          if (window.innerWidth <= 640) {
+            if (dRect.height > 0) bottom = Math.min(bottom, dRect.top - 10);
+          } else {
+            if (dRect.width > 0) right = Math.min(right, dRect.left - 16);
+          }
+        }
+        return { left, top, right: Math.max(left + 120, right), bottom: Math.max(top + 120, bottom), svgW: rect.width, svgH: rect.height };
       }
 
       function selectAndFocusNode(nodeId) {
-        selectNode(nodeId);
+        app.selectedId = nodeId;
+        applySelectionVisuals(nodeId);
+        renderDetailPanel(nodeId);
+
         const pos = app.graph && app.graph.positions.get(nodeId);
-        if (pos) {
-          animateCameraTo(pos.x, pos.y, Math.max(app.cam.scale, 1.15));
-        }
+        if (!pos) return;
+        const vis = getVisibleRect(true);
+        const visCx = (vis.left + vis.right) / 2;
+        const visCy = (vis.top + vis.bottom) / 2;
+        const targetScale = Math.max(app.cam.scale, 1.05);
+        const targetCamX = pos.x - (visCx - vis.svgW / 2) / targetScale;
+        const targetCamY = pos.y - (visCy - vis.svgH / 2) / targetScale;
+        animateCameraTo(targetCamX, targetCamY, targetScale);
       }
 
       function clearSelection() {
@@ -1775,16 +1702,93 @@
         el.detailPanel.classList.remove("open");
       }
 
-      // Camera math: screen center maps to (cam.x, cam.y) in world coordinates
+      // Keep category headers >= 13px on screen without overlapping; toggle minor node labels by zoom
+      function updateLOD(w, h) {
+        const s = app.cam.scale;
+        el.svg.classList.toggle("zoom-far", s < LABEL_SHOW_SCALE);
+
+        // Keep central root node label readable even in overview
+        if (app.rootLabelEl) {
+          const rScale = s < 1 ? Math.min(2.2, 1 / s) : 1;
+          app.rootLabelEl.setAttribute("transform", `translate(0, 51) scale(${rScale.toFixed(3)})`);
+        }
+
+        if (app.headerEls.length === 0) return;
+
+        // Counter-scale category headers when zoomed out so title stays >= 13.5px on screen
+        const hScale = s < 1 ? 1 / s : 1;
+        const vis = getVisibleRect(false);
+        const items = app.headerEls.map((item) => {
+          const sx = w / 2 + (item.h.x - app.cam.x) * s;
+          const sy = h / 2 + (item.h.y - app.cam.y) * s;
+          return {
+            item,
+            sx,
+            sy,
+            hw: (item.h.width * hScale * s) / 2 + 4,
+            hh: (item.h.height * hScale * s) / 2 + 3
+          };
+        });
+
+        // Separate any overlapping header plaques in screen space (clamp-aware)
+        const clampHoriz = s < LABEL_SHOW_SCALE;
+        const maxBottom = vis.bottom - (w <= 640 ? 52 : 8);
+        for (let iter = 0; iter < 28; iter++) {
+          let moved = false;
+          if (clampHoriz) {
+            for (const it of items) {
+              const minSx = vis.left + it.hw - 2;
+              const maxSx = vis.right - it.hw + 2;
+              if (minSx < maxSx) {
+                if (it.sx < minSx) { it.sx = minSx; moved = true; }
+                if (it.sx > maxSx) { it.sx = maxSx; moved = true; }
+              }
+              const minSy = vis.top + it.hh;
+              const maxSy = maxBottom - it.hh;
+              if (it.sy < minSy) { it.sy = minSy; moved = true; }
+              if (minSy < maxSy && it.sy > maxSy) { it.sy = maxSy; moved = true; }
+            }
+          }
+          for (let i = 0; i < items.length; i++) {
+            for (let j = i + 1; j < items.length; j++) {
+              const a = items[i];
+              const b = items[j];
+              const dx = b.sx - a.sx;
+              const dy = b.sy - a.sy;
+              const ox = (a.hw + b.hw) - Math.abs(dx);
+              const oy = (a.hh + b.hh) - Math.abs(dy);
+              if (ox > 0 && oy > 0) {
+                moved = true;
+                if (w <= 640 || oy <= ox) {
+                  const dir = dy >= 0 ? 1 : -1;
+                  a.sy -= dir * (oy * 0.52 + 0.5);
+                  b.sy += dir * (oy * 0.52 + 0.5);
+                } else {
+                  const dir = dx >= 0 ? 1 : -1;
+                  a.sx -= dir * (ox * 0.52 + 0.5);
+                  b.sx += dir * (ox * 0.52 + 0.5);
+                }
+              }
+            }
+          }
+          if (!moved) break;
+        }
+
+        for (const it of items) {
+          const wx = app.cam.x + (it.sx - w / 2) / s;
+          const wy = app.cam.y + (it.sy - h / 2) / s;
+          it.item.el.setAttribute("transform", `translate(${wx.toFixed(1)}, ${wy.toFixed(1)}) scale(${hScale.toFixed(3)})`);
+        }
+      }
+
       function applyCamera() {
         const rect = el.svg.getBoundingClientRect();
         const w = Math.max(rect.width, 320);
         const h = Math.max(rect.height, 320);
         el.svg.setAttribute("viewBox", `${-w / 2} ${-h / 2} ${w} ${h}`);
         const s = app.cam.scale;
-        const tx = -app.cam.x * s;
-        const ty = -app.cam.y * s;
-        el.viewport.setAttribute("transform", `translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${s.toFixed(4)})`);
+        el.viewport.setAttribute("transform", `translate(${(-app.cam.x * s).toFixed(2)}, ${(-app.cam.y * s).toFixed(2)}) scale(${s.toFixed(4)})`);
+        updateLOD(w, h);
       }
 
       function animateCameraTo(targetX, targetY, targetScale) {
@@ -1801,7 +1805,7 @@
         const startY = app.cam.y;
         const startS = app.cam.scale;
         const startTime = performance.now();
-        const duration = 320;
+        const duration = 300;
 
         function step(now) {
           const t = Math.min(1, (now - startTime) / duration);
@@ -1810,28 +1814,30 @@
           app.cam.y = startY + (targetY - startY) * ease;
           app.cam.scale = startS + (clampedScale - startS) * ease;
           applyCamera();
-          if (t < 1) {
-            app.animFrame = requestAnimationFrame(step);
-          }
+          if (t < 1) app.animFrame = requestAnimationFrame(step);
         }
         app.animFrame = requestAnimationFrame(step);
       }
 
       function fitToBounds(bounds, animate) {
-        const rect = el.svg.getBoundingClientRect();
-        const topPad = 110;
-        const w = Math.max(rect.width - 40, 260);
-        const h = Math.max(rect.height - topPad - 40, 240);
+        const vis = getVisibleRect(false);
+        const availW = vis.right - vis.left;
+        const availH = vis.bottom - vis.top;
         const bw = Math.max(bounds.maxX - bounds.minX, 200);
         const bh = Math.max(bounds.maxY - bounds.minY, 200);
-        const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.min(w / bw, h / bh) * 0.92));
+        const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.min(availW / bw, availH / bh) * 0.97));
         const cx = (bounds.minX + bounds.maxX) / 2;
-        const cy = (bounds.minY + bounds.maxY) / 2 - (topPad * 0.3) / scale;
+        const cy = (bounds.minY + bounds.maxY) / 2;
+        const visCx = (vis.left + vis.right) / 2;
+        const visCy = (vis.top + vis.bottom) / 2;
+        const camX = cx - (visCx - vis.svgW / 2) / scale;
+        const camY = cy - (visCy - vis.svgH / 2) / scale;
+
         if (animate) {
-          animateCameraTo(cx, cy, scale);
+          animateCameraTo(camX, camY, scale);
         } else {
-          app.cam.x = cx;
-          app.cam.y = cy;
+          app.cam.x = camX;
+          app.cam.y = camY;
           app.cam.scale = scale;
           applyCamera();
         }
@@ -1845,15 +1851,15 @@
         for (const n of info.nodes) {
           const p = g.positions.get(n.id);
           if (!p) continue;
-          minX = Math.min(minX, p.x - 100);
-          maxX = Math.max(maxX, p.x + 100);
-          minY = Math.min(minY, p.y - 80);
-          maxY = Math.max(maxY, p.y + 100);
+          minX = Math.min(minX, p.x - 86);
+          maxX = Math.max(maxX, p.x + 86);
+          minY = Math.min(minY, p.y - 64);
+          maxY = Math.max(maxY, p.y + 84);
         }
-        minX = Math.min(minX, info.header.x - 100);
-        maxX = Math.max(maxX, info.header.x + 100);
-        minY = Math.min(minY, info.header.y - 50);
-        maxY = Math.max(maxY, info.header.y + 50);
+        minX = Math.min(minX, info.header.x - 86);
+        maxX = Math.max(maxX, info.header.x + 86);
+        minY = Math.min(minY, info.header.y - 42);
+        maxY = Math.max(maxY, info.header.y + 42);
         fitToBounds({ minX, maxX, minY, maxY }, true);
       }
 
@@ -1908,22 +1914,16 @@
           const midY = (pts[0].y + pts[1].y) / 2;
           const nextScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, app.pinchStart.scale * (dist / app.pinchStart.dist)));
           const rect = el.svg.getBoundingClientRect();
-          const sx0 = app.pinchStart.midX - rect.left - rect.width / 2;
-          const sy0 = app.pinchStart.midY - rect.top - rect.height / 2;
-          const worldX = app.pinchStart.camX + sx0 / app.pinchStart.scale;
-          const worldY = app.pinchStart.camY + sy0 / app.pinchStart.scale;
-          const sx1 = midX - rect.left - rect.width / 2;
-          const sy1 = midY - rect.top - rect.height / 2;
+          const worldX = app.pinchStart.camX + (app.pinchStart.midX - rect.left - rect.width / 2) / app.pinchStart.scale;
+          const worldY = app.pinchStart.camY + (app.pinchStart.midY - rect.top - rect.height / 2) / app.pinchStart.scale;
           app.cam.scale = nextScale;
-          app.cam.x = worldX - sx1 / nextScale;
-          app.cam.y = worldY - sy1 / nextScale;
+          app.cam.x = worldX - (midX - rect.left - rect.width / 2) / nextScale;
+          app.cam.y = worldY - (midY - rect.top - rect.height / 2) / nextScale;
           applyCamera();
         } else if (app.pointers.size === 1 && app.dragStart) {
           const dx = ev.clientX - app.dragStart.x;
           const dy = ev.clientY - app.dragStart.y;
-          if (Math.hypot(dx, dy) > 5) {
-            app.movedDuringPointer = true;
-          }
+          if (Math.hypot(dx, dy) > 5) app.movedDuringPointer = true;
           app.cam.x = app.dragStart.camX - dx / app.cam.scale;
           app.cam.y = app.dragStart.camY - dy / app.cam.scale;
           applyCamera();
@@ -1932,9 +1932,7 @@
 
       function endPointer(ev) {
         app.pointers.delete(ev.pointerId);
-        if (app.pointers.size < 2) {
-          app.pinchStart = null;
-        }
+        if (app.pointers.size < 2) app.pinchStart = null;
         if (app.pointers.size === 0) {
           app.dragStart = null;
           el.stage.classList.remove("dragging");
@@ -1942,32 +1940,18 @@
       }
       el.stage.addEventListener("pointerup", endPointer);
       el.stage.addEventListener("pointercancel", endPointer);
-
-      el.stage.addEventListener("click", () => {
-        if (!app.movedDuringPointer) {
-          clearSelection();
-        }
-      });
-
+      el.stage.addEventListener("click", () => { if (!app.movedDuringPointer) clearSelection(); });
       el.stage.addEventListener("wheel", (ev) => {
         ev.preventDefault();
-        const factor = ev.deltaY < 0 ? 1.14 : 1 / 1.14;
-        zoomAt(factor, ev.clientX, ev.clientY);
+        zoomAt(ev.deltaY < 0 ? 1.14 : 1 / 1.14, ev.clientX, ev.clientY);
       }, { passive: false });
 
       // Controls
-      el.zoomInBtn.addEventListener("click", () => {
-        animateCameraTo(app.cam.x, app.cam.y, app.cam.scale * 1.25);
-      });
-      el.zoomOutBtn.addEventListener("click", () => {
-        animateCameraTo(app.cam.x, app.cam.y, app.cam.scale / 1.25);
-      });
-      el.resetViewBtn.addEventListener("click", () => {
-        fitToBounds(app.bounds, true);
-      });
+      el.zoomInBtn.addEventListener("click", () => animateCameraTo(app.cam.x, app.cam.y, app.cam.scale * 1.25));
+      el.zoomOutBtn.addEventListener("click", () => animateCameraTo(app.cam.x, app.cam.y, app.cam.scale / 1.25));
+      el.resetViewBtn.addEventListener("click", () => fitToBounds(app.bounds, true));
       el.detailClose.addEventListener("click", clearSelection);
 
-      // Legend toggle on mobile
       if (window.innerWidth <= 640) {
         el.legendBox.classList.add("collapsed");
         el.legendToggle.textContent = "แสดง";
@@ -1990,8 +1974,7 @@
 
         const matches = app.data.nodes.filter((n) => {
           const cat = app.graph.categoriesById.get(n.category);
-          const catName = cat ? cat.name.toLowerCase() : "";
-          return n.name.toLowerCase().includes(q) || n.summary.toLowerCase().includes(q) || catName.includes(q);
+          return n.name.toLowerCase().includes(q) || n.summary.toLowerCase().includes(q) || (cat && cat.name.toLowerCase().includes(q));
         });
 
         if (matches.length === 0) {
@@ -2009,13 +1992,11 @@
 
             const left = document.createElement("span");
             left.textContent = `${STATE_ICONS[st]} ${n.name}`;
-
             const right = document.createElement("span");
             right.className = "search-item-meta";
             right.textContent = STATE_LABELS[st];
 
-            btn.appendChild(left);
-            btn.appendChild(right);
+            btn.append(left, right);
             btn.addEventListener("click", () => {
               el.searchResults.classList.remove("open");
               selectAndFocusNode(n.id);
@@ -2043,23 +2024,15 @@
         el.searchInput.focus();
       });
       document.addEventListener("click", (ev) => {
-        if (!ev.target.closest(".search-wrap")) {
-          el.searchResults.classList.remove("open");
-        }
+        if (!ev.target.closest(".search-wrap")) el.searchResults.classList.remove("open");
       });
 
-      // Global keyboard shortcuts
       document.addEventListener("keydown", (ev) => {
         if (document.activeElement === el.searchInput) return;
-        if (ev.key === "Escape") {
-          clearSelection();
-        } else if (ev.key === "+" || ev.key === "=") {
-          animateCameraTo(app.cam.x, app.cam.y, app.cam.scale * 1.2);
-        } else if (ev.key === "-") {
-          animateCameraTo(app.cam.x, app.cam.y, app.cam.scale / 1.2);
-        } else if (ev.key === "0") {
-          fitToBounds(app.bounds, true);
-        }
+        if (ev.key === "Escape") clearSelection();
+        else if (ev.key === "+" || ev.key === "=") animateCameraTo(app.cam.x, app.cam.y, app.cam.scale * 1.2);
+        else if (ev.key === "-") animateCameraTo(app.cam.x, app.cam.y, app.cam.scale / 1.2);
+        else if (ev.key === "0") fitToBounds(app.bounds, true);
       });
 
       window.addEventListener("resize", () => {
@@ -2079,17 +2052,13 @@
         const target = resolveDataUrl();
         if (!target.ok) {
           showError(target.error);
-          if (!app.data) {
-            el.overallBadge.textContent = "โหลดข้อมูลไม่สำเร็จ";
-          }
+          if (!app.data) el.overallBadge.textContent = "โหลดข้อมูลไม่สำเร็จ";
           return;
         }
 
         try {
           const res = await fetch(target.url, { cache: "no-store" });
-          if (!res.ok) {
-            throw new Error(`เซิร์ฟเวอร์ตอบกลับสถานะ ${res.status}`);
-          }
+          if (!res.ok) throw new Error(`สถานะ ${res.status}`);
           const json = await res.json();
           validateData(json);
           app.data = json;
@@ -2098,20 +2067,14 @@
           renderGraph();
 
           const now = new Date();
-          const hh = String(now.getHours()).padStart(2, "0");
-          const mm = String(now.getMinutes()).padStart(2, "0");
-          el.lastUpdated.textContent = `อัปเดตล่าสุด ${hh}:${mm} (รีเฟรชทุก 5 นาที)`;
+          el.lastUpdated.textContent = `อัปเดตล่าสุด ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")} (รีเฟรชทุก 5 นาที)`;
         } catch (_err) {
-          const suffix = app.data ? " — แสดงข้อมูลล่าสุดที่โหลดไว้" : "";
-          showError(`ไม่สามารถโหลดข้อมูลผังความคืบหน้าได้${suffix}`);
-          if (!app.data) {
-            el.overallBadge.textContent = "โหลดข้อมูลไม่สำเร็จ";
-          }
+          showError(`ไม่สามารถโหลดข้อมูลผังความคืบหน้าได้${app.data ? " — แสดงข้อมูลล่าสุดที่โหลดไว้" : ""}`);
+          if (!app.data) el.overallBadge.textContent = "โหลดข้อมูลไม่สำเร็จ";
         }
       }
 
       el.retryBtn.addEventListener("click", loadData);
-
       loadData();
       setInterval(loadData, REFRESH_MS);
     })();

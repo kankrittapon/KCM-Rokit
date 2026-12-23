@@ -79,7 +79,7 @@
       "category": "core",
       "name": "หน้าผังความคืบหน้า (Work Tree)",
       "summary": "หน้าเว็บสาธารณะแสดงผังฟีเจอร์และความคืบหน้าของโปรเจกต์แบบสายสกิล อัปเดตอัตโนมัติจากข้อมูลโปรเจกต์",
-      "status": "doing",
+      "status": "done",
       "requires": ["core_server"],
       "size": "minor",
       "source": [
@@ -104,7 +104,7 @@
       "id": "stats_progression",
       "category": "character",
       "name": "เลเวลและค่าสถานะตัวละคร",
-      "summary": "ระบบเลเวลสูงสุด 70 พร้อมค่าพลังชีวิต มานา ความอึด และค่าเสริม 3 ด้าน (สุขภาพ ลมหายใจ กำลัง) รวมถึงระบบบัฟชั่วคราว",
+      "summary": "ระบบเลเวลสูงสุด 70 พร้อมค่าพื้นฐาน (HP, MP, สตามิน่า, AP, DP, แม่นยำ, หลบหลีก) ค่าเสริม 3 ด้าน (สุขภาพ ลมหายใจ กำลัง) และระบบบัฟชั่วคราว",
       "status": "done",
       "requires": ["player_lifecycle"],
       "size": "major",
@@ -117,11 +117,11 @@
       ]
     },
     {
-      "id": "skill_points_base",
+      "id": "skill_points",
       "category": "character",
-      "name": "แต้มสกิลและค่าพื้นฐานตัวละคร",
-      "summary": "กำหนดระบบแต้มสกิลต่อเลเวลและปรับค่าพื้นฐานตัวละครให้พร้อมรองรับสกิลและอุปกรณ์",
-      "status": "doing",
+      "name": "ระบบแต้มสกิล",
+      "summary": "กำหนดระบบแต้มสกิลต่อเลเวลและการปลดล็อกสกิล รอกำหนดลำดับสกิลของแต่ละคลาส",
+      "status": "planned",
       "requires": ["stats_progression"],
       "size": "major"
     },
@@ -218,7 +218,7 @@
       "name": "สกิลต่อสู้และสกิลเคลื่อนที่",
       "summary": "สกิลประจำตัวละครสำหรับโจมตีและเคลื่อนที่ ใช้มานาหรือสตามิน่าตามประเภทสกิล",
       "status": "planned",
-      "requires": ["basic_attack", "skill_points_base"],
+      "requires": ["basic_attack", "skill_points"],
       "size": "major"
     },
     {
