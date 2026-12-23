@@ -6,6 +6,7 @@
 	- อ่านได้ทั้งจอคอมและมือถือ (มีปุ่มเปิดบนจอ + UISizeConstraint) — ไม่ทำ drag/drop
 ]]
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -15,7 +16,9 @@ local ItemsConfig = require(Shared:WaitForChild("Config"):WaitForChild("Items") 
 local Remotes = require(Shared:WaitForChild("Net"):WaitForChild("Remotes") :: ModuleScript)
 local RemoteProtocol = require(Shared:WaitForChild("Net"):WaitForChild("RemoteProtocol") :: ModuleScript)
 
+local TOGGLE_ACTION_NAME = "InventoryToggle"
 local TOGGLE_KEY = Enum.KeyCode.I
+local TOGGLE_ACTION_PRIORITY = Enum.ContextActionPriority.High.Value
 local TOAST_DURATION_SECONDS = 3.0
 
 local InventoryController = {
@@ -131,6 +134,7 @@ local function renderInventory()
 	for index, item in ipairs(snap.items) do
 		local row = Instance.new("TextLabel")
 		row.Name = "ItemRow_" .. tostring(index)
+		row.LayoutOrder = index
 		row.Size = UDim2.new(1, -8, 0, 34)
 		row.BackgroundColor3 = Color3.fromRGB(36, 39, 48)
 		row.BackgroundTransparency = 0.2
@@ -164,11 +168,12 @@ local function buildGui()
 	screenGui.ResetOnSpawn = false
 	screenGui.Parent = playerGui
 
-	-- ปุ่มเปิด/ปิดกระเป๋าบนจอ (รองรับทั้งมือถือและคอม)
+	-- ปุ่มเปิด/ปิดกระเป๋าบนจอ (ขอบขวาช่วงกลางจอ เหนือปุ่มกระโดดมือถือ ไม่ทับรายชื่อผู้เล่น)
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "ToggleInventoryButton"
+	toggleBtn.AnchorPoint = Vector2.new(1, 0.5)
 	toggleBtn.Size = UDim2.fromOffset(118, 40)
-	toggleBtn.Position = UDim2.new(1, -132, 1, -56)
+	toggleBtn.Position = UDim2.new(1, -14, 0.5, 0)
 	toggleBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
 	toggleBtn.TextColor3 = Color3.fromRGB(245, 245, 250)
 	toggleBtn.Font = Enum.Font.SourceSansBold
@@ -247,9 +252,10 @@ local function buildGui()
 
 	local toast = Instance.new("TextLabel")
 	toast.Name = "LootToast"
-	toast.AnchorPoint = Vector2.new(0.5, 1)
-	toast.Position = UDim2.new(0.5, 0, 1, -68)
-	toast.Size = UDim2.new(0.85, 0, 0, 34)
+	toast.AnchorPoint = Vector2.new(0.5, 0)
+	toast.Position = UDim2.new(0.5, 0, 0, 14)
+	toast.Size = UDim2.fromScale(0.85, 0)
+	toast.AutomaticSize = Enum.AutomaticSize.Y
 	toast.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
 	toast.BackgroundTransparency = 0.2
 	toast.BorderSizePixel = 0
@@ -261,8 +267,16 @@ local function buildGui()
 	toast.Visible = false
 	toast.Parent = screenGui
 
+	local toastPadding = Instance.new("UIPadding")
+	toastPadding.PaddingTop = UDim.new(0, 8)
+	toastPadding.PaddingBottom = UDim.new(0, 8)
+	toastPadding.PaddingLeft = UDim.new(0, 12)
+	toastPadding.PaddingRight = UDim.new(0, 12)
+	toastPadding.Parent = toast
+
 	local toastConstraint = Instance.new("UISizeConstraint")
-	toastConstraint.MaxSize = Vector2.new(460, 48)
+	toastConstraint.MaxSize = Vector2.new(460, 140)
+	toastConstraint.MinSize = Vector2.new(0, 34)
 	toastConstraint.Parent = toast
 
 	table.insert(
@@ -323,16 +337,28 @@ function InventoryController:Start()
 		end)
 	)
 
-	table.insert(
-		connections,
-		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessedEvent: boolean)
-			if gameProcessedEvent then
-				return
+	ContextActionService:BindActionAtPriority(
+		TOGGLE_ACTION_NAME,
+		function(
+			_actionName: string,
+			inputState: Enum.UserInputState,
+			_inputObject: InputObject
+		): Enum.ContextActionResult
+			if UserInputService:GetFocusedTextBox() ~= nil then
+				return Enum.ContextActionResult.Pass
 			end
-			if input.KeyCode == TOGGLE_KEY then
+			if inputState == Enum.UserInputState.Begin then
 				self:Toggle()
+				return Enum.ContextActionResult.Sink
 			end
-		end)
+			if inputState == Enum.UserInputState.End then
+				return Enum.ContextActionResult.Sink
+			end
+			return Enum.ContextActionResult.Pass
+		end,
+		false,
+		TOGGLE_ACTION_PRIORITY,
+		TOGGLE_KEY
 	)
 
 	renderInventory()
@@ -341,6 +367,7 @@ end
 function InventoryController:Stop()
 	started = false
 	toastToken += 1
+	ContextActionService:UnbindAction(TOGGLE_ACTION_NAME)
 	for _, conn in connections do
 		conn:Disconnect()
 	end
